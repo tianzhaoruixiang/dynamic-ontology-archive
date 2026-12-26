@@ -8,6 +8,7 @@ import com.archive.platform.CurrentUser;
 import com.archive.platform.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -48,6 +49,25 @@ public class OntologyController {
         ontologyService.addLocalProperty(
             request.type(), request.iri(), request.label(), request.valueType(), request.multiValued());
         return envelope(Map.of("iri", request.iri()));
+    }
+
+    @PatchMapping("/properties")
+    @RequirePermission("ontology:manage")
+    public Map<String, Object> updateProperty(@RequestBody Map<String, Object> body) {
+        Map<String, Object> patch = body == null ? new LinkedHashMap<>() : new LinkedHashMap<>(body);
+        Object iriValue = patch.remove("iri");
+        String iri = iriValue == null ? null : String.valueOf(iriValue);
+        ontologyService.updateProperty(iri, patch);
+        return envelope(Map.of("iri", iri == null ? "" : iri));
+    }
+
+    @PostMapping("/properties/deprecate")
+    @RequirePermission("ontology:manage")
+    public Map<String, Object> deprecateProperty(@RequestBody Map<String, Object> body) {
+        Object iriValue = body == null ? null : body.get("iri");
+        String iri = iriValue == null ? null : String.valueOf(iriValue);
+        ontologyService.deprecateProperty(iri);
+        return envelope(Map.of("iri", iri == null ? "" : iri, "deprecated", true));
     }
 
     @PostMapping("/publish")

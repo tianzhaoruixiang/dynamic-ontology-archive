@@ -6,3 +6,5 @@ frontend/dist/
 *.class
 .idea/
 *.iml
+data/
+backend/data/

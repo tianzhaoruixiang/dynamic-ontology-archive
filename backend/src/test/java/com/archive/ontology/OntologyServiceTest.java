@@ -3,6 +3,9 @@ package com.archive.ontology;
 import org.apache.jena.vocabulary.OWL;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -198,6 +201,71 @@ class OntologyServiceTest {
         assertEquals("风险等级", person.label());
         assertTrue(service.uiSchema("Organization").properties().stream()
             .noneMatch(p -> p.iri().equals(iri)));
+    }
+
+    @Test
+    void publishedLocalPropertySurvivesReload() throws Exception {
+        Path dir = Files.createTempDirectory("archive-onto");
+        OntologyService first = OntologyService.persistent(dir);
+        first.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
+        first.publish();
+        OntologyService second = OntologyService.persistent(dir);
+        assertTrue(second.uiSchema("Person").properties().stream().anyMatch(p -> p.iri().endsWith("riskLevel")));
+    }
+
+    @Test
+    void deprecateHidesPropertyFromEditSchemaButKeepsHistoryFlag() {
+        OntologyService service = OntologyService.loadDefault();
+        service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
+        service.publish();
+        service.deprecateProperty("https://archive.local/ontology/archive#riskLevel");
+        service.publish();
+        UiProperty prop = service.uiSchema("Person").properties().stream()
+            .filter(p -> p.iri().endsWith("riskLevel")).findFirst().orElseThrow();
+        assertTrue(prop.deprecated());
+    }
+
+    @Test
+    void updatePropertyChangesDisplayFieldsWithoutChangingSchemaOrgIri() {
+        OntologyService service = OntologyService.loadDefault();
+        service.updateProperty("https://schema.org/name", Map.of(
+            "label", "姓名",
+            "group", "身份",
+            "order", 3,
+            "showInDetail", true,
+            "showInList", false,
+            "searchable", false
+        ));
+        service.publish();
+        UiProperty name = property(service.uiSchema("Person"), "https://schema.org/name");
+        assertEquals("https://schema.org/name", name.iri());
+        assertEquals("姓名", name.label());
+        assertEquals("身份", name.group());
+        assertEquals(3, name.order());
+        assertTrue(name.showInDetail());
+        assertFalse(name.showInList());
+        assertFalse(name.searchable());
+        assertTrue(service.uiSchema("Organization").properties().stream()
+            .anyMatch(p -> p.iri().equals("https://schema.org/name") && p.label().equals("姓名")));
+    }
+
+    @Test
+    void updatePropertyRejectsIriChange() {
+        OntologyService service = OntologyService.loadDefault();
+        assertThrows(IllegalArgumentException.class, () ->
+            service.updateProperty("https://schema.org/name", Map.of("iri", "https://example.com/name")));
+        UiProperty name = property(service.uiSchema("Person"), "https://schema.org/name");
+        assertEquals("https://schema.org/name", name.iri());
+        assertEquals("显示名", name.label());
+    }
+
+    @Test
+    void unpublishedDisplayUpdateDoesNotChangePublishedSchema() {
+        OntologyService service = OntologyService.loadDefault();
+        service.updateProperty("https://schema.org/jobTitle", Map.of("label", "职位"));
+        assertEquals("职务", property(service.uiSchema("Person"), "https://schema.org/jobTitle").label());
+        service.publish();
+        assertEquals("职位", property(service.uiSchema("Person"), "https://schema.org/jobTitle").label());
     }
 
     private static UiProperty property(UiSchema schema, String iri) {

@@ -33,7 +33,46 @@
       :pagination="false"
       row-key="iri"
       size="small"
-    />
+    >
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'label'">
+          <a-input v-model:value="record.label" size="small" />
+        </template>
+        <template v-else-if="column.key === 'group'">
+          <a-input v-model:value="record.group" size="small" />
+        </template>
+        <template v-else-if="column.key === 'order'">
+          <a-input-number v-model:value="record.order" size="small" :min="0" />
+        </template>
+        <template v-else-if="column.key === 'showInDetail'">
+          <a-switch v-model:checked="record.showInDetail" size="small" />
+        </template>
+        <template v-else-if="column.key === 'showInList'">
+          <a-switch v-model:checked="record.showInList" size="small" />
+        </template>
+        <template v-else-if="column.key === 'searchable'">
+          <a-switch v-model:checked="record.searchable" size="small" />
+        </template>
+        <template v-else-if="column.key === 'deprecated'">
+          {{ record.deprecated ? '是' : '否' }}
+        </template>
+        <template v-else-if="column.key === 'actions'">
+          <a-space>
+            <a-button size="small" :loading="updatingIri === record.iri" @click="saveDisplay(record)">保存展示</a-button>
+            <a-button
+              size="small"
+              danger
+              :disabled="record.deprecated || record.iri === 'https://schema.org/name'"
+              :loading="deprecatingIri === record.iri"
+              @click="deprecate(record)"
+            >
+              停用
+            </a-button>
+          </a-space>
+        </template>
+      </template>
+    </a-table>
+    <p style="margin-top: 12px">修改显示名、分组、排序或展示开关后请发布，停用同样在发布后进入编辑模式。</p>
   </div>
 </template>
 <script setup lang="ts">
@@ -42,8 +81,11 @@ import { useRouter } from 'vue-router'
 import {
   addOntologyProperty,
   ApiError,
+  deprecateOntologyProperty,
   fetchSchema,
   publishOntology,
+  updateOntologyProperty,
+  type UiProperty,
   type UiSchema
 } from '../api/archive'
 
@@ -51,6 +93,8 @@ const router = useRouter()
 const schema = ref<UiSchema | null>(null)
 const saving = ref(false)
 const publishing = ref(false)
+const updatingIri = ref('')
+const deprecatingIri = ref('')
 const error = ref('')
 const success = ref('')
 const form = reactive({
@@ -73,7 +117,13 @@ const schemaColumns = [
   { title: '显示名', dataIndex: 'label', key: 'label' },
   { title: 'IRI', dataIndex: 'iri', key: 'iri' },
   { title: '类型', dataIndex: 'valueType', key: 'valueType' },
-  { title: '分组', dataIndex: 'group', key: 'group' }
+  { title: '分组', dataIndex: 'group', key: 'group' },
+  { title: '排序', dataIndex: 'order', key: 'order' },
+  { title: '详情', dataIndex: 'showInDetail', key: 'showInDetail' },
+  { title: '列表', dataIndex: 'showInList', key: 'showInList' },
+  { title: '检索', dataIndex: 'searchable', key: 'searchable' },
+  { title: '停用', dataIndex: 'deprecated', key: 'deprecated' },
+  { title: '操作', key: 'actions' }
 ]
 
 async function loadSchema() {
@@ -100,6 +150,42 @@ async function addProperty() {
     error.value = ex instanceof Error ? ex.message : '新增属性失败'
   } finally {
     saving.value = false
+  }
+}
+
+async function saveDisplay(record: UiProperty) {
+  updatingIri.value = record.iri
+  error.value = ''
+  success.value = ''
+  try {
+    await updateOntologyProperty({
+      iri: record.iri,
+      label: record.label,
+      group: record.group,
+      order: record.order,
+      showInDetail: record.showInDetail,
+      showInList: record.showInList,
+      searchable: record.searchable
+    })
+    success.value = '展示信息已加入草稿，请发布后生效'
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '修改展示信息失败'
+  } finally {
+    updatingIri.value = ''
+  }
+}
+
+async function deprecate(record: UiProperty) {
+  deprecatingIri.value = record.iri
+  error.value = ''
+  success.value = ''
+  try {
+    await deprecateOntologyProperty(record.iri)
+    success.value = '属性已标记停用，请发布后生效'
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '停用失败'
+  } finally {
+    deprecatingIri.value = ''
   }
 }
 

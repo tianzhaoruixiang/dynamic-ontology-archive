@@ -80,7 +80,9 @@ class ArchiveListControllerTest {
                 .header("userId", "2")
                 .header("loginName", "zhangsan")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}"))
+                .content("""
+                    {"https://schema.org/name":"仅私有补充"}
+                    """))
             .andExpect(status().isOk())
             .andReturn();
         String iri = objectMapper.readTree(created.getResponse().getContentAsString())
@@ -101,7 +103,9 @@ class ArchiveListControllerTest {
                 .header("userId", "3")
                 .header("loginName", "lisi"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data[*].iri", not(hasItem(iri))));
+            .andExpect(jsonPath("$.data[*].iri", hasItem(iri)))
+            .andExpect(jsonPath("$.data[?(@.iri=='" + iri + "')].publicValues['https://schema.org/telephone']")
+                .doesNotExist());
 
         JsonNode zhangsanList = objectMapper.readTree(mvc.perform(get("/api/persons")
                 .header("tgt", "mock-tgt-zhangsan")

@@ -4,7 +4,13 @@ import com.archive.ontology.OntologyService;
 import com.archive.ontology.UiProperty;
 import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -32,24 +38,45 @@ public class ArchiveService {
     private final Map<String, Subject> subjects = new ConcurrentHashMap<>();
     private final Map<String, List<ArchiveFact>> factsByIri = new ConcurrentHashMap<>();
     private final List<ArchiveAuditRecord> audits = new CopyOnWriteArrayList<>();
+    private final Path storeFile;
+    private final ObjectMapper mapper;
 
     public ArchiveService(OntologyService ontologyService) {
+        this(ontologyService, null);
+    }
+
+    private ArchiveService(OntologyService ontologyService, Path storeFile) {
         this.ontologyService = ontologyService;
+        this.storeFile = storeFile;
+        this.mapper = new ObjectMapper()
+            .setSerializationInclusion(JsonInclude.Include.NON_NULL)
+            .enable(SerializationFeature.INDENT_OUTPUT);
     }
 
     public static ArchiveService inMemory() {
         return new ArchiveService(OntologyService.loadDefault());
     }
 
+    public static ArchiveService persistent(OntologyService ontologyService, Path dataDir) {
+        if (dataDir == null) {
+            throw new IllegalArgumentException("data directory is required");
+        }
+        ArchiveService service = new ArchiveService(ontologyService, dataDir.resolve("archives.json"));
+        service.load();
+        return service;
+    }
+
     public synchronized String create(String type, Map<String, Object> publicValues, CurrentUser user) {
         String normalizedType = requireType(type);
         Map<String, Object> values = publicValues == null ? Map.of() : publicValues;
+        requireName(values);
         validateWritable(normalizedType, values);
         String iri = newIri(normalizedType);
         subjects.put(iri, new Subject(iri, normalizedType, displayName(values), user.userId()));
         List<ArchiveFact> facts = new ArrayList<>();
         factsByIri.put(iri, facts);
         writeValues(iri, normalizedType, values, ArchiveFact.PUBLIC, null, facts);
+        persist();
         return iri;
     }
 
@@ -60,6 +87,7 @@ public class ArchiveService {
         List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
         replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
         writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
+        persist();
     }
 
     public synchronized void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
@@ -69,6 +97,7 @@ public class ArchiveService {
         List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
         replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
         writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
+        persist();
     }
 
     public synchronized List<ArchiveAuditRecord> auditRecords() {
@@ -80,6 +109,7 @@ public class ArchiveService {
         List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
         ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
         recordAdminPrivateViews(iri, user, view);
+        persist();
         return view;
     }
 
@@ -297,6 +327,23 @@ public class ArchiveService {
                     || (ownerUserId != null && ownerUserId.equals(fact.ownerUserId()))));
     }
 
+    private static void requireName(Map<String, Object> values) {
+        Object name = values.get(NAME_IRI);
+        if (name == null) {
+            throw new IllegalArgumentException("https://schema.org/name is required");
+        }
+        if (name instanceof Collection<?> collection) {
+            boolean hasValue = collection.stream().anyMatch(item -> item != null && !String.valueOf(item).isBlank());
+            if (!hasValue) {
+                throw new IllegalArgumentException("https://schema.org/name is required");
+            }
+            return;
+        }
+        if (String.valueOf(name).isBlank()) {
+            throw new IllegalArgumentException("https://schema.org/name is required");
+        }
+    }
+
     private void validateWritable(String type, Map<String, Object> values) {
         UiSchema schema = ontologyService.uiSchema(type);
         Map<String, UiProperty> byIri = new LinkedHashMap<>();
@@ -362,6 +409,131 @@ public class ArchiveService {
         throw new IllegalArgumentException("type must be Person or Organization");
     }
 
+    private void persist() {
+        if (storeFile == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(storeFile.getParent());
+            StoreSnapshot snapshot = new StoreSnapshot();
+            snapshot.subjects = new ArrayList<>();
+            for (Subject subject : subjects.values()) {
+                snapshot.subjects.add(new SubjectSnapshot(
+                    subject.iri(), subject.type(), subject.displayName(), subject.createdBy()));
+            }
+            snapshot.facts = new LinkedHashMap<>();
+            for (Map.Entry<String, List<ArchiveFact>> entry : factsByIri.entrySet()) {
+                List<FactSnapshot> facts = new ArrayList<>();
+                for (ArchiveFact fact : entry.getValue()) {
+                    facts.add(new FactSnapshot(fact.propertyIri(), fact.value(), fact.layer(), fact.ownerUserId()));
+                }
+                snapshot.facts.put(entry.getKey(), facts);
+            }
+            snapshot.audits = new ArrayList<>();
+            for (ArchiveAuditRecord audit : audits) {
+                snapshot.audits.add(new AuditSnapshot(
+                    audit.operatorUserId(), audit.targetUserId(), audit.subjectIri(),
+                    audit.time() == null ? null : audit.time().toString()));
+            }
+            mapper.writeValue(storeFile.toFile(), snapshot);
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to persist archives: " + ex.getMessage(), ex);
+        }
+    }
+
+    private void load() {
+        if (storeFile == null || !Files.exists(storeFile)) {
+            return;
+        }
+        try {
+            StoreSnapshot snapshot = mapper.readValue(storeFile.toFile(), StoreSnapshot.class);
+            subjects.clear();
+            factsByIri.clear();
+            audits.clear();
+            if (snapshot.subjects != null) {
+                for (SubjectSnapshot subject : snapshot.subjects) {
+                    subjects.put(subject.iri, new Subject(subject.iri, subject.type, subject.displayName, subject.createdBy));
+                }
+            }
+            if (snapshot.facts != null) {
+                for (Map.Entry<String, List<FactSnapshot>> entry : snapshot.facts.entrySet()) {
+                    List<ArchiveFact> facts = new ArrayList<>();
+                    if (entry.getValue() != null) {
+                        for (FactSnapshot fact : entry.getValue()) {
+                            facts.add(new ArchiveFact(fact.propertyIri, fact.value, fact.layer, fact.ownerUserId));
+                        }
+                    }
+                    factsByIri.put(entry.getKey(), facts);
+                }
+            }
+            if (snapshot.audits != null) {
+                for (AuditSnapshot audit : snapshot.audits) {
+                    Instant time = audit.time == null || audit.time.isBlank() ? Instant.EPOCH : Instant.parse(audit.time);
+                    audits.add(new ArchiveAuditRecord(audit.operatorUserId, audit.targetUserId, audit.subjectIri, time));
+                }
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to load archives: " + ex.getMessage(), ex);
+        }
+    }
+
     private record Subject(String iri, String type, String displayName, long createdBy) {
+    }
+
+    private static final class StoreSnapshot {
+        public List<SubjectSnapshot> subjects;
+        public Map<String, List<FactSnapshot>> facts;
+        public List<AuditSnapshot> audits;
+    }
+
+    private static final class SubjectSnapshot {
+        public String iri;
+        public String type;
+        public String displayName;
+        public long createdBy;
+
+        public SubjectSnapshot() {
+        }
+
+        public SubjectSnapshot(String iri, String type, String displayName, long createdBy) {
+            this.iri = iri;
+            this.type = type;
+            this.displayName = displayName;
+            this.createdBy = createdBy;
+        }
+    }
+
+    private static final class FactSnapshot {
+        public String propertyIri;
+        public Object value;
+        public String layer;
+        public Long ownerUserId;
+
+        public FactSnapshot() {
+        }
+
+        public FactSnapshot(String propertyIri, Object value, String layer, Long ownerUserId) {
+            this.propertyIri = propertyIri;
+            this.value = value;
+            this.layer = layer;
+            this.ownerUserId = ownerUserId;
+        }
+    }
+
+    private static final class AuditSnapshot {
+        public long operatorUserId;
+        public long targetUserId;
+        public String subjectIri;
+        public String time;
+
+        public AuditSnapshot() {
+        }
+
+        public AuditSnapshot(long operatorUserId, long targetUserId, String subjectIri, String time) {
+            this.operatorUserId = operatorUserId;
+            this.targetUserId = targetUserId;
+            this.subjectIri = subjectIri;
+            this.time = time;
+        }
     }
 }

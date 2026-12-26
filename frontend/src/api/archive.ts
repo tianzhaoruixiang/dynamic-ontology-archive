@@ -188,3 +188,25 @@ export function publishOntology(): Promise<{ published: boolean }> {
     method: 'POST'
   })
 }
+
+export function updateOntologyProperty(body: {
+  iri: string
+  label?: string
+  group?: string
+  order?: number
+  showInDetail?: boolean
+  showInList?: boolean
+  searchable?: boolean
+}): Promise<{ iri: string }> {
+  return request<{ iri: string }>('/api/ontology/properties', {
+    method: 'PATCH',
+    body: JSON.stringify(body)
+  })
+}
+
+export function deprecateOntologyProperty(iri: string): Promise<{ iri: string; deprecated: boolean }> {
+  return request<{ iri: string; deprecated: boolean }>('/api/ontology/properties/deprecate', {
+    method: 'POST',
+    body: JSON.stringify({ iri })
+  })
+}

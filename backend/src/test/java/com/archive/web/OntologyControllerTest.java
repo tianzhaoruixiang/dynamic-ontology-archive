@@ -11,6 +11,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -88,6 +89,68 @@ class OntologyControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.properties[*].iri",
                 hasItem("https://archive.local/ontology/archive#riskLevel")));
+    }
+
+    @Test
+    @DirtiesContext
+    void adminCanPatchDisplayFieldsAndDeprecateProperty() throws Exception {
+        mvc.perform(post("/api/ontology/properties")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"type":"Person","iri":"https://archive.local/ontology/archive#riskLevel",
+                     "label":"风险等级","valueType":"string","multiValued":false}
+                    """))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/ontology/publish")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk());
+
+        mvc.perform(patch("/api/ontology/properties")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"iri":"https://schema.org/name","label":"姓名","group":"身份","order":4,
+                     "showInDetail":true,"showInList":false,"searchable":true}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.message").value("success"));
+
+        mvc.perform(post("/api/ontology/properties/deprecate")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"iri":"https://archive.local/ontology/archive#riskLevel"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0));
+
+        mvc.perform(post("/api/ontology/publish")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/ontology/schema")
+                .param("type", "Person")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.properties[?(@.iri=='https://schema.org/name')].label", hasItem("姓名")))
+            .andExpect(jsonPath("$.data.properties[?(@.iri=='https://schema.org/name')].iri",
+                hasItem("https://schema.org/name")))
+            .andExpect(jsonPath("$.data.properties[?(@.iri=='https://archive.local/ontology/archive#riskLevel')].deprecated",
+                hasItem(true)));
     }
 
     @Test

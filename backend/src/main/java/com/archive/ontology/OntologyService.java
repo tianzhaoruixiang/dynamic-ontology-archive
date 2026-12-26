@@ -23,13 +23,19 @@ import org.semanticweb.owlapi.reasoner.OWLReasoner;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -50,6 +56,9 @@ public class OntologyService {
         "dissolutiondate", "founder", "employee", "member", "alumni",
         "parentorganization", "suborganization", "department", "location",
         "areaserved", "logo", "sourcedocument");
+    private static final Set<String> PATCHABLE_FIELDS = Set.of(
+        "label", "description", "group", "order", "showInDetail", "showInList", "searchable");
+    private static final String NAME_IRI = SCHEMA_NS + "name";
 
     private final Property appliesTo;
     private final Property valueTypeProp;
@@ -65,6 +74,7 @@ public class OntologyService {
     private Model published;
     private Model draft;
     private String version;
+    private Path ontologyStoreDir;
 
     public OntologyService(Model initial) {
         Model seed = ModelFactory.createDefaultModel().add(initial);
@@ -96,6 +106,35 @@ public class OntologyService {
             throw new OntologyException("failed to load " + DEFAULT_RESOURCE + ": " + ex.getMessage());
         }
         return new OntologyService(model);
+    }
+
+    public static OntologyService persistent(Path dataDir) {
+        if (dataDir == null) {
+            throw new IllegalArgumentException("data directory is required");
+        }
+        Path ontologyDir = dataDir.resolve("ontology");
+        Path publishedFile = ontologyDir.resolve("published.ttl");
+        OntologyService service;
+        if (Files.exists(publishedFile)) {
+            Model model = ModelFactory.createDefaultModel();
+            RDFDataMgr.read(model, publishedFile.toUri().toString(), Lang.TURTLE);
+            service = new OntologyService(model);
+            Path versionFile = ontologyDir.resolve("version.txt");
+            if (Files.exists(versionFile)) {
+                try {
+                    String stored = Files.readString(versionFile, StandardCharsets.UTF_8).trim();
+                    if (!stored.isBlank()) {
+                        service.version = stored;
+                    }
+                } catch (IOException ex) {
+                    throw new OntologyException("failed to read ontology version: " + ex.getMessage());
+                }
+            }
+        } else {
+            service = loadDefault();
+        }
+        service.ontologyStoreDir = ontologyDir;
+        return service;
     }
 
     public synchronized UiSchema uiSchema(String type) {
@@ -179,6 +218,73 @@ public class OntologyService {
         replaceLiteral(property, searchableProp, true);
     }
 
+    public synchronized void updateProperty(String iri, Map<String, Object> patch) {
+        if (iri == null || iri.isBlank()) {
+            throw new IllegalArgumentException("property IRI is required");
+        }
+        Map<String, Object> values = patch == null ? Map.of() : patch;
+        if (values.containsKey("iri") && !iri.equals(String.valueOf(values.get("iri")))) {
+            throw new IllegalArgumentException("property IRI cannot be changed");
+        }
+        Resource publishedProperty = published.getResource(iri);
+        if (!isDeclaredProperty(published, publishedProperty)) {
+            throw new IllegalArgumentException("published property not found: " + iri);
+        }
+        Resource property = draft.createResource(iri);
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            String key = entry.getKey();
+            if ("iri".equals(key)) {
+                continue;
+            }
+            if (!PATCHABLE_FIELDS.contains(key)) {
+                throw new IllegalArgumentException("unsupported property field: " + key);
+            }
+            Object value = entry.getValue();
+            switch (key) {
+                case "label" -> {
+                    String label = value == null ? "" : String.valueOf(value);
+                    if (label.isBlank()) {
+                        throw new IllegalArgumentException("label cannot be blank");
+                    }
+                    draft.removeAll(property, RDFS.label, null);
+                    draft.add(property, RDFS.label, label);
+                }
+                case "description" -> {
+                    draft.removeAll(property, RDFS.comment, null);
+                    if (value != null && !String.valueOf(value).isBlank()) {
+                        draft.add(property, RDFS.comment, String.valueOf(value));
+                    }
+                }
+                case "group" -> replaceLiteral(property, groupProp, value == null ? "" : String.valueOf(value));
+                case "order" -> replaceLiteral(property, orderProp, toInt(value, "order"));
+                case "showInDetail" -> replaceLiteral(property, showInDetailProp, toBoolean(value, "showInDetail"));
+                case "showInList" -> replaceLiteral(property, showInListProp, toBoolean(value, "showInList"));
+                case "searchable" -> replaceLiteral(property, searchableProp, toBoolean(value, "searchable"));
+                default -> throw new IllegalArgumentException("unsupported property field: " + key);
+            }
+        }
+    }
+
+    public synchronized void deprecateProperty(String iri) {
+        if (iri == null || iri.isBlank()) {
+            throw new IllegalArgumentException("property IRI is required");
+        }
+        if (NAME_IRI.equals(iri)) {
+            throw new IllegalArgumentException("schema:name cannot be deprecated");
+        }
+        Resource publishedProperty = published.getResource(iri);
+        Resource draftProperty = draft.getResource(iri);
+        boolean declared = isDeclaredProperty(published, publishedProperty) || isDeclaredProperty(draft, draftProperty);
+        if (!declared) {
+            throw new IllegalArgumentException("property not found: " + iri);
+        }
+        Resource property = draft.createResource(iri);
+        replaceLiteral(property, deprecatedProp, true);
+        if (!property.hasProperty(RDF.type, OWL.DeprecatedProperty)) {
+            draft.add(property, RDF.type, OWL.DeprecatedProperty);
+        }
+    }
+
     public synchronized void publish() {
         try {
             validateDraft(draft);
@@ -190,6 +296,7 @@ public class OntologyService {
         this.published = copy(draft);
         this.draft = copy(published);
         this.version = Integer.toString(Integer.parseInt(version) + 1);
+        persistPublished();
     }
 
     synchronized void mutateDraft(Consumer<Model> mutator) {
@@ -443,5 +550,42 @@ public class OntologyService {
         if (type == null || !ALLOWED_TYPES.contains(type)) {
             throw new IllegalArgumentException("type must be Person or Organization");
         }
+    }
+
+    private void persistPublished() {
+        if (ontologyStoreDir == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(ontologyStoreDir);
+            Path publishedFile = ontologyStoreDir.resolve("published.ttl");
+            try (OutputStream out = Files.newOutputStream(publishedFile)) {
+                RDFDataMgr.write(out, published, Lang.TURTLE);
+            }
+            Files.writeString(ontologyStoreDir.resolve("version.txt"), version, StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            throw new OntologyException("failed to persist ontology: " + ex.getMessage());
+        }
+    }
+
+    private static int toInt(Object value, String field) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value));
+        } catch (Exception ex) {
+            throw new IllegalArgumentException(field + " must be an integer");
+        }
+    }
+
+    private static boolean toBoolean(Object value, String field) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        if (value instanceof String text && ("true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text))) {
+            return Boolean.parseBoolean(text);
+        }
+        throw new IllegalArgumentException(field + " must be a boolean");
     }
 }

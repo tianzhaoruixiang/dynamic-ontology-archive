@@ -57,6 +57,17 @@ class ArchiveServiceTest {
     }
 
     @Test
+    void createWithoutSchemaNameIsRejected() {
+        ArchiveService service = ArchiveService.inMemory();
+        IllegalArgumentException person = assertThrows(IllegalArgumentException.class, () ->
+            service.create("Person", Map.of(), zhangsan));
+        assertTrue(person.getMessage().contains("schema.org/name") || person.getMessage().contains("name"));
+        IllegalArgumentException org = assertThrows(IllegalArgumentException.class, () ->
+            service.create("Organization", Map.of("https://schema.org/legalName", "某研究所"), zhangsan));
+        assertTrue(org.getMessage().contains("schema.org/name") || org.getMessage().contains("name"));
+    }
+
+    @Test
     void missingArchiveIsNotFound() {
         ArchiveService service = ArchiveService.inMemory();
         assertThrows(ArchiveNotFoundException.class, () ->
@@ -69,12 +80,14 @@ class ArchiveServiceTest {
     @Test
     void privateOnlyArchiveIsInvisibleToOtherUsers() {
         ArchiveService service = ArchiveService.inMemory();
-        String iri = service.create("Person", Map.of(), zhangsan);
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
 
         ArchiveView self = service.getVisible(iri, zhangsan);
         assertEquals("13800000009", self.privateValues().get("https://schema.org/telephone"));
-        assertThrows(ArchiveNotFoundException.class, () -> service.getVisible(iri, lisi));
+        ArchiveView other = service.getVisible(iri, lisi);
+        assertEquals("赵六", other.publicValues().get("https://schema.org/name"));
+        assertFalse(other.privateValues().containsKey("https://schema.org/telephone"));
         ArchiveView adminView = service.getVisible(iri, admin);
         assertEquals("13800000009", adminView.adminPrivateByUser().get("2").get("https://schema.org/telephone"));
     }
@@ -114,16 +127,18 @@ class ArchiveServiceTest {
     @Test
     void invisibleArchiveRejectsPrivateWriteAndStaysHidden() {
         ArchiveService service = ArchiveService.inMemory();
-        String iri = service.create("Person", Map.of(), zhangsan);
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
 
-        assertThrows(ArchiveNotFoundException.class, () -> service.getVisible(iri, lisi));
-        assertThrows(ArchiveNotFoundException.class, () ->
-            service.putPrivate(iri, Map.of("https://schema.org/telephone", "13900000000"), lisi));
-        assertThrows(ArchiveNotFoundException.class, () -> service.getVisible(iri, lisi));
+        ArchiveView other = service.getVisible(iri, lisi);
+        assertEquals("赵六", other.publicValues().get("https://schema.org/name"));
+        assertFalse(other.privateValues().containsKey("https://schema.org/telephone"));
+        service.putPrivate(iri, Map.of("https://schema.org/telephone", "13900000000"), lisi);
         ArchiveView owner = service.getVisible(iri, zhangsan);
         assertEquals("13800000009", owner.privateValues().get("https://schema.org/telephone"));
         assertFalse(owner.privateValues().containsValue("13900000000"));
+        ArchiveView otherAfter = service.getVisible(iri, lisi);
+        assertEquals("13900000000", otherAfter.privateValues().get("https://schema.org/telephone"));
     }
 
     @Test

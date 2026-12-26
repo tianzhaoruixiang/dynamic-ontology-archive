@@ -1,0 +1,26 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5432/archive
+    username: archive
+    password: archive
+    driver-class-name: org.postgresql.Driver
+  sql:
+    init:
+      schema-locations: classpath:db/schema.sql
+      mode: never
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+
+archive:
+  platform:
+    base-url: http://127.0.0.1:11010
+    dev-grant-all: true
+  storage: memory
+  data-dir: ./data
+  tdb2:
+    path: ./data/tdb2

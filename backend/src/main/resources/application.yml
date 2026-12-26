@@ -20,6 +20,7 @@ archive:
   platform:
     base-url: http://127.0.0.1:11010
     dev-grant-all: true
-  storage: memory
+  storage: file
+  data-dir: ./data
   tdb2:
     path: ./data/tdb2
