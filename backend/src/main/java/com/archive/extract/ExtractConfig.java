@@ -27,9 +27,13 @@ public class ExtractConfig {
             QianxunClient qianxunClient,
             PlatformClient platformClient,
             @Value("${archive.storage:memory}") String storage,
-            @Value("${archive.data-dir:./data}") String dataDir) {
+            @Value("${archive.data-dir:./data}") String dataDir,
+            @Value("${archive.extract.concurrency:2}") int concurrency,
+            @Value("${archive.extract.rate-per-minute:60}") int ratePerMinute,
+            @Value("${archive.extract.max-retries:1}") int maxRetries) {
         boolean persistent = "file".equalsIgnoreCase(storage);
         return ExtractService.fromQianxun(
-            ontologyService, archiveService, qianxunClient, platformClient, Path.of(dataDir), persistent);
+            ontologyService, archiveService, qianxunClient, platformClient, Path.of(dataDir), persistent,
+            concurrency, ratePerMinute, maxRetries);
     }
 }

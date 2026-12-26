@@ -24,6 +24,10 @@ archive:
   data-dir: ./data
   tdb2:
     path: ./data/tdb2
+  extract:
+    concurrency: 2
+    rate-per-minute: 600
+    max-retries: 1
   qianxun:
     base-url: http://127.0.0.1:18080
     extract-profile: extract-expert

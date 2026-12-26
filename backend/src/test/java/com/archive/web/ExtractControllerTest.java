@@ -11,6 +11,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -42,5 +43,51 @@ class ExtractControllerTest {
                 .header("loginName", "zhangsan"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.batchId").value(batchId));
+    }
+
+    @Test
+    void batchSubmitReturnsWithinThreeSeconds() throws Exception {
+        long started = System.currentTimeMillis();
+        mvc.perform(post("/api/extract/batches")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"layer":"private","records":[{"text":"赵六 zhao@example.com"}]}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.batchId").isNotEmpty());
+        assertTrue(System.currentTimeMillis() - started < 3_000);
+    }
+
+    @Test
+    void progressIsLimitedToImporterOrAdmin() throws Exception {
+        MvcResult result = mvc.perform(post("/api/extract/batches")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"layer":"private","records":[{"text":"赵六 zhao@example.com"}]}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String batchId = objectMapper.readTree(result.getResponse().getContentAsString())
+            .path("data").path("batchId").asText();
+        mvc.perform(get("/api/extract/batches/" + batchId)
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isForbidden());
+        mvc.perform(get("/api/extract/batches/" + batchId)
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.total").exists())
+            .andExpect(jsonPath("$.data.success").exists())
+            .andExpect(jsonPath("$.data.failed").exists())
+            .andExpect(jsonPath("$.data.pendingReview").exists());
     }
 }

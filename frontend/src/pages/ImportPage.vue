@@ -83,12 +83,12 @@ function parseRecords(text: string): Array<Record<string, unknown>> {
 }
 
 async function poll(id: string) {
-  for (let i = 0; i < 40; i++) {
+  while (true) {
     progress.value = await fetchExtractBatch(id)
     if (['completed', 'failed', 'pending_review', 'completed_with_errors'].includes(progress.value.status)) {
       return
     }
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    await new Promise((resolve) => setTimeout(resolve, 300))
   }
 }
 

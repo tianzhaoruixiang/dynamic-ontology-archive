@@ -62,9 +62,16 @@ public class ExtractController {
 
     @GetMapping("/api/extract/batches/{batchId}")
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
-    public Map<String, Object> batchProgress(@PathVariable String batchId) {
-        BatchProgress progress = extractService.progress(batchId);
+    public Map<String, Object> batchProgress(@PathVariable String batchId, HttpServletRequest request) {
+        BatchProgress progress = extractService.progress(batchId, currentUser(request));
         return envelope(progress);
+    }
+
+    @PostMapping("/api/extract/batches/{batchId}/retry")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> retryBatch(@PathVariable String batchId, HttpServletRequest request) {
+        String id = extractService.retryFailed(batchId, currentUser(request));
+        return envelope(Map.of("batchId", id));
     }
 
     @GetMapping("/api/extract/reviews")
