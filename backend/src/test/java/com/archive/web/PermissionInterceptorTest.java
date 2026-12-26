@@ -14,6 +14,7 @@ import com.archive.platform.RequirePermission;
 import java.util.Map;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "archive.platform.dev-grant-all=false")
@@ -28,7 +29,10 @@ class PermissionInterceptorTest {
                 .header("tgt", "mock-tgt-zhangsan")
                 .header("userId", "2")
                 .header("loginName", "zhangsan"))
-            .andExpect(status().isForbidden());
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value(403))
+            .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.message").isNotEmpty());
     }
 
     @Test

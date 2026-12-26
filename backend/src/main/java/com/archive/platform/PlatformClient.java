@@ -1,6 +1,7 @@
 package com.archive.platform;
 
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,24 +29,27 @@ public class PlatformClient {
     }
 
     public CurrentUser loginVerify(String tgt, String userId, String loginName) {
-        Map<?, ?> body = rest.post()
-            .uri("/CloudUserManagement/rest/UserManageRestService/loginVerify")
-            .header("userId", userId)
-            .header("loginName", loginName)
-            .body(Map.of("tgt", tgt, "userId", userId, "loginName", loginName))
-            .retrieve()
-            .body(Map.class);
-        int code = ((Number) body.get("code")).intValue();
-        if (code == 401) throw new UnauthorizedException("tgt expired");
-        Map<?, ?> data = (Map<?, ?>) body.get("data");
+        Map<?, ?> body = postForMap(
+            "/CloudUserManagement/rest/UserManageRestService/loginVerify",
+            userId,
+            loginName,
+            Map.of("tgt", tgt, "userId", userId, "loginName", loginName),
+            true
+        );
+        int code = readCode(body, true);
+        if (code == 401) {
+            throw new UnauthorizedException("tgt expired");
+        }
+        if (code != 0) {
+            throw new UnauthorizedException("login verify failed");
+        }
+        Map<?, ?> data = readDataMap(body, true);
         return new CurrentUser(
-            ((Number) data.get("userId")).longValue(),
-            String.valueOf(data.get("loginName")),
-            String.valueOf(data.get("trueName")),
-            ((Number) data.get("departmentId")).longValue(),
-            ((List<?>) data.get("roles")).stream()
-                .map(r -> String.valueOf(((Map<?, ?>) r).get("roleCode")))
-                .toList(),
+            readLong(data, "userId"),
+            readText(data, "loginName"),
+            readText(data, "trueName"),
+            readLong(data, "departmentId"),
+            readRoles(data),
             fetchPermissions(userId, loginName)
         );
     }
@@ -65,25 +69,105 @@ public class PlatformClient {
     }
 
     private Set<String> fetchPermissions(String userId, String loginName) {
-        Map<?, ?> body = rest.post()
-            .uri("/CloudAuthorization/rest/CloudAuthorizationRestService/getUserPermissions")
-            .header("userId", userId)
-            .header("loginName", loginName)
-            .body(Map.of("userId", userId, "loginName", loginName))
-            .retrieve()
-            .body(Map.class);
-        if (body == null || body.get("data") == null) {
-            return Set.of();
+        Map<?, ?> body = postForMap(
+            "/CloudAuthorization/rest/CloudAuthorizationRestService/getUserPermissions",
+            userId,
+            loginName,
+            Map.of("userId", userId, "loginName", loginName),
+            false
+        );
+        int code = readCode(body, false);
+        if (code != 0) {
+            throw new IllegalStateException("getUserPermissions failed");
         }
-        Map<?, ?> data = (Map<?, ?>) body.get("data");
+        Map<?, ?> data = readDataMap(body, false);
         Object raw = data.get("permissions");
         if (!(raw instanceof List<?> list)) {
-            return Set.of();
+            throw new IllegalStateException("getUserPermissions missing permissions");
         }
         Set<String> permissions = new LinkedHashSet<>();
         for (Object item : list) {
             permissions.add(String.valueOf(item));
         }
         return permissions;
+    }
+
+    private Map<?, ?> postForMap(
+            String uri,
+            String userId,
+            String loginName,
+            Map<String, String> payload,
+            boolean loginCall) {
+        try {
+            Map<?, ?> body = rest.post()
+                .uri(uri)
+                .header("userId", userId)
+                .header("loginName", loginName)
+                .body(payload)
+                .retrieve()
+                .body(Map.class);
+            if (body == null) {
+                throw loginFailure(loginCall, "empty platform response");
+            }
+            return body;
+        } catch (UnauthorizedException | IllegalStateException ex) {
+            throw ex;
+        } catch (RestClientException ex) {
+            throw loginFailure(loginCall, "invalid platform response");
+        }
+    }
+
+    private static int readCode(Map<?, ?> body, boolean loginCall) {
+        Object code = body.get("code");
+        if (!(code instanceof Number number)) {
+            throw loginFailure(loginCall, "invalid platform response");
+        }
+        return number.intValue();
+    }
+
+    private static Map<?, ?> readDataMap(Map<?, ?> body, boolean loginCall) {
+        Object data = body.get("data");
+        if (!(data instanceof Map<?, ?> map)) {
+            throw loginFailure(loginCall, "invalid platform response");
+        }
+        return map;
+    }
+
+    private static long readLong(Map<?, ?> data, String field) {
+        Object value = data.get(field);
+        if (!(value instanceof Number number)) {
+            throw new UnauthorizedException("invalid login response");
+        }
+        return number.longValue();
+    }
+
+    private static String readText(Map<?, ?> data, String field) {
+        Object value = data.get(field);
+        if (value == null) {
+            throw new UnauthorizedException("invalid login response");
+        }
+        return String.valueOf(value);
+    }
+
+    private static List<String> readRoles(Map<?, ?> data) {
+        Object raw = data.get("roles");
+        if (!(raw instanceof List<?> list)) {
+            throw new UnauthorizedException("invalid login response");
+        }
+        return list.stream()
+            .map(role -> {
+                if (!(role instanceof Map<?, ?> map) || map.get("roleCode") == null) {
+                    throw new UnauthorizedException("invalid login response");
+                }
+                return String.valueOf(map.get("roleCode"));
+            })
+            .toList();
+    }
+
+    private static RuntimeException loginFailure(boolean loginCall, String message) {
+        if (loginCall) {
+            return new UnauthorizedException(message);
+        }
+        return new IllegalStateException(message);
     }
 }

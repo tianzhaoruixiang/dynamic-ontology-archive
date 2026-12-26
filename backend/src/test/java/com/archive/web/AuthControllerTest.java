@@ -20,7 +20,10 @@ class AuthControllerTest {
         mvc.perform(get("/api/me")
                 .header("userId", "1")
                 .header("loginName", "admin"))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value(401))
+            .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.message").isNotEmpty());
     }
 
     @Test
@@ -29,7 +32,10 @@ class AuthControllerTest {
                 .header("tgt", "expired")
                 .header("userId", "1")
                 .header("loginName", "admin"))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value(401))
+            .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()))
+            .andExpect(jsonPath("$.message").isNotEmpty());
     }
 
     @Test
