@@ -1,2 +1,7 @@
 server:
   port: 8080
+
+archive:
+  platform:
+    base-url: http://127.0.0.1:11010
+    dev-grant-all: true
