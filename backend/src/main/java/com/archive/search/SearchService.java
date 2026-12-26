@@ -1,0 +1,445 @@
+package com.archive.search;
+
+import com.archive.archive.ArchiveListItem;
+import com.archive.archive.ArchiveService;
+import com.archive.ontology.OntologyService;
+import com.archive.ontology.UiProperty;
+import com.archive.ontology.UiSchema;
+import com.archive.platform.CurrentUser;
+import com.archive.tag.TagService;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+public class SearchService {
+    public static final int DEFAULT_SIZE = 20;
+    public static final int MAX_SIZE = 100;
+    private static final String PERSON_IRI_PREFIX = "https://archive.local/id/person/";
+    private static final String ORG_IRI_PREFIX = "https://archive.local/id/org/";
+    private static final Set<String> ALWAYS_SEARCHABLE = Set.of(
+        "https://schema.org/name",
+        "https://schema.org/alternateName"
+    );
+
+    private final ArchiveService archiveService;
+    private final TagService tagService;
+    private final OntologyService ontologyService;
+    private final Path storeFile;
+    private final ObjectMapper mapper;
+    private final Map<String, SearchDocument> documents = new LinkedHashMap<>();
+
+    private SearchService(
+            ArchiveService archiveService,
+            TagService tagService,
+            OntologyService ontologyService,
+            Path storeFile) {
+        this.archiveService = archiveService;
+        this.tagService = tagService;
+        this.ontologyService = ontologyService;
+        this.storeFile = storeFile;
+        this.mapper = new ObjectMapper()
+            .setSerializationInclusion(JsonInclude.Include.NON_NULL)
+            .enable(SerializationFeature.INDENT_OUTPUT);
+    }
+
+    public static SearchService inMemory(
+            ArchiveService archiveService, TagService tagService, OntologyService ontologyService) {
+        SearchService service = new SearchService(archiveService, tagService, ontologyService, null);
+        service.refreshAll();
+        return service;
+    }
+
+    public static SearchService persistent(
+            ArchiveService archiveService,
+            TagService tagService,
+            OntologyService ontologyService,
+            Path dataDir) {
+        if (dataDir == null) {
+            throw new IllegalArgumentException("data directory is required");
+        }
+        SearchService service = new SearchService(
+            archiveService, tagService, ontologyService, dataDir.resolve("search.json"));
+        service.load();
+        service.refreshAll();
+        return service;
+    }
+
+    public synchronized void refreshAll() {
+        documents.clear();
+        Map<String, List<TagService.IndexedAssignment>> tagsByArchive = new LinkedHashMap<>();
+        for (TagService.IndexedAssignment assignment : tagService.indexedAssignments()) {
+            tagsByArchive.computeIfAbsent(assignment.archiveIri(), key -> new ArrayList<>()).add(assignment);
+        }
+        for (ArchiveService.IndexedArchive archive : archiveService.indexedArchives()) {
+            documents.put(archive.iri(), new SearchDocument(
+                archive.iri(),
+                archive.type(),
+                archive.createdBy(),
+                List.copyOf(archive.facts()),
+                List.copyOf(tagsByArchive.getOrDefault(archive.iri(), List.of()))
+            ));
+        }
+        persist();
+    }
+
+    public SearchPage search(String type, String q, String tag, int page, int size, CurrentUser user) {
+        return search(type, q, tag, null, Map.of(), page, size, user);
+    }
+
+    public SearchPage search(
+            String type,
+            String q,
+            String tag,
+            String relatedIri,
+            Map<String, String> filters,
+            int page,
+            int size,
+            CurrentUser user) {
+        if (user == null) {
+            throw new IllegalArgumentException("user is required");
+        }
+        String normalizedType = requireType(type);
+        int normalizedPage = page <= 0 ? 1 : page;
+        int normalizedSize = size <= 0 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
+        String needle = normalize(q);
+        String tagId = tag == null || tag.isBlank() ? null : tag.trim();
+        if (tagId != null && !tagService.canSee(tagId, user)) {
+            return new SearchPage(List.of(), 0, normalizedPage, normalizedSize);
+        }
+        Map<String, String> propertyFilters = filters == null ? Map.of() : filters;
+        Set<String> searchable = searchableIris(normalizedType);
+        synchronized (this) {
+            List<ArchiveListItem> matched = new ArrayList<>();
+            for (SearchDocument document : documents.values()) {
+                if (!normalizedType.equals(document.type())) {
+                    continue;
+                }
+                if (!isVisible(document, user)) {
+                    continue;
+                }
+                if (!matchesQuery(document, needle, searchable, user)) {
+                    continue;
+                }
+                if (!matchesFilters(document, propertyFilters, searchable, user)) {
+                    continue;
+                }
+                if (!matchesTag(document, tagId, user)) {
+                    continue;
+                }
+                if (!matchesRelated(document, relatedIri, user)) {
+                    continue;
+                }
+                matched.add(new ArchiveListItem(document.iri(), document.type(), publicValues(document)));
+            }
+            matched.sort((left, right) -> left.iri().compareTo(right.iri()));
+            int total = matched.size();
+            int from = Math.min((normalizedPage - 1) * normalizedSize, total);
+            int to = Math.min(from + normalizedSize, total);
+            return new SearchPage(List.copyOf(matched.subList(from, to)), total, normalizedPage, normalizedSize);
+        }
+    }
+
+    private Set<String> searchableIris(String type) {
+        UiSchema schema = ontologyService.uiSchema(type);
+        Set<String> iris = new LinkedHashSet<>(ALWAYS_SEARCHABLE);
+        for (UiProperty property : schema.properties()) {
+            if (property.searchable() && !property.deprecated()) {
+                iris.add(property.iri());
+            }
+        }
+        return iris;
+    }
+
+    private static boolean isVisible(SearchDocument document, CurrentUser user) {
+        boolean publicContent = false;
+        boolean ownPrivate = false;
+        boolean adminPrivate = false;
+        for (ArchiveService.IndexedFact fact : document.facts()) {
+            if (fact.isPublic()) {
+                publicContent = true;
+            } else if (fact.isPrivate() && fact.ownerUserId() != null) {
+                if (fact.ownerUserId() == user.userId()) {
+                    ownPrivate = true;
+                }
+                if (user.isAdmin()) {
+                    adminPrivate = true;
+                }
+            }
+        }
+        return publicContent || ownPrivate || adminPrivate;
+    }
+
+    private static boolean matchesQuery(
+            SearchDocument document, String needle, Set<String> searchable, CurrentUser user) {
+        if (needle.isEmpty()) {
+            return true;
+        }
+        for (ArchiveService.IndexedFact fact : document.facts()) {
+            if (!searchable.contains(fact.propertyIri()) || !factVisible(fact, user)) {
+                continue;
+            }
+            if (normalize(fact.value()).contains(needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesFilters(
+            SearchDocument document,
+            Map<String, String> filters,
+            Set<String> searchable,
+            CurrentUser user) {
+        for (Map.Entry<String, String> entry : filters.entrySet()) {
+            String propertyIri = entry.getKey();
+            String needle = normalize(entry.getValue());
+            if (propertyIri == null || propertyIri.isBlank() || needle.isEmpty()) {
+                continue;
+            }
+            if (!searchable.contains(propertyIri)) {
+                return false;
+            }
+            boolean matched = false;
+            for (ArchiveService.IndexedFact fact : document.facts()) {
+                if (propertyIri.equals(fact.propertyIri())
+                        && factVisible(fact, user)
+                        && normalize(fact.value()).contains(needle)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesTag(SearchDocument document, String tagId, CurrentUser user) {
+        if (tagId == null) {
+            return true;
+        }
+        for (TagService.IndexedAssignment assignment : document.tags()) {
+            if (!tagId.equals(assignment.tagId())) {
+                continue;
+            }
+            if (assignmentVisible(assignment, user)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesRelated(SearchDocument document, String relatedIri, CurrentUser user) {
+        if (relatedIri == null || relatedIri.isBlank()) {
+            return true;
+        }
+        String related = relatedIri.trim();
+        boolean expectOrg = "Person".equals(document.type());
+        for (ArchiveService.IndexedFact fact : document.facts()) {
+            if (!factVisible(fact, user) || !(fact.value() instanceof String value)) {
+                continue;
+            }
+            if (!related.equals(value)) {
+                continue;
+            }
+            if (expectOrg && value.startsWith(ORG_IRI_PREFIX)) {
+                return true;
+            }
+            if (!expectOrg && value.startsWith(PERSON_IRI_PREFIX)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Map<String, Object> publicValues(SearchDocument document) {
+        Map<String, List<Object>> buckets = new LinkedHashMap<>();
+        for (ArchiveService.IndexedFact fact : document.facts()) {
+            if (fact.isPublic()) {
+                buckets.computeIfAbsent(fact.propertyIri(), key -> new ArrayList<>()).add(fact.value());
+            }
+        }
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Object>> entry : buckets.entrySet()) {
+            List<Object> items = entry.getValue();
+            values.put(entry.getKey(), items.size() == 1 ? items.get(0) : List.copyOf(items));
+        }
+        return values;
+    }
+
+    private static boolean factVisible(ArchiveService.IndexedFact fact, CurrentUser user) {
+        if (fact.isPublic()) {
+            return true;
+        }
+        if (!fact.isPrivate() || fact.ownerUserId() == null) {
+            return false;
+        }
+        return user.isAdmin() || fact.ownerUserId() == user.userId();
+    }
+
+    private static boolean assignmentVisible(TagService.IndexedAssignment assignment, CurrentUser user) {
+        if ("public".equals(assignment.layer())) {
+            return true;
+        }
+        if (!"private".equals(assignment.layer()) || assignment.ownerUserId() == null) {
+            return false;
+        }
+        return user.isAdmin() || assignment.ownerUserId() == user.userId();
+    }
+
+    private static String requireType(String type) {
+        if ("Person".equals(type) || "Organization".equals(type)) {
+            return type;
+        }
+        throw new IllegalArgumentException("type must be Person or Organization");
+    }
+
+    private static String normalize(Object value) {
+        if (value == null) {
+            return "";
+        }
+        return String.valueOf(value).trim().toLowerCase(Locale.ROOT);
+    }
+
+    private void persist() {
+        if (storeFile == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(storeFile.getParent());
+            StoreSnapshot snapshot = new StoreSnapshot();
+            snapshot.documents = new ArrayList<>();
+            for (SearchDocument document : documents.values()) {
+                DocumentSnapshot item = new DocumentSnapshot();
+                item.iri = document.iri();
+                item.type = document.type();
+                item.createdBy = document.createdBy();
+                item.facts = new ArrayList<>();
+                for (ArchiveService.IndexedFact fact : document.facts()) {
+                    item.facts.add(new FactSnapshot(fact.propertyIri(), fact.value(), fact.layer(), fact.ownerUserId()));
+                }
+                item.tags = new ArrayList<>();
+                for (TagService.IndexedAssignment assignment : document.tags()) {
+                    item.tags.add(new TagSnapshot(
+                        assignment.archiveIri(), assignment.tagId(), assignment.layer(), assignment.ownerUserId()));
+                }
+                snapshot.documents.add(item);
+            }
+            Path temp = storeFile.resolveSibling(storeFile.getFileName() + ".tmp");
+            mapper.writeValue(temp.toFile(), snapshot);
+            atomicReplace(temp, storeFile);
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to persist search projection: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static void atomicReplace(Path temp, Path target) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private void load() {
+        if (storeFile == null || !Files.exists(storeFile)) {
+            return;
+        }
+        try {
+            StoreSnapshot snapshot = mapper.readValue(storeFile.toFile(), StoreSnapshot.class);
+            documents.clear();
+            if (snapshot.documents == null) {
+                return;
+            }
+            for (DocumentSnapshot item : snapshot.documents) {
+                List<ArchiveService.IndexedFact> facts = new ArrayList<>();
+                if (item.facts != null) {
+                    for (FactSnapshot fact : item.facts) {
+                        facts.add(new ArchiveService.IndexedFact(
+                            fact.propertyIri, fact.value, fact.layer, fact.ownerUserId));
+                    }
+                }
+                List<TagService.IndexedAssignment> tags = new ArrayList<>();
+                if (item.tags != null) {
+                    for (TagSnapshot tag : item.tags) {
+                        tags.add(new TagService.IndexedAssignment(
+                            tag.archiveIri, tag.tagId, tag.layer, tag.ownerUserId));
+                    }
+                }
+                documents.put(item.iri, new SearchDocument(
+                    item.iri, item.type, item.createdBy, List.copyOf(facts), List.copyOf(tags)));
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to load search projection: " + ex.getMessage(), ex);
+        }
+    }
+
+    private record SearchDocument(
+        String iri,
+        String type,
+        long createdBy,
+        List<ArchiveService.IndexedFact> facts,
+        List<TagService.IndexedAssignment> tags
+    ) {
+    }
+
+    private static final class StoreSnapshot {
+        public List<DocumentSnapshot> documents;
+    }
+
+    private static final class DocumentSnapshot {
+        public String iri;
+        public String type;
+        public long createdBy;
+        public List<FactSnapshot> facts;
+        public List<TagSnapshot> tags;
+    }
+
+    private static final class FactSnapshot {
+        public String propertyIri;
+        public Object value;
+        public String layer;
+        public Long ownerUserId;
+
+        public FactSnapshot() {
+        }
+
+        public FactSnapshot(String propertyIri, Object value, String layer, Long ownerUserId) {
+            this.propertyIri = propertyIri;
+            this.value = value;
+            this.layer = layer;
+            this.ownerUserId = ownerUserId;
+        }
+    }
+
+    private static final class TagSnapshot {
+        public String archiveIri;
+        public String tagId;
+        public String layer;
+        public Long ownerUserId;
+
+        public TagSnapshot() {
+        }
+
+        public TagSnapshot(String archiveIri, String tagId, String layer, Long ownerUserId) {
+            this.archiveIri = archiveIri;
+            this.tagId = tagId;
+            this.layer = layer;
+            this.ownerUserId = ownerUserId;
+        }
+    }
+}

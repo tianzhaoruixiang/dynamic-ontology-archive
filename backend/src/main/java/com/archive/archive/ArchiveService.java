@@ -46,6 +46,8 @@ public class ArchiveService {
     private final List<ArchiveAuditRecord> audits = new CopyOnWriteArrayList<>();
     private final Path storeFile;
     private final ObjectMapper mapper;
+    private volatile Runnable changeListener = () -> {
+    };
 
     public ArchiveService(OntologyService ontologyService) {
         this(ontologyService, null);
@@ -71,6 +73,24 @@ public class ArchiveService {
         ArchiveService service = new ArchiveService(ontologyService, dataDir.resolve("archives.json"));
         service.load();
         return service;
+    }
+
+    public void setChangeListener(Runnable listener) {
+        this.changeListener = listener == null ? () -> {
+        } : listener;
+    }
+
+    public synchronized List<IndexedArchive> indexedArchives() {
+        List<IndexedArchive> indexed = new ArrayList<>();
+        for (Subject subject : subjects.values()) {
+            List<IndexedFact> facts = new ArrayList<>();
+            for (ArchiveFact fact : factsByIri.getOrDefault(subject.iri(), List.of())) {
+                facts.add(new IndexedFact(fact.propertyIri(), fact.value(), fact.layer(), fact.ownerUserId()));
+            }
+            indexed.add(new IndexedArchive(subject.iri(), subject.type(), subject.createdBy(), List.copyOf(facts)));
+        }
+        indexed.sort((left, right) -> left.iri().compareTo(right.iri()));
+        return List.copyOf(indexed);
     }
 
     public String create(String type, Map<String, Object> publicValues, CurrentUser user) {
@@ -217,6 +237,7 @@ public class ArchiveService {
         }
         restore(state);
         persist();
+        notifyChanged();
     }
 
     public synchronized Object captureSubjectState(String iri) {
@@ -243,6 +264,7 @@ public class ArchiveService {
             }
         }
         persist();
+        notifyChanged();
     }
 
     public synchronized boolean hasSubject(String iri) {
@@ -609,10 +631,15 @@ public class ArchiveService {
         try {
             mutation.run();
             persist();
+            notifyChanged();
         } catch (RuntimeException ex) {
             restore(backup);
             throw ex;
         }
+    }
+
+    private void notifyChanged() {
+        changeListener.run();
     }
 
     private MemoryState capture() {
@@ -783,6 +810,19 @@ public class ArchiveService {
     }
 
     private record Subject(String iri, String type, String displayName, long createdBy) {
+    }
+
+    public record IndexedArchive(String iri, String type, long createdBy, List<IndexedFact> facts) {
+    }
+
+    public record IndexedFact(String propertyIri, Object value, String layer, Long ownerUserId) {
+        public boolean isPublic() {
+            return ArchiveFact.PUBLIC.equals(layer);
+        }
+
+        public boolean isPrivate() {
+            return ArchiveFact.PRIVATE.equals(layer);
+        }
     }
 
     private record MemoryState(

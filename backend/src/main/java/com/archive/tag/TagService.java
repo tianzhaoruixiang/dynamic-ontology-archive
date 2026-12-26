@@ -31,6 +31,8 @@ public class TagService {
     private final List<TagAuditRecord> audits = new CopyOnWriteArrayList<>();
     private final Path storeFile;
     private final ObjectMapper mapper;
+    private volatile Runnable changeListener = () -> {
+    };
 
     public TagService(ArchiveService archiveService) {
         this(archiveService, null);
@@ -61,19 +63,43 @@ public class TagService {
         return service;
     }
 
+    public void setChangeListener(Runnable listener) {
+        this.changeListener = listener == null ? () -> {
+        } : listener;
+    }
+
     public Tag create(String name, CurrentUser user) {
+        return createWithId(UUID.randomUUID().toString(), name, user);
+    }
+
+    public Tag createWithId(String id, String name, CurrentUser user) {
         requireUser(user);
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("tag id is required");
+        }
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("tag name is required");
         }
         synchronized (this) {
-            Tag tag = new Tag(UUID.randomUUID().toString(), name.trim(), user.userId());
+            if (tags.containsKey(id)) {
+                throw new IllegalArgumentException("tag id already exists");
+            }
+            Tag tag = new Tag(id, name.trim(), user.userId());
             mutateAndPersist(() -> {
                 tags.put(tag.id(), tag);
                 grantsByTag.put(tag.id(), new ArrayList<>());
             });
             return tag;
         }
+    }
+
+    public synchronized List<IndexedAssignment> indexedAssignments() {
+        List<IndexedAssignment> indexed = new ArrayList<>();
+        for (Assignment assignment : assignments) {
+            indexed.add(new IndexedAssignment(
+                assignment.archiveIri(), assignment.tagId(), assignment.layer(), assignment.ownerUserId()));
+        }
+        return List.copyOf(indexed);
     }
 
     public void grant(String tagId, String subjectType, String subjectId, CurrentUser user) {
@@ -361,10 +387,15 @@ public class TagService {
         try {
             mutation.run();
             persist();
+            notifyChanged();
         } catch (RuntimeException ex) {
             restore(backup);
             throw ex;
         }
+    }
+
+    private void notifyChanged() {
+        changeListener.run();
     }
 
     private MemoryState capture() {
@@ -473,6 +504,9 @@ public class TagService {
     }
 
     public record Grant(String tagId, String subjectType, String subjectId) {
+    }
+
+    public record IndexedAssignment(String archiveIri, String tagId, String layer, Long ownerUserId) {
     }
 
     private record Assignment(String archiveIri, String tagId, String layer, Long ownerUserId) {

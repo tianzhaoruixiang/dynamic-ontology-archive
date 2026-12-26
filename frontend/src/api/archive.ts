@@ -163,6 +163,37 @@ export function listOrgs(): Promise<ArchiveListItem[]> {
   return request<ArchiveListItem[]>('/api/orgs')
 }
 
+export type SearchPage = {
+  items: ArchiveListItem[]
+  total: number
+  page: number
+  size: number
+}
+
+export function searchArchives(params: {
+  type: 'Person' | 'Organization'
+  q?: string
+  tag?: string
+  org?: string
+  person?: string
+  filters?: Record<string, string>
+  page?: number
+  size?: number
+}): Promise<SearchPage> {
+  const query = new URLSearchParams()
+  query.set('type', params.type)
+  query.set('page', String(params.page ?? 1))
+  query.set('size', String(params.size ?? 20))
+  if (params.q) query.set('q', params.q)
+  if (params.tag) query.set('tag', params.tag)
+  if (params.org) query.set('org', params.org)
+  if (params.person) query.set('person', params.person)
+  if (params.filters && Object.keys(params.filters).length > 0) {
+    query.set('filters', JSON.stringify(params.filters))
+  }
+  return request<SearchPage>(`/api/search?${query.toString()}`)
+}
+
 export function createPerson(values: Record<string, unknown>): Promise<{ iri: string }> {
   return request<{ iri: string }>('/api/persons', {
     method: 'POST',

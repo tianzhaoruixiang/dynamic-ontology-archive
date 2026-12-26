@@ -1,0 +1,149 @@
+package com.archive.web;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import static org.hamcrest.Matchers.hasItem;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class SearchControllerTest {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper objectMapper;
+
+    @Test
+    void searchHidesOthersPrivatePhoneAndUnauthorizedTag() throws Exception {
+        MvcResult created = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"检索隐私"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String iri = objectMapper.readTree(created.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        mvc.perform(put("/api/archives/" + iri + "/private")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/telephone":"13800000009"}
+                    """))
+            .andExpect(status().isOk());
+
+        MvcResult tagCreated = mvc.perform(post("/api/tags")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name":"仅创建者可见"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String tagId = objectMapper.readTree(tagCreated.getResponse().getContentAsString())
+            .path("data").path("id").asText();
+
+        mvc.perform(post("/api/archives/" + iri + "/tags")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"tagId\":\"" + tagId + "\",\"layer\":\"public\"}"))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("q", "13800000009")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data.total").value(0));
+
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("tag", tagId)
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.total").value(0));
+
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("q", "检索隐私")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[*].iri", hasItem(iri)))
+            .andExpect(jsonPath("$.data.items[0].privateValues").doesNotExist())
+            .andExpect(jsonPath("$.data.size").value(20));
+    }
+
+    @Test
+    void searchCapsPageSizeAtOneHundred() throws Exception {
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("size", "1000")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.size").value(100));
+    }
+
+    @Test
+    void writeThenSearchFindsUpdatedPublicValue() throws Exception {
+        MvcResult created = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"写入后检索"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String iri = objectMapper.readTree(created.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        JsonNode page = objectMapper.readTree(mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("q", "写入后检索")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString());
+        boolean found = false;
+        for (JsonNode item : page.path("data").path("items")) {
+            if (iri.equals(item.path("iri").asText())) {
+                found = true;
+                break;
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(found);
+    }
+}

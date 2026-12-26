@@ -5,6 +5,42 @@
       <a-button type="primary" @click="creating = true">新建</a-button>
     </div>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
+    <a-form layout="inline" class="search-form" @submit.prevent="searchFromFirstPage">
+      <a-form-item label="关键词">
+        <a-input v-model:value="q" allow-clear placeholder="名称 / 别名 / 可检索属性" style="width: 220px" />
+      </a-form-item>
+      <a-form-item v-for="prop in searchableProperties" :key="prop.iri" :label="prop.label">
+        <a-select
+          v-if="prop.valueType === 'object'"
+          v-model:value="filters[prop.iri]"
+          allow-clear
+          show-search
+          :options="(options[prop.iri] || []).map((item) => ({ value: item.value, label: item.label }))"
+          style="width: 180px"
+        />
+        <a-input v-else v-model:value="filters[prop.iri]" allow-clear style="width: 160px" />
+      </a-form-item>
+      <a-form-item label="标签">
+        <a-select
+          v-model:value="tag"
+          allow-clear
+          :options="tags.map((item) => ({ value: item.id, label: item.name }))"
+          style="width: 160px"
+        />
+      </a-form-item>
+      <a-form-item :label="type === 'Person' ? '关联机构' : '关联人物'">
+        <a-select
+          v-model:value="related"
+          allow-clear
+          show-search
+          :options="relatedOptions"
+          style="width: 200px"
+        />
+      </a-form-item>
+      <a-form-item>
+        <a-button type="primary" html-type="submit">检索</a-button>
+      </a-form-item>
+    </a-form>
     <a-table
       :columns="columns"
       :data-source="rows"
@@ -21,6 +57,16 @@
         </template>
       </template>
     </a-table>
+    <a-pagination
+      style="margin-top: 16px; text-align: right"
+      :current="page"
+      :page-size="size"
+      :total="total"
+      :show-size-changer="true"
+      :page-size-options="['20', '50', '100']"
+      @change="onPageChange"
+      @showSizeChange="onPageChange"
+    />
 
     <a-modal
       v-model:open="creating"
@@ -42,7 +88,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import SchemaForm from '../components/SchemaForm.vue'
 import {
@@ -52,9 +98,10 @@ import {
   encodeArchiveIri,
   fetchOptions,
   fetchSchema,
-  listOrgs,
-  listPersons,
+  listTags,
+  searchArchives,
   type ArchiveListItem,
+  type ArchiveTag,
   type SchemaOption,
   type UiSchema
 } from '../api/archive'
@@ -65,16 +112,35 @@ const router = useRouter()
 const schema = ref<UiSchema | null>(null)
 const archives = ref<ArchiveListItem[]>([])
 const options = ref<Record<string, SchemaOption[]>>({})
+const relatedChoices = ref<SchemaOption[]>([])
+const tags = ref<ArchiveTag[]>([])
 const loading = ref(false)
 const saving = ref(false)
 const creating = ref(false)
 const error = ref('')
 const draft = ref<Record<string, unknown>>({})
+const q = ref('')
+const tag = ref<string | undefined>()
+const related = ref<string | undefined>()
+const filters = reactive<Record<string, string>>({})
+const page = ref(1)
+const size = ref(20)
+const total = ref(0)
 
 const listProperties = computed(() =>
   [...(schema.value?.properties ?? [])]
     .filter((prop) => prop.showInList && !prop.deprecated)
     .sort((a, b) => a.order - b.order)
+)
+
+const searchableProperties = computed(() =>
+  [...(schema.value?.properties ?? [])]
+    .filter((prop) => prop.searchable && !prop.deprecated)
+    .sort((a, b) => a.order - b.order)
+)
+
+const relatedOptions = computed(() =>
+  relatedChoices.value.map((item) => ({ value: item.value, label: item.label }))
 )
 
 const columns = computed(() => {
@@ -126,13 +192,35 @@ function formatUnknown(value: unknown) {
   return String(value)
 }
 
+function activeFilters() {
+  const active: Record<string, string> = {}
+  for (const prop of searchableProperties.value) {
+    const value = filters[prop.iri]
+    if (value) {
+      active[prop.iri] = value
+    }
+  }
+  return active
+}
+
+async function loadRelatedChoices() {
+  const relatedType = props.type === 'Person' ? 'Organization' : 'Person'
+  const relatedPage = await searchArchives({ type: relatedType, page: 1, size: 100 })
+  relatedChoices.value = relatedPage.items.map((item) => ({
+    value: item.iri,
+    label: String(item.publicValues?.['https://schema.org/name'] ?? item.iri)
+  }))
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
     schema.value = await fetchSchema(props.type)
     options.value = await fetchOptions(props.type)
-    archives.value = props.type === 'Person' ? await listPersons() : await listOrgs()
+    tags.value = await listTags()
+    await runSearch()
+    await loadRelatedChoices()
   } catch (ex) {
     if (ex instanceof ApiError && ex.status === 401) {
       await router.replace('/login')
@@ -142,6 +230,46 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+async function runSearch() {
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await searchArchives({
+      type: props.type,
+      q: q.value || undefined,
+      tag: tag.value,
+      org: props.type === 'Person' ? related.value : undefined,
+      person: props.type === 'Organization' ? related.value : undefined,
+      filters: activeFilters(),
+      page: page.value,
+      size: size.value
+    })
+    archives.value = result.items
+    total.value = result.total
+    page.value = result.page
+    size.value = result.size
+  } catch (ex) {
+    if (ex instanceof ApiError && ex.status === 401) {
+      await router.replace('/login')
+      return
+    }
+    error.value = ex instanceof Error ? ex.message : '检索失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function searchFromFirstPage() {
+  page.value = 1
+  await runSearch()
+}
+
+async function onPageChange(nextPage: number, nextSize: number) {
+  page.value = nextPage
+  size.value = Math.min(nextSize || 20, 100)
+  await runSearch()
 }
 
 async function create() {
@@ -161,5 +289,20 @@ async function create() {
 }
 
 onMounted(load)
-watch(() => props.type, load)
+watch(() => props.type, () => {
+  page.value = 1
+  q.value = ''
+  tag.value = undefined
+  related.value = undefined
+  Object.keys(filters).forEach((key) => {
+    delete filters[key]
+  })
+  load()
+})
 </script>
+<style scoped>
+.search-form {
+  margin-bottom: 16px;
+  row-gap: 8px;
+}
+</style>
