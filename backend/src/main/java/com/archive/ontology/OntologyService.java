@@ -1,0 +1,372 @@
+package com.archive.ontology;
+
+import org.apache.jena.ontology.OntModel;
+import org.apache.jena.ontology.OntModelSpec;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.Property;
+import org.apache.jena.rdf.model.RDFNode;
+import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.rdf.model.Statement;
+import org.apache.jena.rdf.model.StmtIterator;
+import org.apache.jena.riot.Lang;
+import org.apache.jena.riot.RDFDataMgr;
+import org.apache.jena.vocabulary.OWL;
+import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.RDFS;
+import org.apache.jena.vocabulary.XSD;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+public class OntologyService {
+    public static final String SCHEMA_NS = "https://schema.org/";
+    public static final String ARCHIVE_NS = "https://archive.local/ontology/archive#";
+    private static final String DEFAULT_RESOURCE = "ontology/schemaorg-core.ttl";
+
+    private static final Set<String> ALLOWED_TYPES = Set.of("Person", "Organization");
+    private static final Set<String> ALLOWED_VALUE_TYPES = Set.of(
+        "string", "number", "date", "boolean", "object", "url");
+    private static final Set<String> SYNONYM_LOCAL_NAMES = Set.of(
+        "personname", "orgname", "email", "name", "alternatename", "additionalname",
+        "givenname", "familyname", "gender", "birthdate", "nationality", "telephone",
+        "identifier", "jobtitle", "worksfor", "affiliation", "alumniof", "knowsabout",
+        "knowslanguage", "address", "description", "image", "url", "sameas", "award",
+        "legalname", "taxid", "leicode", "duns", "legaladdress", "foundingdate",
+        "dissolutiondate", "founder", "employee", "member", "alumni",
+        "parentorganization", "suborganization", "department", "location",
+        "areaserved", "logo", "sourcedocument");
+
+    private final Property appliesTo;
+    private final Property valueTypeProp;
+    private final Property multiValuedProp;
+    private final Property requiredProp;
+    private final Property deprecatedProp;
+    private final Property groupProp;
+    private final Property orderProp;
+    private final Property showInDetailProp;
+    private final Property showInListProp;
+    private final Property searchableProp;
+
+    private Model published;
+    private Model draft;
+    private String version;
+
+    public OntologyService(Model initial) {
+        Model seed = ModelFactory.createDefaultModel().add(initial);
+        this.appliesTo = seed.createProperty(ARCHIVE_NS, "appliesTo");
+        this.valueTypeProp = seed.createProperty(ARCHIVE_NS, "valueType");
+        this.multiValuedProp = seed.createProperty(ARCHIVE_NS, "multiValued");
+        this.requiredProp = seed.createProperty(ARCHIVE_NS, "required");
+        this.deprecatedProp = seed.createProperty(ARCHIVE_NS, "deprecated");
+        this.groupProp = seed.createProperty(ARCHIVE_NS, "group");
+        this.orderProp = seed.createProperty(ARCHIVE_NS, "order");
+        this.showInDetailProp = seed.createProperty(ARCHIVE_NS, "showInDetail");
+        this.showInListProp = seed.createProperty(ARCHIVE_NS, "showInList");
+        this.searchableProp = seed.createProperty(ARCHIVE_NS, "searchable");
+        this.published = seed;
+        this.draft = copy(seed);
+        this.version = "1";
+    }
+
+    public static OntologyService loadDefault() {
+        Model model = ModelFactory.createDefaultModel();
+        try (InputStream in = OntologyService.class.getClassLoader().getResourceAsStream(DEFAULT_RESOURCE)) {
+            if (in == null) {
+                throw new OntologyException("missing " + DEFAULT_RESOURCE);
+            }
+            RDFDataMgr.read(model, in, Lang.TURTLE);
+        } catch (OntologyException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new OntologyException("failed to load " + DEFAULT_RESOURCE + ": " + ex.getMessage());
+        }
+        return new OntologyService(model);
+    }
+
+    public synchronized UiSchema uiSchema(String type) {
+        requireType(type);
+        Resource typeClass = published.createResource(SCHEMA_NS + type);
+        List<UiProperty> properties = new ArrayList<>();
+        for (Resource property : propertiesOf(published)) {
+            if (appliesToType(published, property, typeClass)) {
+                properties.add(toUiProperty(published, property));
+            }
+        }
+        properties.sort(Comparator.comparingInt(UiProperty::order).thenComparing(UiProperty::iri));
+        return new UiSchema(type, version, List.copyOf(properties));
+    }
+
+    public synchronized void addLocalProperty(
+            String type, String iri, String label, String valueType, boolean multiValued) {
+        requireType(type);
+        if (iri == null || !iri.startsWith(ARCHIVE_NS) || iri.length() == ARCHIVE_NS.length()) {
+            throw new IllegalArgumentException(
+                "local property IRI must start with " + ARCHIVE_NS);
+        }
+        String localName = iri.substring(ARCHIVE_NS.length());
+        if (SYNONYM_LOCAL_NAMES.contains(localName.toLowerCase(Locale.ROOT))) {
+            throw new IllegalArgumentException("rejected synonym property: " + iri);
+        }
+        if (valueType == null || !ALLOWED_VALUE_TYPES.contains(valueType)) {
+            throw new IllegalArgumentException("unsupported valueType: " + valueType);
+        }
+        Resource property = draft.createResource(iri);
+        if (isDeclaredProperty(draft, property) && appliesToType(draft, property, draft.createResource(SCHEMA_NS + type))) {
+            throw new IllegalArgumentException("property already exists: " + iri);
+        }
+        boolean objectProperty = "object".equals(valueType);
+        draft.add(property, RDF.type, objectProperty ? OWL.ObjectProperty : OWL.DatatypeProperty);
+        if (label != null) {
+            draft.removeAll(property, RDFS.label, null);
+            if (!label.isBlank()) {
+                draft.add(property, RDFS.label, label);
+            }
+        }
+        draft.removeAll(property, RDFS.range, null);
+        Resource range = rangeFor(valueType);
+        if (range != null) {
+            draft.add(property, RDFS.range, range);
+        }
+        draft.add(property, appliesTo, draft.createResource(SCHEMA_NS + type));
+        replaceLiteral(property, valueTypeProp, valueType);
+        replaceLiteral(property, multiValuedProp, multiValued);
+        replaceLiteral(property, requiredProp, false);
+        replaceLiteral(property, deprecatedProp, false);
+        replaceLiteral(property, groupProp, "扩展");
+        replaceLiteral(property, orderProp, nextOrder(draft, type));
+        replaceLiteral(property, showInDetailProp, true);
+        replaceLiteral(property, showInListProp, false);
+        replaceLiteral(property, searchableProp, true);
+    }
+
+    public synchronized void publish() {
+        validateDraft(draft);
+        checkConsistency(draft);
+        this.published = copy(draft);
+        this.draft = copy(published);
+        this.version = Integer.toString(Integer.parseInt(version) + 1);
+    }
+
+    private void validateDraft(Model model) {
+        Set<String> publishedIris = irisOf(propertiesOf(published));
+        for (Resource property : propertiesOf(model)) {
+            boolean isNew = !publishedIris.contains(property.getURI());
+            if (!isNew) {
+                continue;
+            }
+            Statement label = property.getProperty(RDFS.label);
+            if (label == null || label.getString() == null || label.getString().isBlank()) {
+                throw new OntologyException("new property missing label: " + property.getURI());
+            }
+            if (!property.hasProperty(RDFS.range)) {
+                throw new OntologyException("new property missing range: " + property.getURI());
+            }
+        }
+    }
+
+    private void checkConsistency(Model model) {
+        OntModel ont = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM_MICRO_RULE_INF, model);
+        var report = ont.validate();
+        if (!report.isValid()) {
+            throw new OntologyException("ontology consistency check failed");
+        }
+        for (Resource property : propertiesOf(model)) {
+            boolean datatype = property.hasProperty(RDF.type, OWL.DatatypeProperty);
+            boolean object = property.hasProperty(RDF.type, OWL.ObjectProperty);
+            if (datatype && object) {
+                throw new OntologyException("property cannot be both datatype and object: " + property.getURI());
+            }
+            Statement rangeStmt = property.getProperty(RDFS.range);
+            if (rangeStmt != null && rangeStmt.getObject().isURIResource()) {
+                String range = rangeStmt.getResource().getURI();
+                if (datatype && range != null && range.startsWith(SCHEMA_NS)) {
+                    throw new OntologyException("datatype property has class range: " + property.getURI());
+                }
+                if (object && range != null && range.startsWith(XSD.getURI())) {
+                    throw new OntologyException("object property has datatype range: " + property.getURI());
+                }
+            }
+        }
+    }
+
+    private UiProperty toUiProperty(Model model, Resource property) {
+        String iri = property.getURI();
+        String name = localName(iri);
+        String label = stringValue(property, RDFS.label, name);
+        String valueType = stringValue(property, valueTypeProp, inferValueType(property));
+        boolean multiValued = booleanValue(property, multiValuedProp, false);
+        boolean required = booleanValue(property, requiredProp, SCHEMA_NS.equals(namespace(iri)) && "name".equals(name));
+        boolean deprecated = booleanValue(property, deprecatedProp, false)
+            || property.hasProperty(RDF.type, OWL.DeprecatedProperty);
+        String group = stringValue(property, groupProp, iri.startsWith(ARCHIVE_NS) ? "扩展" : "基本信息");
+        int order = intValue(property, orderProp, 100);
+        boolean showInDetail = booleanValue(property, showInDetailProp, true);
+        boolean showInList = booleanValue(property, showInListProp, false);
+        boolean searchable = booleanValue(property, searchableProp, false);
+        return new UiProperty(iri, name, label, valueType, multiValued, required, deprecated,
+            group, order, showInDetail, showInList, searchable);
+    }
+
+    private boolean appliesToType(Model model, Resource property, Resource typeClass) {
+        if (property.hasProperty(appliesTo, typeClass)) {
+            return true;
+        }
+        StmtIterator domains = property.listProperties(RDFS.domain);
+        while (domains.hasNext()) {
+            RDFNode node = domains.next().getObject();
+            if (node.isResource() && typeClass.equals(node.asResource())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<Resource> propertiesOf(Model model) {
+        Set<Resource> properties = new LinkedHashSet<>();
+        model.listSubjectsWithProperty(RDF.type, OWL.DatatypeProperty).forEachRemaining(properties::add);
+        model.listSubjectsWithProperty(RDF.type, OWL.ObjectProperty).forEachRemaining(properties::add);
+        properties.removeIf(resource -> !resource.isURIResource());
+        return new ArrayList<>(properties);
+    }
+
+    private boolean isDeclaredProperty(Model model, Resource property) {
+        return property.hasProperty(RDF.type, OWL.DatatypeProperty)
+            || property.hasProperty(RDF.type, OWL.ObjectProperty);
+    }
+
+    private Resource rangeFor(String valueType) {
+        return switch (valueType) {
+            case "string" -> draft.getResource(XSD.xstring.getURI());
+            case "number" -> draft.getResource(XSD.decimal.getURI());
+            case "date" -> draft.getResource(XSD.date.getURI());
+            case "boolean" -> draft.getResource(XSD.xboolean.getURI());
+            case "url" -> draft.getResource(XSD.anyURI.getURI());
+            case "object" -> draft.createResource(ARCHIVE_NS + "Thing");
+            default -> null;
+        };
+    }
+
+    private String inferValueType(Resource property) {
+        if (property.hasProperty(RDF.type, OWL.ObjectProperty)) {
+            return "object";
+        }
+        Statement range = property.getProperty(RDFS.range);
+        if (range != null && range.getObject().isURIResource()) {
+            String uri = range.getResource().getURI();
+            if (XSD.date.getURI().equals(uri) || XSD.dateTime.getURI().equals(uri)) {
+                return "date";
+            }
+            if (XSD.xboolean.getURI().equals(uri)) {
+                return "boolean";
+            }
+            if (XSD.anyURI.getURI().equals(uri)) {
+                return "url";
+            }
+            if (XSD.decimal.getURI().equals(uri) || XSD.integer.getURI().equals(uri)
+                    || XSD.xint.getURI().equals(uri) || XSD.xdouble.getURI().equals(uri)) {
+                return "number";
+            }
+        }
+        return "string";
+    }
+
+    private int nextOrder(Model model, String type) {
+        Resource typeClass = model.createResource(SCHEMA_NS + type);
+        int max = 0;
+        for (Resource property : propertiesOf(model)) {
+            if (appliesToType(model, property, typeClass)) {
+                max = Math.max(max, intValue(property, orderProp, 0));
+            }
+        }
+        return max + 1;
+    }
+
+    private void replaceLiteral(Resource property, Property predicate, Object value) {
+        draft.removeAll(property, predicate, null);
+        if (value instanceof Boolean bool) {
+            draft.add(property, predicate, draft.createTypedLiteral(bool));
+        } else if (value instanceof Integer number) {
+            draft.add(property, predicate, draft.createTypedLiteral(number));
+        } else {
+            draft.add(property, predicate, String.valueOf(value));
+        }
+    }
+
+    private static String stringValue(Resource property, Property predicate, String fallback) {
+        Statement statement = property.getProperty(predicate);
+        if (statement == null) {
+            return fallback;
+        }
+        RDFNode node = statement.getObject();
+        return node.isLiteral() ? node.asLiteral().getString() : fallback;
+    }
+
+    private static boolean booleanValue(Resource property, Property predicate, boolean fallback) {
+        Statement statement = property.getProperty(predicate);
+        if (statement == null || !statement.getObject().isLiteral()) {
+            return fallback;
+        }
+        try {
+            return statement.getBoolean();
+        } catch (Exception ex) {
+            return Boolean.parseBoolean(statement.getString());
+        }
+    }
+
+    private static int intValue(Resource property, Property predicate, int fallback) {
+        Statement statement = property.getProperty(predicate);
+        if (statement == null || !statement.getObject().isLiteral()) {
+            return fallback;
+        }
+        try {
+            return statement.getInt();
+        } catch (Exception ex) {
+            try {
+                return Integer.parseInt(statement.getString());
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
+    }
+
+    private static String localName(String iri) {
+        int hash = iri.lastIndexOf('#');
+        int slash = iri.lastIndexOf('/');
+        int idx = Math.max(hash, slash);
+        return idx >= 0 ? iri.substring(idx + 1) : iri;
+    }
+
+    private static String namespace(String iri) {
+        int hash = iri.lastIndexOf('#');
+        int slash = iri.lastIndexOf('/');
+        int idx = Math.max(hash, slash);
+        return idx >= 0 ? iri.substring(0, idx + 1) : iri;
+    }
+
+    private static Set<String> irisOf(List<Resource> properties) {
+        Set<String> iris = new HashSet<>();
+        for (Resource property : properties) {
+            iris.add(property.getURI());
+        }
+        return iris;
+    }
+
+    private static Model copy(Model source) {
+        Model copy = ModelFactory.createDefaultModel();
+        copy.add(source);
+        return copy;
+    }
+
+    private static void requireType(String type) {
+        if (type == null || !ALLOWED_TYPES.contains(type)) {
+            throw new IllegalArgumentException("type must be Person or Organization");
+        }
+    }
+}

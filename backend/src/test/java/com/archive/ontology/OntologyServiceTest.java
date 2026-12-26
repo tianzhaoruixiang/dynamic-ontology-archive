@@ -1,0 +1,176 @@
+package com.archive.ontology;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class OntologyServiceTest {
+    @Test
+    void personSchemaUsesSchemaOrgName() {
+        OntologyService service = OntologyService.loadDefault();
+        UiSchema schema = service.uiSchema("Person");
+        assertTrue(schema.properties().stream()
+            .anyMatch(p -> p.iri().equals("https://schema.org/name") && p.required()));
+        assertTrue(schema.properties().stream()
+            .noneMatch(p -> p.iri().contains("personName")));
+    }
+
+    @Test
+    void publishedLocalPropertyAppearsInSchema() {
+        OntologyService service = OntologyService.loadDefault();
+        service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
+            "风险等级", "string", false);
+        service.publish();
+        UiSchema schema = service.uiSchema("Person");
+        assertTrue(schema.properties().stream()
+            .anyMatch(p -> p.iri().endsWith("riskLevel") && p.label().equals("风险等级")));
+    }
+
+    @Test
+    void unpublishedLocalPropertyDoesNotAppearInSchema() {
+        OntologyService service = OntologyService.loadDefault();
+        String versionBefore = service.uiSchema("Person").version();
+        service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
+            "风险等级", "string", false);
+        UiSchema schema = service.uiSchema("Person");
+        assertEquals(versionBefore, schema.version());
+        assertTrue(schema.properties().stream().noneMatch(p -> p.iri().endsWith("riskLevel")));
+    }
+
+    @Test
+    void addLocalPropertyRejectsNonLocalPrefix() {
+        OntologyService service = OntologyService.loadDefault();
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+            service.addLocalProperty("Person", "https://schema.org/riskLevel",
+                "风险等级", "string", false));
+        assertTrue(ex.getMessage().contains("https://archive.local/ontology/archive#"));
+    }
+
+    @Test
+    void addLocalPropertyRejectsSchemaOrgSynonyms() {
+        OntologyService service = OntologyService.loadDefault();
+        assertThrows(IllegalArgumentException.class, () ->
+            service.addLocalProperty("Person", "https://archive.local/ontology/archive#personName",
+                "姓名", "string", false));
+        assertThrows(IllegalArgumentException.class, () ->
+            service.addLocalProperty("Organization", "https://archive.local/ontology/archive#orgName",
+                "机构名", "string", false));
+        assertThrows(IllegalArgumentException.class, () ->
+            service.addLocalProperty("Person", "https://archive.local/ontology/archive#email",
+                "邮箱", "string", false));
+    }
+
+    @Test
+    void publishWithoutLabelOrRangeDoesNotSwitchVersion() {
+        OntologyService service = OntologyService.loadDefault();
+        String versionBefore = service.uiSchema("Person").version();
+        service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
+            " ", "string", false);
+        assertThrows(RuntimeException.class, service::publish);
+        UiSchema schema = service.uiSchema("Person");
+        assertEquals(versionBefore, schema.version());
+        assertTrue(schema.properties().stream().noneMatch(p -> p.iri().endsWith("riskLevel")));
+    }
+
+    @Test
+    void personAndOrganizationSchemasContainSpecProperties() {
+        OntologyService service = OntologyService.loadDefault();
+        Set<String> personIris = service.uiSchema("Person").properties().stream()
+            .map(UiProperty::iri).collect(Collectors.toSet());
+        Set<String> orgIris = service.uiSchema("Organization").properties().stream()
+            .map(UiProperty::iri).collect(Collectors.toSet());
+
+        for (String iri : PERSON_PROPERTY_IRIS) {
+            assertTrue(personIris.contains(iri), "Person schema missing " + iri);
+        }
+        for (String iri : ORGANIZATION_PROPERTY_IRIS) {
+            assertTrue(orgIris.contains(iri), "Organization schema missing " + iri);
+        }
+        assertTrue(personIris.contains("https://archive.local/ontology/archive#sourceDocument"));
+        assertTrue(orgIris.contains("https://schema.org/name"));
+        assertTrue(service.uiSchema("Organization").properties().stream()
+            .anyMatch(p -> p.iri().equals("https://schema.org/name") && p.required()));
+    }
+
+    @Test
+    void uiPropertyValueTypesMatchSpec() {
+        OntologyService service = OntologyService.loadDefault();
+        UiSchema person = service.uiSchema("Person");
+        assertEquals("date", property(person, "https://schema.org/birthDate").valueType());
+        assertEquals("object", property(person, "https://schema.org/worksFor").valueType());
+        assertEquals("url", property(person, "https://schema.org/image").valueType());
+        assertTrue(property(person, "https://schema.org/alternateName").multiValued());
+        assertEquals("date", property(service.uiSchema("Organization"),
+            "https://schema.org/foundingDate").valueType());
+        assertEquals("object", property(service.uiSchema("Organization"),
+            "https://schema.org/parentOrganization").valueType());
+    }
+
+    private static UiProperty property(UiSchema schema, String iri) {
+        return schema.properties().stream()
+            .filter(p -> p.iri().equals(iri))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("missing " + iri));
+    }
+
+    private static final String[] PERSON_PROPERTY_IRIS = {
+        "https://schema.org/name",
+        "https://schema.org/alternateName",
+        "https://schema.org/additionalName",
+        "https://schema.org/givenName",
+        "https://schema.org/familyName",
+        "https://schema.org/gender",
+        "https://schema.org/birthDate",
+        "https://schema.org/nationality",
+        "https://schema.org/email",
+        "https://schema.org/telephone",
+        "https://schema.org/identifier",
+        "https://schema.org/jobTitle",
+        "https://schema.org/worksFor",
+        "https://schema.org/affiliation",
+        "https://schema.org/alumniOf",
+        "https://schema.org/knowsAbout",
+        "https://schema.org/knowsLanguage",
+        "https://schema.org/address",
+        "https://schema.org/description",
+        "https://schema.org/image",
+        "https://schema.org/url",
+        "https://schema.org/sameAs",
+        "https://schema.org/award",
+        "https://archive.local/ontology/archive#sourceDocument"
+    };
+
+    private static final String[] ORGANIZATION_PROPERTY_IRIS = {
+        "https://schema.org/name",
+        "https://schema.org/alternateName",
+        "https://schema.org/legalName",
+        "https://schema.org/identifier",
+        "https://schema.org/taxID",
+        "https://schema.org/leiCode",
+        "https://schema.org/duns",
+        "https://schema.org/email",
+        "https://schema.org/telephone",
+        "https://schema.org/address",
+        "https://schema.org/legalAddress",
+        "https://schema.org/foundingDate",
+        "https://schema.org/dissolutionDate",
+        "https://schema.org/founder",
+        "https://schema.org/employee",
+        "https://schema.org/member",
+        "https://schema.org/alumni",
+        "https://schema.org/parentOrganization",
+        "https://schema.org/subOrganization",
+        "https://schema.org/department",
+        "https://schema.org/location",
+        "https://schema.org/areaServed",
+        "https://schema.org/description",
+        "https://schema.org/logo",
+        "https://schema.org/url",
+        "https://schema.org/sameAs",
+        "https://schema.org/award",
+        "https://schema.org/knowsAbout"
+    };
+}
