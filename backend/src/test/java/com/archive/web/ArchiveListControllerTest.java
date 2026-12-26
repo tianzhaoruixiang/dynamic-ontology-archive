@@ -40,13 +40,15 @@ class ArchiveListControllerTest {
             .path("data").path("iri").asText();
 
         mvc.perform(get("/api/persons")
+                .param("size", "100")
                 .header("tgt", "mock-tgt-admin")
                 .header("userId", "1")
                 .header("loginName", "admin"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(0))
-            .andExpect(jsonPath("$.data[*].iri", hasItem(iri)))
-            .andExpect(jsonPath("$.data[*].publicValues['https://schema.org/name']", hasItem("列表人物")));
+            .andExpect(jsonPath("$.data.items[*].iri", hasItem(iri)))
+            .andExpect(jsonPath("$.data.items[*].publicValues['https://schema.org/name']", hasItem("列表人物")))
+            .andExpect(jsonPath("$.data.size").value(100));
     }
 
     @Test
@@ -65,12 +67,14 @@ class ArchiveListControllerTest {
             .path("data").path("iri").asText();
 
         mvc.perform(get("/api/orgs")
+                .param("size", "100")
                 .header("tgt", "mock-tgt-admin")
                 .header("userId", "1")
                 .header("loginName", "admin"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(0))
-            .andExpect(jsonPath("$.data[*].iri", hasItem(iri)));
+            .andExpect(jsonPath("$.data.items[*].iri", hasItem(iri)))
+            .andExpect(jsonPath("$.data.size").value(100));
     }
 
     @Test
@@ -99,15 +103,17 @@ class ArchiveListControllerTest {
             .andExpect(status().isOk());
 
         mvc.perform(get("/api/persons")
+                .param("size", "100")
                 .header("tgt", "mock-tgt-lisi")
                 .header("userId", "3")
                 .header("loginName", "lisi"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data[*].iri", hasItem(iri)))
-            .andExpect(jsonPath("$.data[?(@.iri=='" + iri + "')].publicValues['https://schema.org/telephone']")
+            .andExpect(jsonPath("$.data.items[*].iri", hasItem(iri)))
+            .andExpect(jsonPath("$.data.items[?(@.iri=='" + iri + "')].publicValues['https://schema.org/telephone']")
                 .doesNotExist());
 
         JsonNode zhangsanList = objectMapper.readTree(mvc.perform(get("/api/persons")
+                .param("size", "100")
                 .header("tgt", "mock-tgt-zhangsan")
                 .header("userId", "2")
                 .header("loginName", "zhangsan"))
@@ -116,7 +122,7 @@ class ArchiveListControllerTest {
             .getResponse()
             .getContentAsString());
         boolean found = false;
-        for (JsonNode item : zhangsanList.path("data")) {
+        for (JsonNode item : zhangsanList.path("data").path("items")) {
             if (iri.equals(item.path("iri").asText())) {
                 found = true;
                 break;
@@ -151,23 +157,65 @@ class ArchiveListControllerTest {
             .andExpect(status().isOk());
 
         mvc.perform(get("/api/persons")
+                .param("size", "100")
                 .header("tgt", "mock-tgt-zhangsan")
                 .header("userId", "2")
                 .header("loginName", "zhangsan"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data[*].privateValues").doesNotExist())
-            .andExpect(jsonPath("$.data[*].adminPrivateByUser").doesNotExist())
-            .andExpect(jsonPath("$.data[?(@.iri=='" + iri + "')].publicValues['https://schema.org/telephone']")
+            .andExpect(jsonPath("$.data.items[*].privateValues").doesNotExist())
+            .andExpect(jsonPath("$.data.items[*].adminPrivateByUser").doesNotExist())
+            .andExpect(jsonPath("$.data.items[?(@.iri=='" + iri + "')].publicValues['https://schema.org/telephone']")
                 .doesNotExist());
 
+        mvc.perform(get("/api/persons")
+                .param("size", "100")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[*].privateValues").doesNotExist())
+            .andExpect(jsonPath("$.data.items[*].adminPrivateByUser").doesNotExist())
+            .andExpect(jsonPath("$.data.items[?(@.iri=='" + iri + "')].publicValues['https://schema.org/name']",
+                hasItem("列表隐私")));
+    }
+
+    @Test
+    void listPersonsPaginatesWithDefaultAndMaxSize() throws Exception {
         mvc.perform(get("/api/persons")
                 .header("tgt", "mock-tgt-admin")
                 .header("userId", "1")
                 .header("loginName", "admin"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data[*].privateValues").doesNotExist())
-            .andExpect(jsonPath("$.data[*].adminPrivateByUser").doesNotExist())
-            .andExpect(jsonPath("$.data[?(@.iri=='" + iri + "')].publicValues['https://schema.org/name']",
-                hasItem("列表隐私")));
+            .andExpect(jsonPath("$.data.size").value(20))
+            .andExpect(jsonPath("$.data.page").value(1))
+            .andExpect(jsonPath("$.data.items").isArray());
+
+        mvc.perform(get("/api/persons")
+                .param("size", "1000")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.size").value(100));
+    }
+
+    @Test
+    void listOrgsPaginatesWithDefaultAndMaxSize() throws Exception {
+        mvc.perform(get("/api/orgs")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.size").value(20))
+            .andExpect(jsonPath("$.data.page").value(1))
+            .andExpect(jsonPath("$.data.items").isArray());
+
+        mvc.perform(get("/api/orgs")
+                .param("size", "1000")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.size").value(100));
     }
 }

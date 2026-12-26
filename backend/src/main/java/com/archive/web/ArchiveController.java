@@ -7,11 +7,13 @@ import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
 import com.archive.platform.PlatformClient;
 import com.archive.platform.RequirePermission;
+import com.archive.search.SearchService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URLDecoder;
@@ -24,23 +26,32 @@ public class ArchiveController {
     private static final String ARCHIVES_PREFIX = "/api/archives/";
 
     private final ArchiveService archiveService;
+    private final SearchService searchService;
     private final PlatformClient platformClient;
 
-    public ArchiveController(ArchiveService archiveService, PlatformClient platformClient) {
+    public ArchiveController(
+            ArchiveService archiveService, SearchService searchService, PlatformClient platformClient) {
         this.archiveService = archiveService;
+        this.searchService = searchService;
         this.platformClient = platformClient;
     }
 
     @GetMapping("/api/persons")
     @RequirePermission("archive:read")
-    public Map<String, Object> listPersons(HttpServletRequest request) {
-        return envelope(archiveService.listVisible("Person", currentUser(request)));
+    public Map<String, Object> listPersons(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            HttpServletRequest request) {
+        return envelope(searchService.search("Person", null, null, page, size, currentUser(request)));
     }
 
     @GetMapping("/api/orgs")
     @RequirePermission("archive:read")
-    public Map<String, Object> listOrgs(HttpServletRequest request) {
-        return envelope(archiveService.listVisible("Organization", currentUser(request)));
+    public Map<String, Object> listOrgs(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            HttpServletRequest request) {
+        return envelope(searchService.search("Organization", null, null, page, size, currentUser(request)));
     }
 
     @PostMapping("/api/persons")

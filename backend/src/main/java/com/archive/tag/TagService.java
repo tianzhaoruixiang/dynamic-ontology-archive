@@ -80,17 +80,19 @@ public class TagService {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("tag name is required");
         }
+        Tag tag;
         synchronized (this) {
             if (tags.containsKey(id)) {
                 throw new IllegalArgumentException("tag id already exists");
             }
-            Tag tag = new Tag(id, name.trim(), user.userId());
+            tag = new Tag(id, name.trim(), user.userId());
             mutateAndPersist(() -> {
                 tags.put(tag.id(), tag);
                 grantsByTag.put(tag.id(), new ArrayList<>());
             });
-            return tag;
         }
+        notifyChanged();
+        return tag;
     }
 
     public synchronized List<IndexedAssignment> indexedAssignments() {
@@ -120,6 +122,7 @@ public class TagService {
                 }
             });
         }
+        notifyChanged();
     }
 
     public void tagArchive(String archiveIri, String tagId, String layer, CurrentUser user) {
@@ -145,6 +148,7 @@ public class TagService {
                 }
             });
         }
+        notifyChanged();
     }
 
     public List<Tag> visibleTags(String archiveIri, CurrentUser user) {
@@ -387,7 +391,6 @@ public class TagService {
         try {
             mutation.run();
             persist();
-            notifyChanged();
         } catch (RuntimeException ex) {
             restore(backup);
             throw ex;

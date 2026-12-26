@@ -39,6 +39,7 @@ public class SearchService {
     private final OntologyService ontologyService;
     private final Path storeFile;
     private final ObjectMapper mapper;
+    private final Object refreshLock = new Object();
     private final Map<String, SearchDocument> documents = new LinkedHashMap<>();
 
     private SearchService(
@@ -77,22 +78,30 @@ public class SearchService {
         return service;
     }
 
-    public synchronized void refreshAll() {
-        documents.clear();
-        Map<String, List<TagService.IndexedAssignment>> tagsByArchive = new LinkedHashMap<>();
-        for (TagService.IndexedAssignment assignment : tagService.indexedAssignments()) {
-            tagsByArchive.computeIfAbsent(assignment.archiveIri(), key -> new ArrayList<>()).add(assignment);
+    public void refreshAll() {
+        synchronized (refreshLock) {
+            List<ArchiveService.IndexedArchive> archives = archiveService.indexedArchives();
+            List<TagService.IndexedAssignment> assignments = tagService.indexedAssignments();
+            Map<String, List<TagService.IndexedAssignment>> tagsByArchive = new LinkedHashMap<>();
+            for (TagService.IndexedAssignment assignment : assignments) {
+                tagsByArchive.computeIfAbsent(assignment.archiveIri(), key -> new ArrayList<>()).add(assignment);
+            }
+            Map<String, SearchDocument> next = new LinkedHashMap<>();
+            for (ArchiveService.IndexedArchive archive : archives) {
+                next.put(archive.iri(), new SearchDocument(
+                    archive.iri(),
+                    archive.type(),
+                    archive.createdBy(),
+                    List.copyOf(archive.facts()),
+                    List.copyOf(tagsByArchive.getOrDefault(archive.iri(), List.of()))
+                ));
+            }
+            synchronized (this) {
+                documents.clear();
+                documents.putAll(next);
+                persist();
+            }
         }
-        for (ArchiveService.IndexedArchive archive : archiveService.indexedArchives()) {
-            documents.put(archive.iri(), new SearchDocument(
-                archive.iri(),
-                archive.type(),
-                archive.createdBy(),
-                List.copyOf(archive.facts()),
-                List.copyOf(tagsByArchive.getOrDefault(archive.iri(), List.of()))
-            ));
-        }
-        persist();
     }
 
     public SearchPage search(String type, String q, String tag, int page, int size, CurrentUser user) {
@@ -121,8 +130,9 @@ public class SearchService {
         }
         Map<String, String> propertyFilters = filters == null ? Map.of() : filters;
         Set<String> searchable = searchableIris(normalizedType);
+        List<ArchiveListItem> matched = new ArrayList<>();
+        List<String> privateHits = new ArrayList<>();
         synchronized (this) {
-            List<ArchiveListItem> matched = new ArrayList<>();
             for (SearchDocument document : documents.values()) {
                 if (!normalizedType.equals(document.type())) {
                     continue;
@@ -143,13 +153,43 @@ public class SearchService {
                     continue;
                 }
                 matched.add(new ArchiveListItem(document.iri(), document.type(), publicValues(document)));
+                if (user.isAdmin() && dependsOnOthersPrivateFacts(
+                        document, needle, propertyFilters, relatedIri, searchable, user)) {
+                    privateHits.add(document.iri());
+                }
             }
-            matched.sort((left, right) -> left.iri().compareTo(right.iri()));
-            int total = matched.size();
-            int from = Math.min((normalizedPage - 1) * normalizedSize, total);
-            int to = Math.min(from + normalizedSize, total);
-            return new SearchPage(List.copyOf(matched.subList(from, to)), total, normalizedPage, normalizedSize);
         }
+        for (String iri : privateHits) {
+            archiveService.recordAdminPrivateSearch(iri, user);
+        }
+        matched.sort((left, right) -> left.iri().compareTo(right.iri()));
+        int total = matched.size();
+        int from = Math.min((normalizedPage - 1) * normalizedSize, total);
+        int to = Math.min(from + normalizedSize, total);
+        return new SearchPage(List.copyOf(matched.subList(from, to)), total, normalizedPage, normalizedSize);
+    }
+
+    private static boolean dependsOnOthersPrivateFacts(
+            SearchDocument document,
+            String needle,
+            Map<String, String> filters,
+            String relatedIri,
+            Set<String> searchable,
+            CurrentUser user) {
+        boolean hasOthersPrivate = false;
+        for (ArchiveService.IndexedFact fact : document.facts()) {
+            if (fact.isPrivate() && fact.ownerUserId() != null && fact.ownerUserId() != user.userId()) {
+                hasOthersPrivate = true;
+                break;
+            }
+        }
+        if (!hasOthersPrivate) {
+            return false;
+        }
+        boolean publicQuery = matchesQuery(document, needle, searchable, user, true);
+        boolean publicFilters = matchesFilters(document, filters, searchable, user, true);
+        boolean publicRelated = matchesRelated(document, relatedIri, user, true);
+        return !(publicQuery && publicFilters && publicRelated);
     }
 
     private Set<String> searchableIris(String type) {
@@ -184,11 +224,20 @@ public class SearchService {
 
     private static boolean matchesQuery(
             SearchDocument document, String needle, Set<String> searchable, CurrentUser user) {
+        return matchesQuery(document, needle, searchable, user, false);
+    }
+
+    private static boolean matchesQuery(
+            SearchDocument document,
+            String needle,
+            Set<String> searchable,
+            CurrentUser user,
+            boolean publicOnly) {
         if (needle.isEmpty()) {
             return true;
         }
         for (ArchiveService.IndexedFact fact : document.facts()) {
-            if (!searchable.contains(fact.propertyIri()) || !factVisible(fact, user)) {
+            if (!searchable.contains(fact.propertyIri()) || !factVisible(fact, user, publicOnly)) {
                 continue;
             }
             if (normalize(fact.value()).contains(needle)) {
@@ -203,6 +252,15 @@ public class SearchService {
             Map<String, String> filters,
             Set<String> searchable,
             CurrentUser user) {
+        return matchesFilters(document, filters, searchable, user, false);
+    }
+
+    private static boolean matchesFilters(
+            SearchDocument document,
+            Map<String, String> filters,
+            Set<String> searchable,
+            CurrentUser user,
+            boolean publicOnly) {
         for (Map.Entry<String, String> entry : filters.entrySet()) {
             String propertyIri = entry.getKey();
             String needle = normalize(entry.getValue());
@@ -215,7 +273,7 @@ public class SearchService {
             boolean matched = false;
             for (ArchiveService.IndexedFact fact : document.facts()) {
                 if (propertyIri.equals(fact.propertyIri())
-                        && factVisible(fact, user)
+                        && factVisible(fact, user, publicOnly)
                         && normalize(fact.value()).contains(needle)) {
                     matched = true;
                     break;
@@ -244,13 +302,18 @@ public class SearchService {
     }
 
     private static boolean matchesRelated(SearchDocument document, String relatedIri, CurrentUser user) {
+        return matchesRelated(document, relatedIri, user, false);
+    }
+
+    private static boolean matchesRelated(
+            SearchDocument document, String relatedIri, CurrentUser user, boolean publicOnly) {
         if (relatedIri == null || relatedIri.isBlank()) {
             return true;
         }
         String related = relatedIri.trim();
         boolean expectOrg = "Person".equals(document.type());
         for (ArchiveService.IndexedFact fact : document.facts()) {
-            if (!factVisible(fact, user) || !(fact.value() instanceof String value)) {
+            if (!factVisible(fact, user, publicOnly) || !(fact.value() instanceof String value)) {
                 continue;
             }
             if (!related.equals(value)) {
@@ -282,10 +345,14 @@ public class SearchService {
     }
 
     private static boolean factVisible(ArchiveService.IndexedFact fact, CurrentUser user) {
+        return factVisible(fact, user, false);
+    }
+
+    private static boolean factVisible(ArchiveService.IndexedFact fact, CurrentUser user, boolean publicOnly) {
         if (fact.isPublic()) {
             return true;
         }
-        if (!fact.isPrivate() || fact.ownerUserId() == null) {
+        if (publicOnly || !fact.isPrivate() || fact.ownerUserId() == null) {
             return false;
         }
         return user.isAdmin() || fact.ownerUserId() == user.userId();

@@ -100,16 +100,18 @@ public class ArchiveService {
         UiSchema schema = ontologyService.uiSchema(normalizedType);
         validateWritable(schema, values);
         validateRequired(schema, values, true);
+        String iri;
         synchronized (this) {
-            String iri = newIri(normalizedType);
+            iri = newIri(normalizedType);
             mutateAndPersist(() -> {
                 subjects.put(iri, new Subject(iri, normalizedType, displayName(values), user.userId()));
                 List<ArchiveFact> facts = new ArrayList<>();
                 factsByIri.put(iri, facts);
                 writeValues(iri, normalizedType, values, ArchiveFact.PUBLIC, null, facts);
             });
-            return iri;
         }
+        notifyChanged();
+        return iri;
     }
 
     public void putPrivate(String iri, Map<String, Object> values, CurrentUser user) {
@@ -129,6 +131,7 @@ public class ArchiveService {
                 writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
             });
         }
+        notifyChanged();
     }
 
     public void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
@@ -151,10 +154,32 @@ public class ArchiveService {
                 writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
             });
         }
+        notifyChanged();
     }
 
     public synchronized List<ArchiveAuditRecord> auditRecords() {
         return List.copyOf(audits);
+    }
+
+    public synchronized void recordAdminPrivateSearch(String iri, CurrentUser user) {
+        if (user == null || !user.isAdmin() || iri == null) {
+            return;
+        }
+        Subject subject = subjects.get(iri);
+        if (subject == null) {
+            return;
+        }
+        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
+        ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
+        MemoryState backup = capture();
+        if (recordAdminPrivateViews(iri, user, view)) {
+            try {
+                persist();
+            } catch (RuntimeException ex) {
+                restore(backup);
+                throw ex;
+            }
+        }
     }
 
     public synchronized ArchiveView getVisible(String iri, CurrentUser user) {
@@ -231,12 +256,14 @@ public class ArchiveService {
         return capture();
     }
 
-    public synchronized void restoreCheckpoint(Object checkpoint) {
+    public void restoreCheckpoint(Object checkpoint) {
         if (!(checkpoint instanceof MemoryState state)) {
             throw new IllegalArgumentException("invalid archive checkpoint");
         }
-        restore(state);
-        persist();
+        synchronized (this) {
+            restore(state);
+            persist();
+        }
         notifyChanged();
     }
 
@@ -247,23 +274,25 @@ public class ArchiveService {
         return new SubjectState(subjects.get(iri), new ArrayList<>(factsByIri.getOrDefault(iri, List.of())));
     }
 
-    public synchronized void rollbackExtractItem(java.util.Collection<String> createdIris, Map<String, Object> previousStates) {
-        if (createdIris != null) {
-            for (String iri : createdIris) {
-                subjects.remove(iri);
-                factsByIri.remove(iri);
-            }
-        }
-        if (previousStates != null) {
-            for (Map.Entry<String, Object> entry : previousStates.entrySet()) {
-                if (!(entry.getValue() instanceof SubjectState state)) {
-                    continue;
+    public void rollbackExtractItem(java.util.Collection<String> createdIris, Map<String, Object> previousStates) {
+        synchronized (this) {
+            if (createdIris != null) {
+                for (String iri : createdIris) {
+                    subjects.remove(iri);
+                    factsByIri.remove(iri);
                 }
-                subjects.put(entry.getKey(), state.subject());
-                factsByIri.put(entry.getKey(), new ArrayList<>(state.facts()));
             }
+            if (previousStates != null) {
+                for (Map.Entry<String, Object> entry : previousStates.entrySet()) {
+                    if (!(entry.getValue() instanceof SubjectState state)) {
+                        continue;
+                    }
+                    subjects.put(entry.getKey(), state.subject());
+                    factsByIri.put(entry.getKey(), new ArrayList<>(state.facts()));
+                }
+            }
+            persist();
         }
-        persist();
         notifyChanged();
     }
 
@@ -279,8 +308,9 @@ public class ArchiveService {
         UiSchema schema = ontologyService.uiSchema(normalizedType);
         validateWritable(schema, incoming);
         validateRequired(schema, incoming, true);
+        String iri;
         synchronized (this) {
-            String iri = newIri(normalizedType);
+            iri = newIri(normalizedType);
             mutateAndPersist(() -> {
                 subjects.put(iri, new Subject(iri, normalizedType, displayName(incoming), user.userId()));
                 List<ArchiveFact> facts = new ArrayList<>();
@@ -291,8 +321,9 @@ public class ArchiveService {
                     writeValues(iri, normalizedType, incoming, ArchiveFact.PRIVATE, user.userId(), facts);
                 }
             });
-            return iri;
         }
+        notifyChanged();
+        return iri;
     }
 
     public void ingestExisting(String iri, Map<String, Object> values, String layer, CurrentUser user) {
@@ -321,6 +352,7 @@ public class ArchiveService {
                 }
             });
         }
+        notifyChanged();
     }
 
     public synchronized boolean hasFactsForProperty(String propertyIri) {
@@ -631,7 +663,6 @@ public class ArchiveService {
         try {
             mutation.run();
             persist();
-            notifyChanged();
         } catch (RuntimeException ex) {
             restore(backup);
             throw ex;
