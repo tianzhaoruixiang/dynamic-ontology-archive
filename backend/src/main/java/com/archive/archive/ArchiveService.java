@@ -194,6 +194,18 @@ public class ArchiveService {
         return subjects.size();
     }
 
+    public synchronized Object checkpoint() {
+        return capture();
+    }
+
+    public synchronized void restoreCheckpoint(Object checkpoint) {
+        if (!(checkpoint instanceof MemoryState state)) {
+            throw new IllegalArgumentException("invalid archive checkpoint");
+        }
+        restore(state);
+        persist();
+    }
+
     public synchronized boolean hasSubject(String iri) {
         return iri != null && subjects.containsKey(iri);
     }

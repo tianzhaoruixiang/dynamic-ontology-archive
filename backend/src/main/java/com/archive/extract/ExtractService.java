@@ -22,6 +22,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -239,6 +240,7 @@ public class ExtractService {
         int success = 0;
         int failed = 0;
         int pending = 0;
+        Object checkpoint = archiveService.checkpoint();
         try {
             String payload = mapper.writeValueAsString(records);
             ParsedExtraction parsed = callExpert(user, "structured", payload, null, null);
@@ -247,6 +249,9 @@ public class ExtractService {
             failed = counts.failed;
             pending = counts.pending;
         } catch (Exception ex) {
+            archiveService.restoreCheckpoint(checkpoint);
+            success = 0;
+            pending = 0;
             failed = Math.max(records.size(), 1);
             recordFailedTask(batchId, "structured", layer, user, ex.getMessage());
         }
@@ -258,6 +263,7 @@ public class ExtractService {
         int success = 0;
         int failed = 0;
         int pending = 0;
+        Object checkpoint = archiveService.checkpoint();
         try {
             persistUpload(batchId, filename, content);
             String fileId = uploadToExpert(user.userId(), filename, content);
@@ -267,6 +273,9 @@ public class ExtractService {
             failed = counts.failed;
             pending = counts.pending;
         } catch (Exception ex) {
+            archiveService.restoreCheckpoint(checkpoint);
+            success = 0;
+            pending = 0;
             failed = 1;
             recordFailedTask(batchId, "unstructured", layer, user, ex.getMessage());
         }
@@ -305,7 +314,7 @@ public class ExtractService {
         for (int i = 0; i < parsed.organizations.size(); i++) {
             counts.add(ingestEntity(batchId, "Organization", parsed.organizations.get(i), layer, user, orgIris, i));
         }
-        ingestRelations(parsed.relations, personIris, orgIris, layer, user);
+        counts.pending += ingestRelations(batchId, parsed.relations, personIris, orgIris, layer, user);
         for (Map<String, Object> fragment : parsed.unaligned) {
             enqueueReview(batchId, "Unaligned", layer, user, fragment, "unaligned fragment");
             counts.pending++;
@@ -317,30 +326,41 @@ public class ExtractService {
         return counts;
     }
 
-    private void ingestRelations(
+    private int ingestRelations(
+            String batchId,
             List<Relation> relations,
             Map<Integer, String> personIris,
             Map<Integer, String> orgIris,
             String layer,
             CurrentUser user) {
+        int pending = 0;
         for (Relation relation : relations) {
             String personIri = personIris.get(relation.personIndex);
             String orgIri = orgIris.get(relation.organizationIndex);
-            if (personIri == null || orgIri == null || relation.confidence < threshold) {
-                continue;
-            }
             String property = normalizeIri(relation.property);
-            if (!(SCHEMA_NS + "worksFor").equals(property)
-                    && !(SCHEMA_NS + "alumniOf").equals(property)
-                    && !(SCHEMA_NS + "affiliation").equals(property)) {
+            Map<String, Object> candidate = new LinkedHashMap<>();
+            candidate.put("personIndex", relation.personIndex);
+            candidate.put("organizationIndex", relation.organizationIndex);
+            candidate.put("personIri", personIri);
+            candidate.put("organizationIri", orgIri);
+            candidate.put("property", property);
+            candidate.put("confidence", relation.confidence);
+            boolean knownProperty = (SCHEMA_NS + "worksFor").equals(property)
+                || (SCHEMA_NS + "alumniOf").equals(property)
+                || (SCHEMA_NS + "affiliation").equals(property);
+            if (personIri == null || orgIri == null || relation.confidence < threshold || !knownProperty) {
+                enqueueReview(batchId, "Relation", layer, user, candidate, "relation requires review");
+                pending++;
                 continue;
             }
             try {
                 archiveService.ingestExisting(personIri, Map.of(property, orgIri), layer, user);
-            } catch (RuntimeException ignored) {
-                // relation write failure does not undo entity ingest
+            } catch (RuntimeException ex) {
+                enqueueReview(batchId, "Relation", layer, user, candidate, "relation write failed: " + ex.getMessage());
+                pending++;
             }
         }
+        return pending;
     }
 
     private Counts ingestEntity(
@@ -399,14 +419,24 @@ public class ExtractService {
             iris.put(index, iri);
             counts.success++;
         } catch (RuntimeException ex) {
-            enqueueReview(batchId, type, layer, user, candidate, "ingest validation failed: " + ex.getMessage());
-            counts.pending++;
+            throw new ExtractExpertException("ingest constraint check failed: " + ex.getMessage(), ex);
         }
         return counts;
     }
 
     private void ingestCandidate(String type, String layer, Map<String, Object> candidate, CurrentUser user, boolean approved) {
         if ("Unaligned".equals(type)) {
+            return;
+        }
+        if ("Relation".equals(type)) {
+            Object personIri = candidate.get("personIri");
+            Object orgIri = candidate.get("organizationIri");
+            Object property = candidate.get("property");
+            if (personIri == null || orgIri == null || property == null) {
+                throw new IllegalArgumentException("review candidate has no values");
+            }
+            archiveService.ingestExisting(
+                String.valueOf(personIri), Map.of(String.valueOf(property), String.valueOf(orgIri)), layer, user);
             return;
         }
         Map<String, Object> values = reviewValues(type, candidate);
@@ -424,6 +454,7 @@ public class ExtractService {
     private Alignment align(String type, Map<String, Object> values) {
         List<String> keys = "Person".equals(type) ? PERSON_KEYS : ORG_KEYS;
         boolean hasIdentity = false;
+        Set<String> matched = new LinkedHashSet<>();
         for (String key : keys) {
             Object value = firstValue(values.get(key));
             if (value == null || String.valueOf(value).isBlank()) {
@@ -435,8 +466,14 @@ public class ExtractService {
                 return Alignment.review("multiple alignment candidates");
             }
             if (matches.size() == 1) {
-                return Alignment.existing(matches.get(0));
+                matched.add(matches.get(0));
             }
+        }
+        if (matched.size() > 1) {
+            return Alignment.review("conflicting identity keys");
+        }
+        if (matched.size() == 1) {
+            return Alignment.existing(matched.iterator().next());
         }
         if (!hasIdentity) {
             return Alignment.review("missing identity keys");
@@ -459,7 +496,9 @@ public class ExtractService {
             throw new ExtractExpertException("extract expert JSON is missing required structure");
         }
         if (!root.has("persons") || !root.get("persons").isArray()
-                || !root.has("organizations") || !root.get("organizations").isArray()) {
+                || !root.has("organizations") || !root.get("organizations").isArray()
+                || !root.has("relations") || !root.get("relations").isArray()
+                || !root.has("unaligned") || !root.get("unaligned").isArray()) {
             throw new ExtractExpertException("extract expert JSON is missing required structure");
         }
         ParsedExtraction parsed = new ParsedExtraction();
@@ -508,7 +547,7 @@ public class ExtractService {
                 node.has("confidence") ? node.get("confidence").asDouble(0) : 0,
                 firstText(node, "evidence", "source"));
         }
-        return new PropertyValue(iri, jsonValue(node), 1.0, null);
+        return new PropertyValue(iri, jsonValue(node), 0, null);
     }
 
     private List<Relation> readRelations(JsonNode node) {
@@ -521,7 +560,7 @@ public class ExtractService {
             relation.personIndex = item.path("personIndex").asInt(item.path("person").asInt(-1));
             relation.organizationIndex = item.path("organizationIndex").asInt(item.path("organization").asInt(-1));
             relation.property = firstText(item, "property", "iri", "name");
-            relation.confidence = item.path("confidence").asDouble(1.0);
+            relation.confidence = item.has("confidence") ? item.get("confidence").asDouble(0) : 0;
             relations.add(relation);
         }
         return relations;
@@ -791,10 +830,8 @@ public class ExtractService {
                 text = text.substring(firstNl + 1, lastFence).trim();
             }
         }
-        int start = text.indexOf('{');
-        int end = text.lastIndexOf('}');
-        if (start >= 0 && end > start) {
-            return text.substring(start, end + 1);
+        if (!text.startsWith("{") || !text.endsWith("}")) {
+            throw new ExtractExpertException("extract expert returned non-JSON");
         }
         return text;
     }

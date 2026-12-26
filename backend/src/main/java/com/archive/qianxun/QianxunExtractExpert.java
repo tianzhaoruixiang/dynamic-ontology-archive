@@ -24,7 +24,7 @@ public class QianxunExtractExpert implements ExtractExpert {
             throw new ExtractExpertException("extract expert is not configured");
         }
         List<String> models = client.listModels(call.userId());
-        if (!models.isEmpty() && models.stream().noneMatch(profile::equals)) {
+        if (models.stream().noneMatch(profile::equals)) {
             throw new ExtractExpertException("extract expert is not enabled: " + profile);
         }
         try {

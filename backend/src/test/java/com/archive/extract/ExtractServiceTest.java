@@ -4,10 +4,16 @@ import com.archive.archive.ArchiveService;
 import com.archive.archive.ArchiveView;
 import com.archive.ontology.OntologyService;
 import com.archive.platform.CurrentUser;
+import com.archive.qianxun.QianxunClient;
+import com.archive.qianxun.QianxunProperties;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -167,6 +173,274 @@ class ExtractServiceTest {
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals("failed", result.status());
         assertEquals(0, archives.subjectCount());
+    }
+
+    @Test
+    void missingConfidenceGoesToReview() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[{
+              "https://schema.org/name":"赵六",
+              "https://schema.org/email":"zhao@example.com"
+            }],"organizations":[],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals(0, result.ingested());
+        assertEquals(1, result.pendingReview());
+        assertEquals(0, archives.subjectCount());
+    }
+
+    @Test
+    void conflictingIdentityKeysGoToReview() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "赵六",
+            "https://schema.org/identifier", "ID-1"), writer);
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "钱七",
+            "https://schema.org/email", "qian@example.com"), writer);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.99,"evidence":"赵六"},
+              {"iri":"https://schema.org/identifier","value":"ID-1","confidence":0.99,"evidence":"id"},
+              {"iri":"https://schema.org/email","value":"qian@example.com","confidence":0.99,"evidence":"mail"}
+            ]}],"organizations":[],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals(0, result.ingested());
+        assertEquals(1, result.pendingReview());
+        assertEquals(2, archives.subjectCount());
+    }
+
+    @Test
+    void missingRequiredJsonArraysFailWithoutIngest() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"}
+            ]}],"organizations":[]}
+            """, archives, ontology);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals("failed", result.status());
+        assertEquals(0, result.ingested());
+        assertEquals(0, archives.subjectCount());
+    }
+
+    @Test
+    void jsonSurroundedByProseFailsWithoutIngest() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            here is the result:
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"}
+            ]}],"organizations":[],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals("failed", result.status());
+        assertEquals(0, archives.subjectCount());
+    }
+
+    @Test
+    void lowConfidenceRelationGoesToReview() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"}
+            ]}],
+            "organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"某研究所","confidence":0.95,"evidence":"org"},
+              {"iri":"https://schema.org/leiCode","value":"LEI123","confidence":0.95,"evidence":"lei"}
+            ]}],
+            "relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.40}],
+            "unaligned":[]}
+            """, archives, ontology);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals(2, result.ingested());
+        assertEquals(1, result.pendingReview());
+        CurrentUser reviewer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        assertEquals(1, extract.listReviews(reviewer).size());
+        assertTrue(extract.listReviews(reviewer).get(0).reason().contains("relation"));
+    }
+
+    @Test
+    void autoIngestConstraintFailureRollsBackBatch() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ontology.addLocalProperty(
+            "Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
+        ontology.publish();
+        ontology.updateProperty("https://archive.local/ontology/archive#riskLevel", Map.of("required", true));
+        ontology.publish();
+        ArchiveService archives = new ArchiveService(ontology);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+                {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"钱七","confidence":0.95,"evidence":"钱七"},
+                {"iri":"https://schema.org/email","value":"qian@example.com","confidence":0.95,"evidence":"mail"}
+              ]}
+            ],"organizations":[],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals("failed", result.status());
+        assertEquals(0, result.ingested());
+        assertEquals(0, archives.subjectCount());
+    }
+
+    @Test
+    void orgLeiCodeMatchAttachesAndNameOnlyDoesNotMerge() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        String leiOrg = archives.create("Organization", Map.of(
+            "https://schema.org/name", "某研究所",
+            "https://schema.org/leiCode", "LEI-AAA"), writer);
+        archives.create("Organization", Map.of("https://schema.org/name", "同名机构"), writer);
+        ExtractService matched = ExtractService.inMemory(request -> """
+            {"persons":[],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"某研究所","confidence":0.95,"evidence":"org"},
+              {"iri":"https://schema.org/leiCode","value":"LEI-AAA","confidence":0.95,"evidence":"lei"}
+            ]}],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        ExtractResult matchResult = matched.importStructured(List.of(Map.of("text", "某研究所")), "private", importer());
+        assertEquals(1, matchResult.ingested());
+        assertEquals(2, archives.subjectCount());
+        ArchiveView view = archives.getVisible(leiOrg, importer());
+        assertEquals("LEI-AAA", view.privateValues().get("https://schema.org/leiCode"));
+
+        ExtractService nameOnly = ExtractService.inMemory(request -> """
+            {"persons":[],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"同名机构","confidence":0.99,"evidence":"org"}
+            ]}],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        ExtractResult nameResult = nameOnly.importStructured(List.of(Map.of("text", "同名机构")), "private", importer());
+        assertEquals(0, nameResult.ingested());
+        assertEquals(1, nameResult.pendingReview());
+        assertEquals(2, archives.subjectCount());
+    }
+
+    @Test
+    void orgConflictingKeysGoToReview() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        archives.create("Organization", Map.of(
+            "https://schema.org/name", "甲机构",
+            "https://schema.org/leiCode", "LEI-A"), writer);
+        archives.create("Organization", Map.of(
+            "https://schema.org/name", "乙机构",
+            "https://schema.org/taxID", "TAX-B"), writer);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"甲机构","confidence":0.99,"evidence":"org"},
+              {"iri":"https://schema.org/leiCode","value":"LEI-A","confidence":0.99,"evidence":"lei"},
+              {"iri":"https://schema.org/taxID","value":"TAX-B","confidence":0.99,"evidence":"tax"}
+            ]}],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "甲机构")), "private", importer());
+        assertEquals(0, result.ingested());
+        assertEquals(1, result.pendingReview());
+        assertEquals(2, archives.subjectCount());
+    }
+
+    @Test
+    void unstructuredProductionPathUploadsBeforeExtract() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        List<String> order = new ArrayList<>();
+        server.createContext("/QianXunService/v1/models", exchange -> {
+            order.add("models");
+            byte[] body = "{\"data\":[{\"id\":\"extract-expert\"}]}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.createContext("/QianXunService/data/files/upload", exchange -> {
+            order.add("upload");
+            byte[] body = "{\"data\":{\"fileId\":\"file-xyz\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.createContext("/QianXunService/v1/chat/completions", exchange -> {
+            order.add("chat");
+            String requestBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            if (!requestBody.contains("file-xyz")) {
+                exchange.sendResponseHeaders(400, -1);
+                exchange.close();
+                return;
+            }
+            String json = """
+                {"choices":[{"message":{"content":"{\\"persons\\":[{\\"properties\\":[{\\"iri\\":\\"https://schema.org/name\\",\\"value\\":\\"赵六\\",\\"confidence\\":0.95},{\\"iri\\":\\"https://schema.org/email\\",\\"value\\":\\"zhao@example.com\\",\\"confidence\\":0.95}]}],\\"organizations\\":[],\\"relations\\":[],\\"unaligned\\":[]}"}}]}
+                """;
+            byte[] body = json.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            QianxunProperties properties = new QianxunProperties();
+            properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            properties.setExtractProfile("extract-expert");
+            OntologyService ontology = OntologyService.loadDefault();
+            ArchiveService archives = new ArchiveService(ontology);
+            ExtractService extract = ExtractService.fromQianxun(
+                ontology, archives, new QianxunClient(properties), null, null, false);
+            ExtractResult result = extract.importUnstructured(
+                "resume".getBytes(StandardCharsets.UTF_8), "resume.txt", "private", importer());
+            assertEquals(1, result.ingested());
+            assertTrue(order.indexOf("upload") >= 0);
+            assertTrue(order.indexOf("chat") > order.indexOf("upload"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void emptyModelsListFailsWhenExtractProfileMissing() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/QianXunService/v1/models", exchange -> {
+            byte[] body = "{\"data\":[]}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.createContext("/QianXunService/v1/chat/completions", exchange -> {
+            String json = """
+                {"choices":[{"message":{"content":"{\\"persons\\":[{\\"properties\\":[{\\"iri\\":\\"https://schema.org/name\\",\\"value\\":\\"赵六\\",\\"confidence\\":0.95},{\\"iri\\":\\"https://schema.org/email\\",\\"value\\":\\"zhao@example.com\\",\\"confidence\\":0.95}]}],\\"organizations\\":[],\\"relations\\":[],\\"unaligned\\":[]}"}}]}
+                """;
+            byte[] body = json.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            QianxunProperties properties = new QianxunProperties();
+            properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            properties.setExtractProfile("extract-expert");
+            OntologyService ontology = OntologyService.loadDefault();
+            ArchiveService archives = new ArchiveService(ontology);
+            ExtractService extract = ExtractService.fromQianxun(
+                ontology, archives, new QianxunClient(properties), null, null, false);
+            ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+            assertEquals("failed", result.status());
+            assertEquals(0, archives.subjectCount());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
