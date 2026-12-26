@@ -48,16 +48,36 @@ wait_http() {
   return 1
 }
 
+kill_tree() {
+  local root="$1"
+  local signal="${2:-TERM}"
+  local child
+  if [[ -z "$root" ]]; then
+    return 0
+  fi
+  for child in $(pgrep -P "$root" 2>/dev/null || true); do
+    kill_tree "$child" "$signal"
+  done
+  kill "-$signal" "$root" >/dev/null 2>&1 || true
+}
+
 cleanup() {
   local pid
+  trap - EXIT INT TERM
   for pid in "${PIDS[@]:-}"; do
-    if kill -0 "$pid" >/dev/null 2>&1; then
-      kill "$pid" >/dev/null 2>&1 || true
-    fi
+    kill_tree "$pid" TERM
+    kill -TERM -- "-$pid" >/dev/null 2>&1 || true
+  done
+  sleep 1
+  for pid in "${PIDS[@]:-}"; do
+    kill_tree "$pid" KILL
+    kill -KILL -- "-$pid" >/dev/null 2>&1 || true
   done
 }
 
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 start_platform_mocks() {
   if port_taken 11010; then
@@ -66,12 +86,14 @@ start_platform_mocks() {
   fi
   echo "starting platform-mocks on 11010"
   mkdir -p "$ROOT/platform-mocks/out"
+  set -m
   (
     cd "$ROOT/platform-mocks"
     javac -encoding UTF-8 -d out src/mock/PlatformMockServer.java
-    java -cp out mock.PlatformMockServer 11010 data/users.json
+    exec java -cp out mock.PlatformMockServer 11010 data/users.json
   ) >"$LOG_DIR/platform-mocks.log" 2>&1 &
   PIDS+=("$!")
+  set +m
   wait_http "http://127.0.0.1:11010/qianxun/login" "platform-mocks"
 }
 
@@ -84,8 +106,10 @@ start_qianxun_mocks() {
   if [[ ! -d "$ROOT/qianxun-mocks/node_modules" ]]; then
     (cd "$ROOT/qianxun-mocks" && npm install)
   fi
-  (cd "$ROOT/qianxun-mocks" && npm start) >"$LOG_DIR/qianxun-mocks.log" 2>&1 &
+  set -m
+  (cd "$ROOT/qianxun-mocks" && exec npm start) >"$LOG_DIR/qianxun-mocks.log" 2>&1 &
   PIDS+=("$!")
+  set +m
   wait_http "http://127.0.0.1:18080/QianXunService/v1/models" "qianxun-mocks"
 }
 
@@ -95,8 +119,10 @@ start_backend() {
     return 0
   fi
   echo "starting backend on 8080 with Java 21"
-  (cd "$ROOT/backend" && mvn -q spring-boot:run) >"$LOG_DIR/backend.log" 2>&1 &
+  set -m
+  (cd "$ROOT/backend" && exec mvn -q spring-boot:run) >"$LOG_DIR/backend.log" 2>&1 &
   PIDS+=("$!")
+  set +m
   wait_http "http://127.0.0.1:8080/api/health" "backend"
 }
 
@@ -109,8 +135,10 @@ start_frontend() {
   if [[ ! -d "$ROOT/frontend/node_modules" ]]; then
     (cd "$ROOT/frontend" && npm install)
   fi
-  (cd "$ROOT/frontend" && npm run dev -- --host 127.0.0.1 --port 5173) >"$LOG_DIR/frontend.log" 2>&1 &
+  set -m
+  (cd "$ROOT/frontend" && exec npm run dev -- --host 127.0.0.1 --port 5173) >"$LOG_DIR/frontend.log" 2>&1 &
   PIDS+=("$!")
+  set +m
   wait_http "http://127.0.0.1:5173/" "frontend"
 }
 

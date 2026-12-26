@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CoreFlowIT {
     private static final String RISK_LEVEL = "https://archive.local/ontology/archive#riskLevel";
     private static final String NAME = "https://schema.org/name";
@@ -36,6 +36,7 @@ class CoreFlowIT {
     @Autowired ObjectMapper objectMapper;
 
     @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
     void loginPublishArchiveTagExtractSearch() throws Exception {
         mvc.perform(get("/api/me")
                 .header("tgt", "mock-tgt-admin")
@@ -189,8 +190,40 @@ class CoreFlowIT {
         assertTrue(progress.has("failed"));
         assertTrue(progress.has("pendingReview"));
         assertEquals(0, progress.path("failed").asInt(), progress.toString());
-        assertTrue(progress.path("success").asInt() + progress.path("pendingReview").asInt() >= 1,
-            progress.toString());
+        int ingested = progress.path("success").asInt();
+        int pendingReview = progress.path("pendingReview").asInt();
+        assertTrue(ingested + pendingReview >= 1, progress.toString());
+        if (ingested >= 1) {
+            mvc.perform(get("/api/search")
+                    .param("type", "Person")
+                    .param("q", "extract-core@example.com")
+                    .header("tgt", "mock-tgt-zhangsan")
+                    .header("userId", "2")
+                    .header("loginName", "zhangsan"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+        }
+        if (pendingReview >= 1) {
+            mvc.perform(get("/api/extract/reviews")
+                    .header("tgt", "mock-tgt-admin")
+                    .header("userId", "1")
+                    .header("loginName", "admin"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data").isArray())
+                .andExpect(jsonPath("$.data").isNotEmpty());
+        }
+
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("q", PRIVATE_PHONE)
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data.items[*].iri", hasItem(iri)));
 
         mvc.perform(get("/api/search")
                 .param("type", "Person")
