@@ -1,8 +1,12 @@
 package com.archive.web;
 
+import com.archive.archive.ArchiveService;
 import com.archive.ontology.OntologyService;
 import com.archive.ontology.UiSchema;
+import com.archive.platform.AuthInterceptor;
+import com.archive.platform.CurrentUser;
 import com.archive.platform.RequirePermission;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -17,9 +21,11 @@ import java.util.Map;
 @RequestMapping("/api/ontology")
 public class OntologyController {
     private final OntologyService ontologyService;
+    private final ArchiveService archiveService;
 
-    public OntologyController(OntologyService ontologyService) {
+    public OntologyController(OntologyService ontologyService, ArchiveService archiveService) {
         this.ontologyService = ontologyService;
+        this.archiveService = archiveService;
     }
 
     @GetMapping("/schema")
@@ -27,6 +33,13 @@ public class OntologyController {
     public Map<String, Object> schema(@RequestParam String type) {
         UiSchema schema = ontologyService.uiSchema(type);
         return envelope(schema);
+    }
+
+    @GetMapping("/options")
+    @RequirePermission("archive:read")
+    public Map<String, Object> options(@RequestParam String type, HttpServletRequest request) {
+        CurrentUser user = (CurrentUser) request.getAttribute(AuthInterceptor.CURRENT_USER_ATTR);
+        return envelope(archiveService.objectOptions(type, user));
     }
 
     @PostMapping("/properties")

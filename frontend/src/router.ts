@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { loadSession } from './api/archive'
+import { fetchMe, loadSession } from './api/archive'
+import { resolveOntologyNavigation } from './auth/access'
 import LoginPage from './pages/LoginPage.vue'
 import ArchiveListPage from './pages/ArchiveListPage.vue'
 import ArchiveDetailPage from './pages/ArchiveDetailPage.vue'
@@ -17,12 +18,20 @@ const router = createRouter({
   ]
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   if (to.name !== 'login' && !loadSession()) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.name === 'login' && loadSession()) {
     return { name: 'persons' }
+  }
+  if (to.name === 'ontology') {
+    try {
+      const user = await fetchMe()
+      return resolveOntologyNavigation(to, user)
+    } catch {
+      return { name: 'login', query: { redirect: to.fullPath } }
+    }
   }
   return true
 })

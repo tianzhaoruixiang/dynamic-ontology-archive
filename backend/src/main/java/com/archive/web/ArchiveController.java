@@ -1,9 +1,11 @@
 package com.archive.web;
 
+import com.archive.archive.ArchiveForbiddenException;
 import com.archive.archive.ArchiveService;
 import com.archive.archive.ArchiveView;
 import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
+import com.archive.platform.PlatformClient;
 import com.archive.platform.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,9 +24,11 @@ public class ArchiveController {
     private static final String ARCHIVES_PREFIX = "/api/archives/";
 
     private final ArchiveService archiveService;
+    private final PlatformClient platformClient;
 
-    public ArchiveController(ArchiveService archiveService) {
+    public ArchiveController(ArchiveService archiveService, PlatformClient platformClient) {
         this.archiveService = archiveService;
+        this.platformClient = platformClient;
     }
 
     @GetMapping("/api/persons")
@@ -67,11 +71,20 @@ public class ArchiveController {
 
     @PutMapping("/api/archives/**")
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
-    public Map<String, Object> putPrivate(
+    public Map<String, Object> putArchive(
             @RequestBody(required = false) Map<String, Object> values,
             HttpServletRequest request) {
-        String iri = extractIri(request, true);
-        archiveService.putPrivate(iri, valuesOrEmpty(values), currentUser(request));
+        boolean privateWrite = isPrivateWrite(request);
+        String iri = extractIri(request, privateWrite);
+        CurrentUser user = currentUser(request);
+        if (privateWrite) {
+            archiveService.putPrivate(iri, valuesOrEmpty(values), user);
+        } else {
+            if (!platformClient.hasPermission(user, "archive:write")) {
+                throw new ArchiveForbiddenException("permission denied");
+            }
+            archiveService.putPublic(iri, valuesOrEmpty(values), user);
+        }
         return envelope(Map.of("iri", iri));
     }
 
@@ -81,6 +94,11 @@ public class ArchiveController {
 
     private static Map<String, Object> valuesOrEmpty(Map<String, Object> values) {
         return values == null ? Map.of() : values;
+    }
+
+    static boolean isPrivateWrite(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && uri.endsWith("/private");
     }
 
     static String extractIri(HttpServletRequest request, boolean privateWrite) {

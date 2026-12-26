@@ -168,4 +168,66 @@ class ArchiveControllerTest {
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(401));
     }
+
+    @Test
+    void writerCanUpdatePublishedPublicProperties() throws Exception {
+        MvcResult created = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"赵六"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String iri = objectMapper.readTree(created.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        mvc.perform(put("/api/archives/" + iri)
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"赵六改","https://schema.org/jobTitle":"研究员"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0));
+
+        mvc.perform(get("/api/archives/" + iri)
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.publicValues['https://schema.org/name']").value("赵六改"))
+            .andExpect(jsonPath("$.data.publicValues['https://schema.org/jobTitle']").value("研究员"));
+    }
+
+    @Test
+    void publicUpdateRejectsDeprecatedProperty() throws Exception {
+        MvcResult created = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"赵六"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String iri = objectMapper.readTree(created.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        mvc.perform(put("/api/archives/" + iri)
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/notARealProperty":"x"}
+                    """))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value(400));
+    }
 }

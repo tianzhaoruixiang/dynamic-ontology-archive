@@ -9,8 +9,17 @@
         :required="prop.required"
       >
         <span v-if="readonly || prop.deprecated">{{ formatValue(values[prop.iri], prop) }}</span>
+        <a-select
+          v-else-if="prop.valueType === 'object'"
+          v-model:value="model[prop.iri]"
+          :mode="prop.multiValued ? 'multiple' : undefined"
+          :options="optionsFor(prop.iri)"
+          allow-clear
+          show-search
+          option-filter-prop="label"
+        />
         <a-input
-          v-else-if="(prop.valueType === 'string' || prop.valueType === 'url' || prop.valueType === 'object') && !prop.multiValued"
+          v-else-if="(prop.valueType === 'string' || prop.valueType === 'url') && !prop.multiValued"
           v-model:value="model[prop.iri]"
         />
         <a-select
@@ -56,11 +65,19 @@ export type UiSchema = {
   properties: UiProperty[]
 }
 
-const props = defineProps<{
+export type SchemaOption = {
+  value: string
+  label: string
+}
+
+const props = withDefaults(defineProps<{
   schema: UiSchema
   values: Record<string, unknown>
   readonly: boolean
-}>()
+  options?: Record<string, SchemaOption[]>
+}>(), {
+  options: () => ({})
+})
 
 const emit = defineEmits<{
   'update:values': [Record<string, unknown>]
@@ -105,17 +122,26 @@ const visibleProperties = computed(() =>
 
 const groupedProperties = computed(() => {
   const groups: { name: string; properties: UiProperty[] }[] = []
+  const byGroup = new Map<string, UiProperty[]>()
   for (const prop of visibleProperties.value) {
     const name = prop.group || ''
-    const last = groups[groups.length - 1]
-    if (!last || last.name !== name) {
-      groups.push({ name, properties: [prop] })
-    } else {
-      last.properties.push(prop)
+    if (!byGroup.has(name)) {
+      byGroup.set(name, [])
+      groups.push({ name, properties: byGroup.get(name)! })
     }
+    byGroup.get(name)!.push(prop)
   }
   return groups
 })
+
+function optionsFor(iri: string): SchemaOption[] {
+  return props.options?.[iri] ?? []
+}
+
+function optionLabel(iri: string, value: unknown): string {
+  const match = optionsFor(iri).find((option) => option.value === value)
+  return match ? match.label : String(value ?? '')
+}
 
 function formatValue(value: unknown, prop: UiProperty): string {
   if (value === undefined || value === null || value === '') {
@@ -123,6 +149,12 @@ function formatValue(value: unknown, prop: UiProperty): string {
   }
   if (prop.valueType === 'boolean') {
     return value ? '是' : '否'
+  }
+  if (prop.valueType === 'object') {
+    if (Array.isArray(value)) {
+      return value.map((item) => optionLabel(prop.iri, item)).join('、')
+    }
+    return optionLabel(prop.iri, value)
   }
   if (Array.isArray(value)) {
     return value.map((item) => String(item)).join('、')

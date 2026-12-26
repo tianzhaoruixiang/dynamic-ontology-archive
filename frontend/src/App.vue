@@ -27,6 +27,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clearSession, fetchMe, loadSession, type CurrentUser, type Session } from './api/archive'
+import { canManageOntology as userCanManageOntology } from './auth/access'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,11 +40,7 @@ const selectedKeys = computed(() => {
   return ['persons']
 })
 
-const canManageOntology = computed(() => {
-  const user = currentUser.value
-  if (!user) return false
-  return user.roles.includes('ADMIN') || user.permissions.includes('*') || user.permissions.includes('ontology:manage')
-})
+const canManageOntology = computed(() => userCanManageOntology(currentUser.value))
 
 async function refreshUser() {
   session.value = loadSession()

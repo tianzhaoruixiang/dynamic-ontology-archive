@@ -89,4 +89,26 @@ class OntologyControllerTest {
             .andExpect(jsonPath("$.data.properties[*].iri",
                 hasItem("https://archive.local/ontology/archive#riskLevel")));
     }
+
+    @Test
+    void objectOptionsComeFromExistingSubjects() throws Exception {
+        mvc.perform(post("/api/orgs")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"选项机构"}
+                    """))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/ontology/options")
+                .param("type", "Person")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data['https://schema.org/worksFor'][*].label", hasItem("选项机构")));
+    }
 }

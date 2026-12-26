@@ -111,6 +111,18 @@ public class OntologyService {
         return new UiSchema(type, version, List.copyOf(properties));
     }
 
+    public synchronized String objectRange(String propertyIri) {
+        Resource property = published.getResource(propertyIri);
+        Statement range = property.getProperty(RDFS.range);
+        if (range == null) {
+            return ARCHIVE_NS + "Thing";
+        }
+        if (range.getObject().isURIResource()) {
+            return range.getResource().getURI();
+        }
+        return "Union";
+    }
+
     public synchronized void addLocalProperty(
             String type, String iri, String label, String valueType, boolean multiValued) {
         requireType(type);

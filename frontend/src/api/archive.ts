@@ -28,6 +28,17 @@ export type ArchiveView = {
   adminPrivateByUser?: Record<string, Record<string, unknown>>
 }
 
+export type ArchiveListItem = {
+  iri: string
+  type: string
+  publicValues: Record<string, unknown>
+}
+
+export type SchemaOption = {
+  value: string
+  label: string
+}
+
 export type CurrentUser = {
   userId: number
   loginName: string
@@ -115,6 +126,10 @@ export function fetchSchema(type: 'Person' | 'Organization'): Promise<UiSchema> 
   return request<UiSchema>(`/api/ontology/schema?type=${encodeURIComponent(type)}`)
 }
 
+export function fetchOptions(type: 'Person' | 'Organization'): Promise<Record<string, SchemaOption[]>> {
+  return request<Record<string, SchemaOption[]>>(`/api/ontology/options?type=${encodeURIComponent(type)}`)
+}
+
 export function fetchArchive(iri: string): Promise<ArchiveView> {
   return request<ArchiveView>(`/api/archives/${encodeArchiveIri(iri)}`)
 }
@@ -126,12 +141,19 @@ export function putPrivate(iri: string, values: Record<string, unknown>): Promis
   })
 }
 
-export function listPersons(): Promise<ArchiveView[]> {
-  return request<ArchiveView[]>('/api/persons')
+export function putPublic(iri: string, values: Record<string, unknown>): Promise<{ iri: string }> {
+  return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}`, {
+    method: 'PUT',
+    body: JSON.stringify(values)
+  })
 }
 
-export function listOrgs(): Promise<ArchiveView[]> {
-  return request<ArchiveView[]>('/api/orgs')
+export function listPersons(): Promise<ArchiveListItem[]> {
+  return request<ArchiveListItem[]>('/api/persons')
+}
+
+export function listOrgs(): Promise<ArchiveListItem[]> {
+  return request<ArchiveListItem[]>('/api/orgs')
 }
 
 export function createPerson(values: Record<string, unknown>): Promise<{ iri: string }> {

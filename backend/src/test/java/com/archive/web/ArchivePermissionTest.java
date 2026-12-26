@@ -57,6 +57,20 @@ class ArchivePermissionTest {
     }
 
     @Test
+    void nonAdminWithoutArchiveWriteCannotPutPublic() throws Exception {
+        mvc.perform(put("/api/archives/https://archive.local/id/person/missing")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"赵六"}
+                    """))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value(403));
+    }
+
+    @Test
     void nonAdminWithoutImportOrWriteCannotPutPrivate() throws Exception {
         mvc.perform(put("/api/archives/https://archive.local/id/person/missing/private")
                 .header("tgt", "mock-tgt-zhangsan")

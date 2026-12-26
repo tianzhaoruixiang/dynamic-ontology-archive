@@ -35,6 +35,7 @@
         :schema="schema"
         :values="draft"
         :readonly="false"
+        :options="options"
         @update:values="draft = $event"
       />
     </a-modal>
@@ -49,17 +50,21 @@ import {
   createOrg,
   createPerson,
   encodeArchiveIri,
+  fetchOptions,
   fetchSchema,
   listOrgs,
   listPersons,
-  type ArchiveView,
+  type ArchiveListItem,
+  type SchemaOption,
   type UiSchema
 } from '../api/archive'
+import { writableValues } from '../api/writePayload'
 
 const props = defineProps<{ type: 'Person' | 'Organization' }>()
 const router = useRouter()
 const schema = ref<UiSchema | null>(null)
-const archives = ref<ArchiveView[]>([])
+const archives = ref<ArchiveListItem[]>([])
+const options = ref<Record<string, SchemaOption[]>>({})
 const loading = ref(false)
 const saving = ref(false)
 const creating = ref(false)
@@ -92,15 +97,26 @@ function detailPath(iri: string) {
   return `/archives/${encodeArchiveIri(iri)}`
 }
 
-function displayName(record: ArchiveView) {
-  const nameIri = listProperties.value[0]?.iri
-  const value = nameIri ? record.publicValues?.[nameIri] ?? record.privateValues?.[nameIri] : record.iri
-  return formatUnknown(value) || record.iri
+function formatCell(record: ArchiveListItem, iri: string) {
+  const value = record.publicValues?.[iri]
+  if (iri !== 'iri' && schema.value) {
+    const prop = schema.value.properties.find((item) => item.iri === iri)
+    if (prop?.valueType === 'object') {
+      return formatObject(iri, value)
+    }
+  }
+  return formatUnknown(value)
 }
 
-function formatCell(record: ArchiveView, iri: string) {
-  const value = record.publicValues?.[iri] ?? record.privateValues?.[iri]
-  return formatUnknown(value)
+function formatObject(iri: string, value: unknown) {
+  const lookup = (item: unknown) => options.value[iri]?.find((option) => option.value === item)?.label ?? String(item ?? '')
+  if (Array.isArray(value)) {
+    return value.map(lookup).join('、')
+  }
+  if (value === undefined || value === null || value === '') {
+    return ''
+  }
+  return lookup(value)
 }
 
 function formatUnknown(value: unknown) {
@@ -115,6 +131,7 @@ async function load() {
   error.value = ''
   try {
     schema.value = await fetchSchema(props.type)
+    options.value = await fetchOptions(props.type)
     archives.value = props.type === 'Person' ? await listPersons() : await listOrgs()
   } catch (ex) {
     if (ex instanceof ApiError && ex.status === 401) {
@@ -131,7 +148,8 @@ async function create() {
   saving.value = true
   error.value = ''
   try {
-    const created = props.type === 'Person' ? await createPerson(draft.value) : await createOrg(draft.value)
+    const payload = schema.value ? writableValues(schema.value, draft.value) : draft.value
+    const created = props.type === 'Person' ? await createPerson(payload) : await createOrg(payload)
     creating.value = false
     draft.value = {}
     await router.push(detailPath(created.iri))

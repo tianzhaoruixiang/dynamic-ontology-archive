@@ -62,6 +62,15 @@ public class ArchiveService {
         writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
     }
 
+    public synchronized void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
+        Subject subject = requireWritable(iri, user);
+        Map<String, Object> incoming = values == null ? Map.of() : values;
+        validateWritable(subject.type(), incoming);
+        List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
+        replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
+        writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
+    }
+
     public synchronized List<ArchiveAuditRecord> auditRecords() {
         return List.copyOf(audits);
     }
@@ -74,9 +83,9 @@ public class ArchiveService {
         return view;
     }
 
-    public synchronized List<ArchiveView> listVisible(String type, CurrentUser user) {
+    public synchronized List<ArchiveListItem> listVisible(String type, CurrentUser user) {
         String normalizedType = requireType(type);
-        List<ArchiveView> views = new ArrayList<>();
+        List<ArchiveListItem> views = new ArrayList<>();
         for (Subject subject : subjects.values()) {
             if (!normalizedType.equals(subject.type())) {
                 continue;
@@ -85,10 +94,52 @@ public class ArchiveService {
                 continue;
             }
             List<ArchiveFact> facts = factsByIri.getOrDefault(subject.iri(), List.of());
-            views.add(VisibilityFilter.apply(subject.iri(), subject.type(), facts, user));
+            ArchiveView view = VisibilityFilter.apply(subject.iri(), subject.type(), facts, user);
+            views.add(new ArchiveListItem(subject.iri(), subject.type(), view.publicValues()));
         }
         views.sort((left, right) -> left.iri().compareTo(right.iri()));
         return views;
+    }
+
+    public synchronized Map<String, List<ArchiveOption>> objectOptions(String type, CurrentUser user) {
+        UiSchema schema = ontologyService.uiSchema(requireType(type));
+        Map<String, List<ArchiveOption>> options = new LinkedHashMap<>();
+        for (UiProperty property : schema.properties()) {
+            if (!"object".equals(property.valueType()) || property.deprecated()) {
+                continue;
+            }
+            options.put(property.iri(), optionsForRange(ontologyService.objectRange(property.iri()), user));
+        }
+        return options;
+    }
+
+    private List<ArchiveOption> optionsForRange(String range, CurrentUser user) {
+        boolean persons = rangeIncludes(range, "Person");
+        boolean orgs = rangeIncludes(range, "Organization");
+        List<ArchiveOption> options = new ArrayList<>();
+        for (Subject subject : subjects.values()) {
+            if (!isVisible(subject.iri(), subject, user)) {
+                continue;
+            }
+            if (("Person".equals(subject.type()) && persons) || ("Organization".equals(subject.type()) && orgs)) {
+                String label = subject.displayName() == null || subject.displayName().isBlank()
+                    ? subject.iri()
+                    : subject.displayName();
+                options.add(new ArchiveOption(subject.iri(), label));
+            }
+        }
+        options.sort((left, right) -> left.label().compareTo(right.label()));
+        return options;
+    }
+
+    private static boolean rangeIncludes(String range, String type) {
+        if (range == null || range.isBlank() || range.endsWith("Thing") || "Union".equals(range)) {
+            return true;
+        }
+        if ("Person".equals(type)) {
+            return range.contains("Person");
+        }
+        return range.contains("Organization");
     }
 
     private Subject requireVisible(String iri, CurrentUser user) {

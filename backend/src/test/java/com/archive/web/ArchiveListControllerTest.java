@@ -120,4 +120,50 @@ class ArchiveListControllerTest {
         }
         org.junit.jupiter.api.Assertions.assertTrue(found);
     }
+
+    @Test
+    void listDoesNotReturnPrivateOverlaysOrAdminPrivateValues() throws Exception {
+        MvcResult created = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"列表隐私"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String iri = objectMapper.readTree(created.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        mvc.perform(put("/api/archives/" + iri + "/private")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/telephone":"13800000009"}
+                    """))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/persons")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[*].privateValues").doesNotExist())
+            .andExpect(jsonPath("$.data[*].adminPrivateByUser").doesNotExist())
+            .andExpect(jsonPath("$.data[?(@.iri=='" + iri + "')].publicValues['https://schema.org/telephone']")
+                .doesNotExist());
+
+        mvc.perform(get("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[*].privateValues").doesNotExist())
+            .andExpect(jsonPath("$.data[*].adminPrivateByUser").doesNotExist())
+            .andExpect(jsonPath("$.data[?(@.iri=='" + iri + "')].publicValues['https://schema.org/name']",
+                hasItem("列表隐私")));
+    }
 }

@@ -1,5 +1,6 @@
 package com.archive.web;
 
+import com.archive.archive.ArchiveForbiddenException;
 import com.archive.archive.ArchiveNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +15,11 @@ public class ArchiveExceptionHandler {
     @ExceptionHandler(ArchiveNotFoundException.class)
     public ResponseEntity<Map<String, Object>> notFound(ArchiveNotFoundException ex) {
         return envelope(HttpStatus.NOT_FOUND, 404, ex.getMessage() == null ? "not found" : ex.getMessage());
+    }
+
+    @ExceptionHandler(ArchiveForbiddenException.class)
+    public ResponseEntity<Map<String, Object>> forbidden(ArchiveForbiddenException ex) {
+        return envelope(HttpStatus.FORBIDDEN, 403, ex.getMessage() == null ? "permission denied" : ex.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
