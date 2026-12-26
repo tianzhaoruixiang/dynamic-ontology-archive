@@ -250,6 +250,7 @@ public class ExtractService {
             pending = counts.pending;
         } catch (Exception ex) {
             archiveService.restoreCheckpoint(checkpoint);
+            discardBatchReviews(batchId);
             success = 0;
             pending = 0;
             failed = Math.max(records.size(), 1);
@@ -274,6 +275,7 @@ public class ExtractService {
             pending = counts.pending;
         } catch (Exception ex) {
             archiveService.restoreCheckpoint(checkpoint);
+            discardBatchReviews(batchId);
             success = 0;
             pending = 0;
             failed = 1;
@@ -398,7 +400,7 @@ public class ExtractService {
             }
             putValue(accepted, iri, property.value, definition.multiValued());
         }
-        Alignment alignment = align(type, accepted);
+        Alignment alignment = align(type, accepted, user);
         Map<String, Object> candidate = candidateMap(type, entity, accepted, held, alignment);
         if (!alignment.auto || propertyIssue || accepted.isEmpty() || !hasName(accepted)) {
             String reason = !alignment.auto
@@ -451,7 +453,7 @@ public class ExtractService {
         archiveService.ingestNew(type, values, layer, user);
     }
 
-    private Alignment align(String type, Map<String, Object> values) {
+    private Alignment align(String type, Map<String, Object> values, CurrentUser user) {
         List<String> keys = "Person".equals(type) ? PERSON_KEYS : ORG_KEYS;
         boolean hasIdentity = false;
         Set<String> matched = new LinkedHashSet<>();
@@ -461,7 +463,7 @@ public class ExtractService {
                 continue;
             }
             hasIdentity = true;
-            List<String> matches = archiveService.findIrisByProperty(type, key, value);
+            List<String> matches = archiveService.findIrisByProperty(type, key, value, user);
             if (matches.size() > 1) {
                 return Alignment.review("multiple alignment candidates");
             }
@@ -612,6 +614,11 @@ public class ExtractService {
         review.candidate = candidate;
         review.createdAt = Instant.now();
         reviews.put(review.id, review);
+        persist();
+    }
+
+    private void discardBatchReviews(String batchId) {
+        reviews.entrySet().removeIf(entry -> batchId.equals(entry.getValue().batchId));
         persist();
     }
 

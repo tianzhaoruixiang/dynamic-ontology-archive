@@ -444,6 +444,79 @@ class ExtractServiceTest {
     }
 
     @Test
+    void constraintFailureRollsBackWritesAndBatchReviews() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ontology.addLocalProperty(
+            "Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
+        ontology.publish();
+        ontology.updateProperty("https://archive.local/ontology/archive#riskLevel", Map.of("required", true));
+        ontology.publish();
+        ArchiveService archives = new ArchiveService(ontology);
+        CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "已有人物",
+            "https://archive.local/ontology/archive#riskLevel", "low"), writer);
+        int before = archives.subjectCount();
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+                {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"},
+                {"iri":"https://archive.local/ontology/archive#riskLevel","value":"low","confidence":0.95,"evidence":"risk"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"钱七","confidence":0.40,"evidence":"钱七"},
+                {"iri":"https://schema.org/email","value":"qian@example.com","confidence":0.40,"evidence":"mail"},
+                {"iri":"https://archive.local/ontology/archive#riskLevel","value":"low","confidence":0.40,"evidence":"risk"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"孙八","confidence":0.95,"evidence":"孙八"},
+                {"iri":"https://schema.org/email","value":"sun@example.com","confidence":0.95,"evidence":"mail"}
+              ]}
+            ],"organizations":[],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals("failed", result.status());
+        assertEquals(0, result.ingested());
+        assertEquals(before, archives.subjectCount());
+        CurrentUser reviewer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        List<ExtractReview> leftover = extract.listReviews(reviewer).stream()
+            .filter(review -> result.batchId().equals(review.batchId()))
+            .toList();
+        assertTrue(leftover.isEmpty());
+        for (ExtractReview review : leftover) {
+            assertThrows(RuntimeException.class, () -> extract.approve(review.id(), reviewer));
+        }
+    }
+
+    @Test
+    void privateEmailOfOtherUserDoesNotAutoMerge() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        CurrentUser userA = importer();
+        CurrentUser userB = new CurrentUser(3, "lisi", "李四", 10002, List.of("PM"),
+            Set.of("archive:import", "archive:read"));
+        ExtractService extractA = ExtractService.inMemory(
+            fakeExpertReturningPerson("赵六", "secret-a@example.com", 0.95), archives, ontology);
+        ExtractResult first = extractA.importStructured(
+            List.of(Map.of("text", "赵六 secret-a@example.com")), "private", userA);
+        assertEquals(1, first.ingested());
+        assertEquals(1, archives.subjectCount());
+        String iriA = archives.listVisible("Person", userA).get(0).iri();
+
+        ExtractService extractB = ExtractService.inMemory(
+            fakeExpertReturningPerson("赵六", "secret-a@example.com", 0.95), archives, ontology);
+        ExtractResult second = extractB.importStructured(
+            List.of(Map.of("text", "赵六 secret-a@example.com")), "private", userB);
+        assertEquals(1, second.ingested());
+        assertEquals(2, archives.subjectCount());
+        assertEquals(1, archives.listVisible("Person", userA).size());
+        assertEquals(iriA, archives.listVisible("Person", userA).get(0).iri());
+        assertEquals(1, archives.listVisible("Person", userB).size());
+        assertTrue(!iriA.equals(archives.listVisible("Person", userB).get(0).iri()));
+    }
+
+    @Test
     void uniqueEmailMatchAttachesToExistingPerson() {
         OntologyService ontology = OntologyService.loadDefault();
         ArchiveService archives = new ArchiveService(ontology);

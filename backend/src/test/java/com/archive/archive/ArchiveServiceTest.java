@@ -294,6 +294,27 @@ class ArchiveServiceTest {
     }
 
     @Test
+    void findIrisByPropertyUsesOnlyFactsVisibleToCurrentUser() {
+        ArchiveService service = ArchiveService.inMemory();
+        String iri = service.ingestNew("Person", Map.of(
+            "https://schema.org/name", "赵六",
+            "https://schema.org/email", "secret-a@example.com"), "private", zhangsan);
+
+        assertEquals(List.of(iri), service.findIrisByProperty(
+            "Person", "https://schema.org/email", "secret-a@example.com", zhangsan));
+        assertEquals(List.of(), service.findIrisByProperty(
+            "Person", "https://schema.org/email", "secret-a@example.com", lisi));
+        assertEquals(List.of(iri), service.findIrisByProperty(
+            "Person", "https://schema.org/email", "secret-a@example.com", admin));
+
+        String publicIri = service.create("Person", Map.of(
+            "https://schema.org/name", "钱七",
+            "https://schema.org/email", "public@example.com"), zhangsan);
+        assertEquals(List.of(publicIri), service.findIrisByProperty(
+            "Person", "https://schema.org/email", "public@example.com", lisi));
+    }
+
+    @Test
     void samePropertyKeepsPublicAndPrivateValuesSeparate() {
         ArchiveService service = ArchiveService.inMemory();
         String iri = service.create("Person", Map.of(

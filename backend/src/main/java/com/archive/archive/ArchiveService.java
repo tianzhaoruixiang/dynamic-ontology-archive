@@ -163,10 +163,11 @@ public class ArchiveService {
         return false;
     }
 
-    public synchronized List<String> findIrisByProperty(String type, String propertyIri, Object value) {
+    public synchronized List<String> findIrisByProperty(
+            String type, String propertyIri, Object value, CurrentUser user) {
         String normalizedType = requireType(type);
         String needle = normalizeMatchValue(value);
-        if (propertyIri == null || propertyIri.isBlank() || needle.isEmpty()) {
+        if (propertyIri == null || propertyIri.isBlank() || needle.isEmpty() || user == null) {
             return List.of();
         }
         List<String> matches = new ArrayList<>();
@@ -177,7 +178,9 @@ public class ArchiveService {
             List<ArchiveFact> facts = factsByIri.getOrDefault(subject.iri(), List.of());
             boolean matched = false;
             for (ArchiveFact fact : facts) {
-                if (propertyIri.equals(fact.propertyIri()) && needle.equals(normalizeMatchValue(fact.value()))) {
+                if (propertyIri.equals(fact.propertyIri())
+                        && needle.equals(normalizeMatchValue(fact.value()))
+                        && factVisibleForAlignment(fact, user)) {
                     matched = true;
                     break;
                 }
@@ -188,6 +191,16 @@ public class ArchiveService {
         }
         matches.sort(String::compareTo);
         return matches;
+    }
+
+    private static boolean factVisibleForAlignment(ArchiveFact fact, CurrentUser user) {
+        if (fact.isPublic()) {
+            return true;
+        }
+        if (!fact.isPrivate() || fact.ownerUserId() == null) {
+            return false;
+        }
+        return user.isAdmin() || fact.ownerUserId() == user.userId();
     }
 
     public synchronized int subjectCount() {
