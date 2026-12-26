@@ -9,8 +9,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -47,6 +49,7 @@ public class ArchiveService {
 
     private ArchiveService(OntologyService ontologyService, Path storeFile) {
         this.ontologyService = ontologyService;
+        this.ontologyService.bindFactChecker(this::hasFactsForProperty);
         this.storeFile = storeFile;
         this.mapper = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
@@ -93,6 +96,9 @@ public class ArchiveService {
     public synchronized void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
         Subject subject = requireWritable(iri, user);
         Map<String, Object> incoming = values == null ? Map.of() : values;
+        if (incoming.containsKey(NAME_IRI)) {
+            requireName(incoming);
+        }
         validateWritable(subject.type(), incoming);
         List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
         replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
@@ -108,9 +114,24 @@ public class ArchiveService {
         Subject subject = requireVisible(iri, user);
         List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
         ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
-        recordAdminPrivateViews(iri, user, view);
-        persist();
+        if (recordAdminPrivateViews(iri, user, view)) {
+            persist();
+        }
         return view;
+    }
+
+    public synchronized boolean hasFactsForProperty(String propertyIri) {
+        if (propertyIri == null) {
+            return false;
+        }
+        for (List<ArchiveFact> facts : factsByIri.values()) {
+            for (ArchiveFact fact : facts) {
+                if (propertyIri.equals(fact.propertyIri())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public synchronized List<ArchiveListItem> listVisible(String type, CurrentUser user) {
@@ -200,10 +221,11 @@ public class ArchiveService {
         return VisibilityFilter.hasVisibleContent(view, user);
     }
 
-    private void recordAdminPrivateViews(String iri, CurrentUser user, ArchiveView view) {
+    private boolean recordAdminPrivateViews(String iri, CurrentUser user, ArchiveView view) {
         if (!user.isAdmin()) {
-            return;
+            return false;
         }
+        boolean added = false;
         Instant now = Instant.now();
         for (String ownerKey : view.adminPrivateByUser().keySet()) {
             long targetUserId = Long.parseLong(ownerKey);
@@ -211,7 +233,9 @@ public class ArchiveService {
                 continue;
             }
             audits.add(new ArchiveAuditRecord(user.userId(), targetUserId, iri, now));
+            added = true;
         }
+        return added;
     }
 
     private void replaceLayerValues(
@@ -435,9 +459,19 @@ public class ArchiveService {
                     audit.operatorUserId(), audit.targetUserId(), audit.subjectIri(),
                     audit.time() == null ? null : audit.time().toString()));
             }
-            mapper.writeValue(storeFile.toFile(), snapshot);
+            Path temp = storeFile.resolveSibling(storeFile.getFileName() + ".tmp");
+            mapper.writeValue(temp.toFile(), snapshot);
+            atomicReplace(temp, storeFile);
         } catch (IOException ex) {
             throw new IllegalStateException("failed to persist archives: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static void atomicReplace(Path temp, Path target) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

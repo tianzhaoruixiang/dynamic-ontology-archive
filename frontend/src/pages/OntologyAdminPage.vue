@@ -38,6 +38,9 @@
         <template v-if="column.key === 'label'">
           <a-input v-model:value="record.label" size="small" />
         </template>
+        <template v-else-if="column.key === 'description'">
+          <a-input v-model:value="record.description" size="small" />
+        </template>
         <template v-else-if="column.key === 'group'">
           <a-input v-model:value="record.group" size="small" />
         </template>
@@ -53,6 +56,20 @@
         <template v-else-if="column.key === 'searchable'">
           <a-switch v-model:checked="record.searchable" size="small" />
         </template>
+        <template v-else-if="column.key === 'multiValued'">
+          <a-switch
+            v-model:checked="record.multiValued"
+            size="small"
+            :disabled="!isLocalProperty(record.iri)"
+          />
+        </template>
+        <template v-else-if="column.key === 'required'">
+          <a-switch
+            v-model:checked="record.required"
+            size="small"
+            :disabled="!isLocalProperty(record.iri)"
+          />
+        </template>
         <template v-else-if="column.key === 'deprecated'">
           {{ record.deprecated ? '是' : '否' }}
         </template>
@@ -62,7 +79,7 @@
             <a-button
               size="small"
               danger
-              :disabled="record.deprecated || record.iri === 'https://schema.org/name'"
+              :disabled="record.deprecated || !isLocalProperty(record.iri)"
               :loading="deprecatingIri === record.iri"
               @click="deprecate(record)"
             >
@@ -115,6 +132,7 @@ const valueTypeOptions = ['string', 'number', 'date', 'boolean', 'object', 'url'
 }))
 const schemaColumns = [
   { title: '显示名', dataIndex: 'label', key: 'label' },
+  { title: '说明', dataIndex: 'description', key: 'description' },
   { title: 'IRI', dataIndex: 'iri', key: 'iri' },
   { title: '类型', dataIndex: 'valueType', key: 'valueType' },
   { title: '分组', dataIndex: 'group', key: 'group' },
@@ -122,9 +140,15 @@ const schemaColumns = [
   { title: '详情', dataIndex: 'showInDetail', key: 'showInDetail' },
   { title: '列表', dataIndex: 'showInList', key: 'showInList' },
   { title: '检索', dataIndex: 'searchable', key: 'searchable' },
+  { title: '多值', dataIndex: 'multiValued', key: 'multiValued' },
+  { title: '必填', dataIndex: 'required', key: 'required' },
   { title: '停用', dataIndex: 'deprecated', key: 'deprecated' },
   { title: '操作', key: 'actions' }
 ]
+
+function isLocalProperty(iri: string): boolean {
+  return iri.startsWith('https://archive.local/ontology/archive#')
+}
 
 async function loadSchema() {
   error.value = ''
@@ -161,11 +185,15 @@ async function saveDisplay(record: UiProperty) {
     await updateOntologyProperty({
       iri: record.iri,
       label: record.label,
+      description: record.description,
       group: record.group,
       order: record.order,
       showInDetail: record.showInDetail,
       showInList: record.showInList,
-      searchable: record.searchable
+      searchable: record.searchable,
+      ...(isLocalProperty(record.iri)
+        ? { multiValued: record.multiValued, required: record.required }
+        : {})
     })
     success.value = '展示信息已加入草稿，请发布后生效'
   } catch (ex) {

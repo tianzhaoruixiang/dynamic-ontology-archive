@@ -1,5 +1,6 @@
 package com.archive.archive;
 
+import com.archive.ontology.OntologyService;
 import com.archive.platform.CurrentUser;
 import org.junit.jupiter.api.Test;
 import java.util.List;
@@ -65,6 +66,64 @@ class ArchiveServiceTest {
         IllegalArgumentException org = assertThrows(IllegalArgumentException.class, () ->
             service.create("Organization", Map.of("https://schema.org/legalName", "某研究所"), zhangsan));
         assertTrue(org.getMessage().contains("schema.org/name") || org.getMessage().contains("name"));
+    }
+
+    @Test
+    void putPublicRejectsEmptyOrMissingSchemaName() {
+        ArchiveService service = ArchiveService.inMemory();
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+
+        IllegalArgumentException empty = assertThrows(IllegalArgumentException.class, () ->
+            service.putPublic(iri, Map.of("https://schema.org/name", "  "), zhangsan));
+        assertTrue(empty.getMessage().contains("schema.org/name") || empty.getMessage().contains("name"));
+
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
+            service.putPublic(iri, Map.of("https://schema.org/name", ""), zhangsan));
+        assertTrue(missing.getMessage().contains("schema.org/name") || missing.getMessage().contains("name"));
+
+        ArchiveView view = service.getVisible(iri, zhangsan);
+        assertEquals("赵六", view.publicValues().get("https://schema.org/name"));
+    }
+
+    @Test
+    void deprecatedLocalPropertyRejectsWritesButKeepsExistingValue() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService service = new ArchiveService(ontology);
+        String propertyIri = "https://archive.local/ontology/archive#riskLevel";
+        ontology.addLocalProperty("Person", propertyIri, "风险等级", "string", false);
+        ontology.publish();
+
+        String iri = service.create("Person", Map.of(
+            "https://schema.org/name", "赵六",
+            propertyIri, "高"), zhangsan);
+        ontology.deprecateProperty(propertyIri);
+        ontology.publish();
+
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class, () ->
+            service.putPublic(iri, Map.of(propertyIri, "低"), zhangsan));
+        assertTrue(rejected.getMessage().contains("deprecated"));
+        assertEquals("高", service.getVisible(iri, zhangsan).publicValues().get(propertyIri));
+    }
+
+    @Test
+    void localPropertyTypeChangeIsRejectedAfterFactsExist() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService service = new ArchiveService(ontology);
+        String propertyIri = "https://archive.local/ontology/archive#riskLevel";
+        ontology.addLocalProperty("Person", propertyIri, "风险等级", "string", false);
+        ontology.publish();
+        service.create("Person", Map.of(
+            "https://schema.org/name", "赵六",
+            propertyIri, "高"), zhangsan);
+
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class, () ->
+            ontology.updateProperty(propertyIri, Map.of("valueType", "date")));
+        assertTrue(rejected.getMessage().toLowerCase().contains("type")
+            || rejected.getMessage().contains("类型")
+            || rejected.getMessage().contains("fact"));
+        ontology.publish();
+        assertEquals("string", ontology.uiSchema("Person").properties().stream()
+            .filter(p -> p.iri().equals(propertyIri)).findFirst().orElseThrow().valueType());
     }
 
     @Test

@@ -233,6 +233,41 @@ class ArchiveControllerTest {
     }
 
     @Test
+    void publicUpdateRejectsEmptySchemaName() throws Exception {
+        MvcResult created = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"赵六"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String iri = objectMapper.readTree(created.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        mvc.perform(put("/api/archives/" + iri)
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":""}
+                    """))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value(400))
+            .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()));
+
+        mvc.perform(get("/api/archives/" + iri)
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.publicValues['https://schema.org/name']").value("赵六"));
+    }
+
+    @Test
     void publicUpdateRejectsDeprecatedProperty() throws Exception {
         MvcResult created = mvc.perform(post("/api/persons")
                 .header("tgt", "mock-tgt-admin")

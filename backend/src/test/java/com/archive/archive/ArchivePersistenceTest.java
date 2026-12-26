@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,5 +43,36 @@ class ArchivePersistenceTest {
         ArchiveService service = ArchiveService.inMemory();
         service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         assertFalse(Files.exists(dir.resolve("archives.json")));
+    }
+
+    @Test
+    void readOnlyGetVisibleDoesNotRewriteArchiveStore() throws Exception {
+        Path dir = Files.createTempDirectory("archive-readonly");
+        OntologyService ontology = OntologyService.persistent(dir);
+        ArchiveService service = ArchiveService.persistent(ontology, dir);
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        Path store = dir.resolve("archives.json");
+        FileTime marker = FileTime.fromMillis(1_700_000_000_000L);
+        Files.setLastModifiedTime(store, marker);
+
+        service.getVisible(iri, zhangsan);
+
+        assertEquals(marker.toMillis(), Files.getLastModifiedTime(store).toMillis());
+    }
+
+    @Test
+    void publishDoesNotAdvanceMemoryWhenOntologyPersistFails() throws Exception {
+        Path dir = Files.createTempDirectory("archive-onto-fail");
+        OntologyService service = OntologyService.persistent(dir);
+        service.publish();
+        String versionBefore = service.uiSchema("Person").version();
+        Path published = dir.resolve("ontology").resolve("published.ttl");
+        Files.delete(published);
+        Files.createDirectory(published);
+
+        service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
+        assertThrows(RuntimeException.class, service::publish);
+        assertEquals(versionBefore, service.uiSchema("Person").version());
+        assertTrue(service.uiSchema("Person").properties().stream().noneMatch(p -> p.iri().endsWith("riskLevel")));
     }
 }

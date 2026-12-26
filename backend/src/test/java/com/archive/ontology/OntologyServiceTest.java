@@ -260,6 +260,56 @@ class OntologyServiceTest {
     }
 
     @Test
+    void deprecateRejectsSchemaOrgIris() {
+        OntologyService service = OntologyService.loadDefault();
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+            service.deprecateProperty("https://schema.org/jobTitle"));
+        assertTrue(ex.getMessage().contains("schema.org") || ex.getMessage().contains("local"));
+        service.publish();
+        assertFalse(property(service.uiSchema("Person"), "https://schema.org/jobTitle").deprecated());
+    }
+
+    @Test
+    void updatePropertyAllowsDescriptionAndLocalMultiValuedRequired() {
+        OntologyService service = OntologyService.loadDefault();
+        service.updateProperty("https://schema.org/jobTitle", Map.of("description", "当前职务"));
+        String localIri = "https://archive.local/ontology/archive#riskLevel";
+        service.addLocalProperty("Person", localIri, "风险等级", "string", false);
+        service.publish();
+        service.updateProperty(localIri, Map.of(
+            "description", "风险说明",
+            "multiValued", true,
+            "required", true
+        ));
+        service.publish();
+        assertEquals("当前职务", property(service.uiSchema("Person"), "https://schema.org/jobTitle").description());
+        UiProperty local = property(service.uiSchema("Person"), localIri);
+        assertEquals("风险说明", local.description());
+        assertTrue(local.multiValued());
+        assertTrue(local.required());
+    }
+
+    @Test
+    void schemaOrgPropertyRejectsMultiValuedAndRequiredChanges() {
+        OntologyService service = OntologyService.loadDefault();
+        assertThrows(IllegalArgumentException.class, () ->
+            service.updateProperty("https://schema.org/jobTitle", Map.of("multiValued", true)));
+        assertThrows(IllegalArgumentException.class, () ->
+            service.updateProperty("https://schema.org/name", Map.of("required", false)));
+    }
+
+    @Test
+    void localPropertyTypeCanChangeWhenNoArchiveFactsExist() {
+        OntologyService service = OntologyService.loadDefault();
+        String iri = "https://archive.local/ontology/archive#riskLevel";
+        service.addLocalProperty("Person", iri, "风险等级", "string", false);
+        service.publish();
+        service.updateProperty(iri, Map.of("valueType", "date"));
+        service.publish();
+        assertEquals("date", property(service.uiSchema("Person"), iri).valueType());
+    }
+
+    @Test
     void unpublishedDisplayUpdateDoesNotChangePublishedSchema() {
         OntologyService service = OntologyService.loadDefault();
         service.updateProperty("https://schema.org/jobTitle", Map.of("label", "职位"));

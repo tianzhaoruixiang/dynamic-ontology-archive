@@ -192,11 +192,14 @@ export function publishOntology(): Promise<{ published: boolean }> {
 export function updateOntologyProperty(body: {
   iri: string
   label?: string
+  description?: string
   group?: string
   order?: number
   showInDetail?: boolean
   showInList?: boolean
   searchable?: boolean
+  multiValued?: boolean
+  required?: boolean
 }): Promise<{ iri: string }> {
   return request<{ iri: string }>('/api/ontology/properties', {
     method: 'PATCH',

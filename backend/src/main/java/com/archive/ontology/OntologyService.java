@@ -27,8 +27,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -38,6 +40,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 public class OntologyService {
     public static final String SCHEMA_NS = "https://schema.org/";
@@ -57,7 +60,9 @@ public class OntologyService {
         "parentorganization", "suborganization", "department", "location",
         "areaserved", "logo", "sourcedocument");
     private static final Set<String> PATCHABLE_FIELDS = Set.of(
-        "label", "description", "group", "order", "showInDetail", "showInList", "searchable");
+        "label", "description", "group", "order", "showInDetail", "showInList", "searchable",
+        "multiValued", "required", "valueType");
+    private static final Set<String> LOCAL_ONLY_FIELDS = Set.of("multiValued", "required", "valueType");
     private static final String NAME_IRI = SCHEMA_NS + "name";
 
     private final Property appliesTo;
@@ -75,6 +80,7 @@ public class OntologyService {
     private Model draft;
     private String version;
     private Path ontologyStoreDir;
+    private Predicate<String> factChecker = iri -> false;
 
     public OntologyService(Model initial) {
         Model seed = ModelFactory.createDefaultModel().add(initial);
@@ -135,6 +141,10 @@ public class OntologyService {
         }
         service.ontologyStoreDir = ontologyDir;
         return service;
+    }
+
+    public synchronized void bindFactChecker(Predicate<String> checker) {
+        this.factChecker = checker == null ? iri -> false : checker;
     }
 
     public synchronized UiSchema uiSchema(String type) {
@@ -239,6 +249,9 @@ public class OntologyService {
             if (!PATCHABLE_FIELDS.contains(key)) {
                 throw new IllegalArgumentException("unsupported property field: " + key);
             }
+            if (LOCAL_ONLY_FIELDS.contains(key) && !iri.startsWith(ARCHIVE_NS)) {
+                throw new IllegalArgumentException("Schema.org property cannot change " + key);
+            }
             Object value = entry.getValue();
             switch (key) {
                 case "label" -> {
@@ -260,17 +273,43 @@ public class OntologyService {
                 case "showInDetail" -> replaceLiteral(property, showInDetailProp, toBoolean(value, "showInDetail"));
                 case "showInList" -> replaceLiteral(property, showInListProp, toBoolean(value, "showInList"));
                 case "searchable" -> replaceLiteral(property, searchableProp, toBoolean(value, "searchable"));
+                case "multiValued" -> replaceLiteral(property, multiValuedProp, toBoolean(value, "multiValued"));
+                case "required" -> replaceLiteral(property, requiredProp, toBoolean(value, "required"));
+                case "valueType" -> changeValueType(property, iri, value == null ? null : String.valueOf(value));
                 default -> throw new IllegalArgumentException("unsupported property field: " + key);
             }
         }
+    }
+
+    private void changeValueType(Resource property, String iri, String valueType) {
+        if (valueType == null || !ALLOWED_VALUE_TYPES.contains(valueType)) {
+            throw new IllegalArgumentException("unsupported valueType: " + valueType);
+        }
+        String current = stringValue(property, valueTypeProp, inferValueType(property));
+        if (valueType.equals(current)) {
+            return;
+        }
+        if (factChecker.test(iri)) {
+            throw new IllegalArgumentException("cannot change type after archive facts exist: " + iri);
+        }
+        boolean objectProperty = "object".equals(valueType);
+        draft.removeAll(property, RDF.type, OWL.DatatypeProperty);
+        draft.removeAll(property, RDF.type, OWL.ObjectProperty);
+        draft.add(property, RDF.type, objectProperty ? OWL.ObjectProperty : OWL.DatatypeProperty);
+        draft.removeAll(property, RDFS.range, null);
+        Resource range = rangeFor(valueType);
+        if (range != null) {
+            draft.add(property, RDFS.range, range);
+        }
+        replaceLiteral(property, valueTypeProp, valueType);
     }
 
     public synchronized void deprecateProperty(String iri) {
         if (iri == null || iri.isBlank()) {
             throw new IllegalArgumentException("property IRI is required");
         }
-        if (NAME_IRI.equals(iri)) {
-            throw new IllegalArgumentException("schema:name cannot be deprecated");
+        if (!iri.startsWith(ARCHIVE_NS)) {
+            throw new IllegalArgumentException("only local archive properties can be deprecated");
         }
         Resource publishedProperty = published.getResource(iri);
         Resource draftProperty = draft.getResource(iri);
@@ -293,10 +332,12 @@ public class OntologyService {
             this.draft = copy(published);
             throw ex;
         }
-        this.published = copy(draft);
+        Model nextPublished = copy(draft);
+        String nextVersion = Integer.toString(Integer.parseInt(version) + 1);
+        persistPublished(nextPublished, nextVersion);
+        this.published = nextPublished;
         this.draft = copy(published);
-        this.version = Integer.toString(Integer.parseInt(version) + 1);
-        persistPublished();
+        this.version = nextVersion;
     }
 
     synchronized void mutateDraft(Consumer<Model> mutator) {
@@ -552,19 +593,32 @@ public class OntologyService {
         }
     }
 
-    private void persistPublished() {
+    private void persistPublished(Model model, String nextVersion) {
         if (ontologyStoreDir == null) {
             return;
         }
+        Path publishedFile = ontologyStoreDir.resolve("published.ttl");
+        Path versionFile = ontologyStoreDir.resolve("version.txt");
+        Path publishedTmp = ontologyStoreDir.resolve("published.ttl.tmp");
+        Path versionTmp = ontologyStoreDir.resolve("version.txt.tmp");
         try {
             Files.createDirectories(ontologyStoreDir);
-            Path publishedFile = ontologyStoreDir.resolve("published.ttl");
-            try (OutputStream out = Files.newOutputStream(publishedFile)) {
-                RDFDataMgr.write(out, published, Lang.TURTLE);
+            try (OutputStream out = Files.newOutputStream(publishedTmp)) {
+                RDFDataMgr.write(out, model, Lang.TURTLE);
             }
-            Files.writeString(ontologyStoreDir.resolve("version.txt"), version, StandardCharsets.UTF_8);
+            Files.writeString(versionTmp, nextVersion, StandardCharsets.UTF_8);
+            atomicReplace(publishedTmp, publishedFile);
+            atomicReplace(versionTmp, versionFile);
         } catch (IOException ex) {
             throw new OntologyException("failed to persist ontology: " + ex.getMessage());
+        }
+    }
+
+    static void atomicReplace(Path temp, Path target) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
