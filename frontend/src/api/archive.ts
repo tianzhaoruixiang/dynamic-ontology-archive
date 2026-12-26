@@ -293,10 +293,15 @@ export function tagArchive(iri: string, tagId: string, layer: 'public' | 'privat
   })
 }
 
-export function untagArchive(iri: string, tagId: string, layer: 'public' | 'private'): Promise<{ untagged: boolean }> {
+export function untagArchive(
+  iri: string,
+  tagId: string,
+  layer: 'public' | 'private',
+  assignmentOwnerUserId?: number | null
+): Promise<{ untagged: boolean }> {
   return request<{ untagged: boolean }>(`/api/archives/${encodeArchiveIri(iri)}/tags`, {
     method: 'DELETE',
-    body: JSON.stringify({ tagId, layer })
+    body: JSON.stringify({ tagId, layer, assignmentOwnerUserId: assignmentOwnerUserId ?? null })
   })
 }
 

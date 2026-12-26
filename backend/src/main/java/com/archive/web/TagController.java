@@ -111,6 +111,7 @@ public class TagController {
             extractArchiveIri(request),
             tagId == null ? null : String.valueOf(tagId),
             layer == null ? "public" : String.valueOf(layer),
+            longValue(payload.get("assignmentOwnerUserId")),
             currentUser(request));
         return envelope(Map.of("untagged", true));
     }
@@ -132,6 +133,20 @@ public class TagController {
             uri = uri.substring(context.length());
         }
         return uri;
+    }
+
+    private static Long longValue(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty() || "null".equalsIgnoreCase(text)) {
+            return null;
+        }
+        return Long.valueOf(text);
     }
 
     private static CurrentUser currentUser(HttpServletRequest request) {

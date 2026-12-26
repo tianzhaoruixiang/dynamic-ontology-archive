@@ -257,7 +257,7 @@ async function removeTag(tag: ArchiveTag) {
   error.value = ''
   try {
     const layer = tag.layer === 'private' ? 'private' : 'public'
-    await untagArchive(archive.value.iri, tag.id, layer)
+    await untagArchive(archive.value.iri, tag.id, layer, tag.assignmentOwnerUserId ?? null)
     await load()
   } catch (ex) {
     error.value = ex instanceof Error ? ex.message : '删除标签失败'

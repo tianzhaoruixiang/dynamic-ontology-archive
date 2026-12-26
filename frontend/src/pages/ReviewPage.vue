@@ -1,9 +1,10 @@
 <template>
   <div class="page-card">
-    <h2>抽取审核</h2>
-    <p>未达到自动入库条件的抽取结果在此确认。通过后写入对应层，驳回需填写原因。审核辅助只给出建议，不会代替人工审核。</p>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-alert v-if="success" type="success" :message="success" show-icon style="margin-bottom: 16px" />
+    <template v-if="canExtract">
+    <h2>抽取审核</h2>
+    <p>未达到自动入库条件的抽取结果在此确认。通过后写入对应层，驳回需填写原因。审核辅助只给出建议，不会代替人工审核。</p>
     <a-table :columns="columns" :data-source="reviews" :loading="loading" :pagination="false" row-key="id" size="small">
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'candidate'">
@@ -24,8 +25,10 @@
         </template>
       </template>
     </a-table>
+    </template>
 
-    <h2 style="margin-top: 24px">打标审核</h2>
+    <template v-if="canTags">
+    <h2 :style="canExtract ? 'margin-top: 24px' : undefined">打标审核</h2>
     <p>未达到自动打标阈值的结果在此确认。审核辅助同样只返回建议。</p>
     <a-space style="margin-bottom: 12px">
       <a-button :loading="runningTagging" @click="runTagging">立即打标</a-button>
@@ -46,6 +49,7 @@
         </template>
       </template>
     </a-table>
+    </template>
   </div>
 </template>
 <script setup lang="ts">
@@ -59,16 +63,20 @@ import {
   listTagReviews,
   rejectExtractReview,
   rejectTagReview,
+  fetchMe,
   requestReviewAssist,
   runTaggingNow,
   type ExtractReview,
   type ReviewAssistSuggestion,
   type TagReview
 } from '../api/archive'
+import { canReviewExtract, canReviewTags } from '../auth/access'
 
 const router = useRouter()
 const reviews = ref<ExtractReview[]>([])
 const tagReviews = ref<TagReview[]>([])
+const canExtract = ref(false)
+const canTags = ref(false)
 const loading = ref(false)
 const actingId = ref('')
 const assistingId = ref('')
@@ -104,12 +112,11 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    reviews.value = await listExtractReviews()
-    try {
-      tagReviews.value = await listTagReviews()
-    } catch {
-      tagReviews.value = []
-    }
+    const me = await fetchMe()
+    canExtract.value = canReviewExtract(me)
+    canTags.value = canReviewTags(me)
+    reviews.value = canExtract.value ? await listExtractReviews() : []
+    tagReviews.value = canTags.value ? await listTagReviews() : []
   } catch (ex) {
     handleError(ex)
   } finally {

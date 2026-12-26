@@ -1,4 +1,4 @@
-import { canManageOntology, resolveOntologyNavigation } from './access'
+import { canManageOntology, canReviewExtract, canReviewTags, resolveOntologyNavigation } from './access'
 
 test('only ADMIN, *, or ontology:manage can open ontology admin', () => {
   expect(canManageOntology({
@@ -55,4 +55,27 @@ test('direct ontology URL access by others leaves the page', () => {
     }
   )
   expect(allowed).toBe(true)
+})
+
+test('extract and tag review permissions stay independent', () => {
+  const extractOnly = {
+    userId: 8,
+    loginName: 'extract-reviewer',
+    trueName: '抽取审核',
+    departmentId: 2,
+    roles: ['DEV'],
+    permissions: ['extract:review']
+  }
+  const tagOnly = {
+    userId: 9,
+    loginName: 'tag-reviewer',
+    trueName: '打标审核',
+    departmentId: 2,
+    roles: ['DEV'],
+    permissions: ['tag:review']
+  }
+  expect(canReviewExtract(extractOnly)).toBe(true)
+  expect(canReviewTags(extractOnly)).toBe(false)
+  expect(canReviewExtract(tagOnly)).toBe(false)
+  expect(canReviewTags(tagOnly)).toBe(true)
 })

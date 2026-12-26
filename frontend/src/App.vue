@@ -18,7 +18,7 @@
         <a-menu-item key="import">
           <router-link to="/import">导入</router-link>
         </a-menu-item>
-        <a-menu-item v-if="canReviewExtract" key="reviews">
+        <a-menu-item v-if="canOpenReviews" key="reviews">
           <router-link to="/reviews">审核</router-link>
         </a-menu-item>
       </a-menu>
@@ -36,7 +36,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clearSession, fetchMe, loadSession, type CurrentUser, type Session } from './api/archive'
-import { canManageOntology as userCanManageOntology, canReviewExtract as userCanReviewExtract } from './auth/access'
+import { canManageOntology as userCanManageOntology, canOpenReviews as userCanOpenReviews } from './auth/access'
 
 const route = useRoute()
 const router = useRouter()
@@ -53,7 +53,7 @@ const selectedKeys = computed(() => {
 })
 
 const canManageOntology = computed(() => userCanManageOntology(currentUser.value))
-const canReviewExtract = computed(() => userCanReviewExtract(currentUser.value))
+const canOpenReviews = computed(() => userCanOpenReviews(currentUser.value))
 
 async function refreshUser() {
   session.value = loadSession()

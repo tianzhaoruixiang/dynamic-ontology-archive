@@ -309,6 +309,16 @@ public class TagService {
         }
     }
 
+    public void clearSuppression(String archiveIri, String tagName, String layer, Long ownerUserId) {
+        if (archiveIri == null || tagName == null || tagName.isBlank()) {
+            return;
+        }
+        synchronized (this) {
+            mutateAndPersist(() -> suppressions.remove(
+                new Suppression(archiveIri, tagName.trim(), normalizeLayer(layer), ownerUserId)));
+        }
+    }
+
     public void applyAutoTag(String archiveIri, String tagId, String layer, Long ownerUserId, CurrentUser taskUser) {
         requireUser(taskUser);
         String normalizedLayer = normalizeLayer(layer);
@@ -334,21 +344,24 @@ public class TagService {
     }
 
     public void untagArchive(String archiveIri, String tagId, String layer, CurrentUser user) {
+        untagArchive(archiveIri, tagId, layer, null, user);
+    }
+
+    public void untagArchive(
+            String archiveIri, String tagId, String layer, Long assignmentOwnerUserId, CurrentUser user) {
         requireUser(user);
         String normalizedLayer = normalizeLayer(layer);
         archiveService.getVisible(archiveIri, user);
+        Long ownerUserId = resolveAssignmentOwner(normalizedLayer, assignmentOwnerUserId, user);
         synchronized (this) {
             Tag tag = requireVisibleTag(tagId, user);
             mutateAndPersist(() -> {
-                Long ownerUserId = "private".equals(normalizedLayer) ? user.userId() : null;
                 Assignment removed = null;
                 for (Assignment assignment : assignments) {
                     if (archiveIri.equals(assignment.archiveIri())
                             && tag.id().equals(assignment.tagId())
                             && normalizedLayer.equals(assignment.layer())
-                            && ((ownerUserId == null && assignment.ownerUserId() == null)
-                                || (ownerUserId != null && ownerUserId.equals(assignment.ownerUserId()))
-                                || user.isAdmin())) {
+                            && sameOwner(ownerUserId, assignment.ownerUserId())) {
                         removed = assignment;
                         break;
                     }
@@ -545,6 +558,27 @@ public class TagService {
             return "userGroup";
         }
         throw new IllegalArgumentException("subjectType must be user, department, role, or userGroup");
+    }
+
+    private static Long resolveAssignmentOwner(String layer, Long assignmentOwnerUserId, CurrentUser user) {
+        if (!"private".equals(layer)) {
+            return null;
+        }
+        Long ownerUserId = assignmentOwnerUserId;
+        if (ownerUserId == null) {
+            if (user.isAdmin()) {
+                throw new IllegalArgumentException("assignmentOwnerUserId is required");
+            }
+            ownerUserId = user.userId();
+        }
+        if (!user.isAdmin() && ownerUserId != user.userId()) {
+            throw new TagForbiddenException("permission denied");
+        }
+        return ownerUserId;
+    }
+
+    private static boolean sameOwner(Long expected, Long actual) {
+        return (expected == null && actual == null) || (expected != null && expected.equals(actual));
     }
 
     private static String normalizeLayer(String layer) {

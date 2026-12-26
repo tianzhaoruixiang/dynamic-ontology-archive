@@ -20,6 +20,20 @@ test('review page can request assist suggestions without approving', async () =>
   }))
   const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
+    if (url.includes('/api/me')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          userId: 1,
+          loginName: 'admin',
+          trueName: '管理员',
+          departmentId: 10000,
+          roles: ['ADMIN'],
+          permissions: ['*']
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
     if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
       return new Response(JSON.stringify({
         code: 0,
@@ -74,6 +88,20 @@ test('review page shows tagging expert failure', async () => {
   }))
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
+    if (url.includes('/api/me')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          userId: 1,
+          loginName: 'admin',
+          trueName: '管理员',
+          departmentId: 10000,
+          roles: ['ADMIN'],
+          permissions: ['*']
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
     if (url.includes('/api/extract/reviews')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
@@ -100,4 +128,57 @@ test('review page shows tagging expert failure', async () => {
   await flushPromises()
   expect(wrapper.text()).toContain('tag expert failed')
   expect(wrapper.text()).not.toContain('打标完成')
+})
+
+test('tag review only user loads tag queue without calling extract reviews', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '9',
+    loginName: 'tag-reviewer',
+    tgt: 'mock-tgt-tag-reviewer'
+  }))
+  const fetchMock = vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/me')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          userId: 9,
+          loginName: 'tag-reviewer',
+          trueName: '打标审核',
+          departmentId: 10002,
+          roles: ['DEV'],
+          permissions: ['tag:review']
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/extract/reviews')) {
+      return new Response(JSON.stringify({ code: 403, data: null, message: 'permission denied' }), { status: 403 })
+    }
+    if (url.includes('/api/agents/tag-reviews')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: [{
+          id: 'tag-rev-1',
+          archiveIri: 'https://archive.local/id/person/1',
+          tagName: '待确认',
+          layer: 'public',
+          confidence: 0.4,
+          status: 'pending'
+        }],
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const router = stubRouter()
+  await router.push('/reviews')
+  await router.isReady()
+  const wrapper = mount(ReviewPage, { global: { plugins: [router] } })
+  await flushPromises()
+  expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/extract/reviews'))).toBe(false)
+  expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/agents/tag-reviews'))).toBe(true)
+  expect(wrapper.text()).toContain('待确认')
+  expect(wrapper.text()).toContain('打标审核')
 })

@@ -170,6 +170,27 @@ class TagServiceTest {
     }
 
     @Test
+    void adminDeleteRemovesOnlyTheSpecifiedPrivateAssignment() {
+        ArchiveService archives = ArchiveService.inMemory();
+        TagService tags = TagService.inMemory(archives);
+        String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
+        archives.putPrivate(iri, java.util.Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
+        archives.putPrivate(iri, java.util.Map.of("https://schema.org/telephone", "13900000000"), lisi);
+        Tag shared = tags.create("共用私有标签", admin);
+        tags.grant(shared.id(), "user", "2", admin);
+        tags.grant(shared.id(), "user", "3", admin);
+        tags.tagArchive(iri, shared.id(), "private", lisi);
+        tags.tagArchive(iri, shared.id(), "private", zhangsan);
+        tags.untagArchive(iri, shared.id(), "private", 2L, admin);
+        List<com.archive.tag.VisibleArchiveTag> remaining = tags.visibleArchiveTags(iri, admin);
+        assertEquals(1, remaining.size());
+        assertEquals("private", remaining.get(0).layer());
+        assertEquals(3L, remaining.get(0).assignmentOwnerUserId());
+        assertEquals(1, tags.visibleTags(iri, lisi).size());
+        assertTrue(tags.visibleTags(iri, zhangsan).isEmpty());
+    }
+
+    @Test
     void cannotTagInvisibleArchiveOrUnauthorizedTag() {
         ArchiveService archives = ArchiveService.inMemory();
         TagService tags = TagService.inMemory(archives);

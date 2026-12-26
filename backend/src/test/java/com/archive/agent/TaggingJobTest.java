@@ -183,6 +183,23 @@ class TaggingJobTest {
     }
 
     @Test
+    void approvingSuppressedTagReviewLiftsSuppressionAndWritesTag() {
+        Fixture fx = layeredFixture(request -> """
+            {"tags":[{"name":"待确认","newTag":true,"confidence":0.40,"evidence":"弱依据"}]}
+            """);
+        fx.job.markChanged(fx.iri);
+        fx.job.runOnce();
+        TagReview review = fx.job.listReviews().get(0);
+        fx.tags.suppress(fx.iri, "待确认", "public", null);
+        assertTrue(fx.tags.isSuppressed(fx.iri, "待确认", "public", null));
+        fx.job.approve(review.id(), fx.admin);
+        assertFalse(fx.tags.isSuppressed(fx.iri, "待确认", "public", null));
+        assertEquals(1, fx.tags.visibleTags(fx.iri, fx.admin).size());
+        assertEquals("待确认", fx.tags.visibleTags(fx.iri, fx.admin).get(0).name());
+        assertEquals("approved", fx.job.review(review.id()).status());
+    }
+
+    @Test
     void taggingRateLimitWaitsForWindow() {
         AtomicInteger calls = new AtomicInteger();
         OntologyService ontology = OntologyService.loadDefault();

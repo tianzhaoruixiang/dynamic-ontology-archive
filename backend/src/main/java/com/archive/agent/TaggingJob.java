@@ -240,7 +240,14 @@ public class TaggingJob {
         if (tag == null) {
             tag = tagService.createAuto(review.tagName(), owner);
         }
-        tagService.applyAutoTag(review.archiveIri(), tag.id(), review.layer(), review.ownerUserId(), owner);
+        String tagId = tag.id();
+        tagService.clearSuppression(review.archiveIri(), review.tagName(), review.layer(), review.ownerUserId());
+        tagService.applyAutoTag(review.archiveIri(), tagId, review.layer(), review.ownerUserId(), owner);
+        if (tagService.isSuppressed(review.archiveIri(), review.tagName(), review.layer(), review.ownerUserId())
+                || tagService.visibleTags(review.archiveIri(), owner).stream()
+                    .noneMatch(applied -> tagId.equals(applied.id()))) {
+            throw new IllegalStateException("tag review approve did not write the tag");
+        }
         TagReview decided = withStatus(review, "approved");
         reviews.put(id, decided);
         persist();

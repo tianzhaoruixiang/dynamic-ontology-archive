@@ -25,7 +25,19 @@ export function canReviewExtract(user: CurrentUser | null | undefined): boolean 
   return user.roles.includes('ADMIN')
     || user.permissions.includes('*')
     || user.permissions.includes('extract:review')
+}
+
+export function canReviewTags(user: CurrentUser | null | undefined): boolean {
+  if (!user) {
+    return false
+  }
+  return user.roles.includes('ADMIN')
+    || user.permissions.includes('*')
     || user.permissions.includes('tag:review')
+}
+
+export function canOpenReviews(user: CurrentUser | null | undefined): boolean {
+  return canReviewExtract(user) || canReviewTags(user)
 }
 
 export function canManageTags(user: CurrentUser | null | undefined): boolean {

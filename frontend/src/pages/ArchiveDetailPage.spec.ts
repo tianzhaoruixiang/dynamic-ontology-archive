@@ -200,4 +200,5 @@ test('deleting a tag uses the assignment layer rather than the selected layer', 
   const deleted = fetchMock.mock.calls.find((call) => (call[1] as RequestInit | undefined)?.method === 'DELETE')
   expect(deleted).toBeTruthy()
   expect(String((deleted![1] as RequestInit).body)).toContain('"layer":"private"')
+  expect(String((deleted![1] as RequestInit).body)).toContain('"assignmentOwnerUserId":2')
 })
