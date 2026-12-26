@@ -151,6 +151,55 @@ class OntologyServiceTest {
             .anyMatch(p -> p.iri().equals("https://schema.org/name")));
     }
 
+    @Test
+    void sameLocalIriCanApplyToPersonThenOrganizationWithoutChangingPersonMetadata() {
+        OntologyService service = OntologyService.loadDefault();
+        String iri = "https://archive.local/ontology/archive#riskLevel";
+        service.addLocalProperty("Person", iri, "风险等级", "string", false);
+        service.publish();
+        UiProperty personBefore = property(service.uiSchema("Person"), iri);
+
+        service.addLocalProperty("Organization", iri, "机构风险", "string", true);
+        service.publish();
+
+        UiProperty personAfter = property(service.uiSchema("Person"), iri);
+        assertEquals(personBefore.label(), personAfter.label());
+        assertEquals(personBefore.description(), personAfter.description());
+        assertEquals(personBefore.valueType(), personAfter.valueType());
+        assertEquals(personBefore.multiValued(), personAfter.multiValued());
+        assertEquals(personBefore.required(), personAfter.required());
+        assertEquals(personBefore.group(), personAfter.group());
+        assertEquals(personBefore.order(), personAfter.order());
+        assertEquals("风险等级", personAfter.label());
+        assertEquals("string", personAfter.valueType());
+        assertFalse(personAfter.multiValued());
+
+        UiProperty orgProperty = property(service.uiSchema("Organization"), iri);
+        assertEquals("风险等级", orgProperty.label());
+        assertEquals("string", orgProperty.valueType());
+        assertFalse(orgProperty.multiValued());
+    }
+
+    @Test
+    void addingSameLocalIriWithConflictingValueTypeIsRejected() {
+        OntologyService service = OntologyService.loadDefault();
+        String iri = "https://archive.local/ontology/archive#riskLevel";
+        service.addLocalProperty("Person", iri, "风险等级", "string", false);
+        service.publish();
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+            service.addLocalProperty("Organization", iri, "机构风险", "date", false));
+        assertTrue(ex.getMessage().toLowerCase().contains("conflict")
+            || ex.getMessage().contains("冲突")
+            || ex.getMessage().contains("valueType"));
+
+        UiProperty person = property(service.uiSchema("Person"), iri);
+        assertEquals("string", person.valueType());
+        assertEquals("风险等级", person.label());
+        assertTrue(service.uiSchema("Organization").properties().stream()
+            .noneMatch(p -> p.iri().equals(iri)));
+    }
+
     private static UiProperty property(UiSchema schema, String iri) {
         return schema.properties().stream()
             .filter(p -> p.iri().equals(iri))

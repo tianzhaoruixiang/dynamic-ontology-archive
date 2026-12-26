@@ -126,8 +126,19 @@ public class OntologyService {
             throw new IllegalArgumentException("unsupported valueType: " + valueType);
         }
         Resource property = draft.createResource(iri);
-        if (isDeclaredProperty(draft, property) && appliesToType(draft, property, draft.createResource(SCHEMA_NS + type))) {
-            throw new IllegalArgumentException("property already exists: " + iri);
+        Resource typeClass = draft.createResource(SCHEMA_NS + type);
+        if (isDeclaredProperty(draft, property)) {
+            if (appliesToType(draft, property, typeClass)) {
+                throw new IllegalArgumentException("property already exists: " + iri);
+            }
+            String existingValueType = stringValue(property, valueTypeProp, inferValueType(property));
+            if (!valueType.equals(existingValueType) || rangeConflicts(property, valueType)) {
+                throw new IllegalArgumentException(
+                    "conflicting valueType for " + iri + ": existing " + existingValueType
+                        + ", requested " + valueType);
+            }
+            draft.add(property, appliesTo, typeClass);
+            return;
         }
         boolean objectProperty = "object".equals(valueType);
         draft.add(property, RDF.type, objectProperty ? OWL.ObjectProperty : OWL.DatatypeProperty);
@@ -144,7 +155,7 @@ public class OntologyService {
         if (range != null) {
             draft.add(property, RDFS.range, range);
         }
-        draft.add(property, appliesTo, draft.createResource(SCHEMA_NS + type));
+        draft.add(property, appliesTo, typeClass);
         replaceLiteral(property, valueTypeProp, valueType);
         replaceLiteral(property, multiValuedProp, multiValued);
         replaceLiteral(property, requiredProp, false);
@@ -282,6 +293,15 @@ public class OntologyService {
     private boolean isDeclaredProperty(Model model, Resource property) {
         return property.hasProperty(RDF.type, OWL.DatatypeProperty)
             || property.hasProperty(RDF.type, OWL.ObjectProperty);
+    }
+
+    private boolean rangeConflicts(Resource property, String valueType) {
+        Statement existingRange = property.getProperty(RDFS.range);
+        Resource requestedRange = rangeFor(valueType);
+        if (existingRange == null || requestedRange == null || !existingRange.getObject().isURIResource()) {
+            return false;
+        }
+        return !requestedRange.getURI().equals(existingRange.getResource().getURI());
     }
 
     private Resource rangeFor(String valueType) {
