@@ -6,6 +6,8 @@ import ArchiveListPage from './pages/ArchiveListPage.vue'
 import ArchiveDetailPage from './pages/ArchiveDetailPage.vue'
 import OntologyAdminPage from './pages/OntologyAdminPage.vue'
 import TagAdminPage from './pages/TagAdminPage.vue'
+import ImportPage from './pages/ImportPage.vue'
+import ReviewPage from './pages/ReviewPage.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -16,7 +18,9 @@ const router = createRouter({
     { path: '/orgs', name: 'orgs', component: ArchiveListPage, props: { type: 'Organization' } },
     { path: '/archives/:iri(.*)', name: 'archive-detail', component: ArchiveDetailPage, props: true },
     { path: '/ontology', name: 'ontology', component: OntologyAdminPage },
-    { path: '/tags', name: 'tags', component: TagAdminPage }
+    { path: '/tags', name: 'tags', component: TagAdminPage },
+    { path: '/import', name: 'import', component: ImportPage },
+    { path: '/reviews', name: 'reviews', component: ReviewPage }
   ]
 })
 

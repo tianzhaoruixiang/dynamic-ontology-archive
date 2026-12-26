@@ -1,0 +1,118 @@
+<template>
+  <div class="page-card">
+    <h2>抽取审核</h2>
+    <p>未达到自动入库条件的抽取结果在此确认。通过后写入对应层，驳回需填写原因。</p>
+    <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
+    <a-alert v-if="success" type="success" :message="success" show-icon style="margin-bottom: 16px" />
+    <a-table :columns="columns" :data-source="reviews" :loading="loading" :pagination="false" row-key="id" size="small">
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'candidate'">
+          <pre class="review-json">{{ formatCandidate(record) }}</pre>
+        </template>
+        <template v-else-if="column.key === 'actions'">
+          <a-space>
+            <a-button size="small" type="primary" :loading="actingId === record.id" @click="approve(record.id)">通过</a-button>
+            <a-input v-model:value="rejectReason[record.id]" placeholder="驳回原因" style="width: 160px" />
+            <a-button size="small" danger :loading="actingId === record.id" @click="reject(record.id)">驳回</a-button>
+          </a-space>
+        </template>
+      </template>
+    </a-table>
+  </div>
+</template>
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  ApiError,
+  approveExtractReview,
+  listExtractReviews,
+  rejectExtractReview,
+  type ExtractReview
+} from '../api/archive'
+
+const router = useRouter()
+const reviews = ref<ExtractReview[]>([])
+const loading = ref(false)
+const actingId = ref('')
+const error = ref('')
+const success = ref('')
+const rejectReason = reactive<Record<string, string>>({})
+
+const columns = [
+  { title: '类型', dataIndex: 'type', key: 'type' },
+  { title: '层', dataIndex: 'layer', key: 'layer' },
+  { title: '原因', dataIndex: 'reason', key: 'reason' },
+  { title: '候选', key: 'candidate' },
+  { title: '操作', key: 'actions' }
+]
+
+function formatCandidate(record: ExtractReview) {
+  return JSON.stringify(record.candidate ?? {}, null, 2)
+}
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    reviews.value = await listExtractReviews()
+  } catch (ex) {
+    handleError(ex)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function approve(id: string) {
+  actingId.value = id
+  error.value = ''
+  success.value = ''
+  try {
+    await approveExtractReview(id)
+    success.value = '已通过并写入档案'
+    await load()
+  } catch (ex) {
+    handleError(ex)
+  } finally {
+    actingId.value = ''
+  }
+}
+
+async function reject(id: string) {
+  const reason = (rejectReason[id] || '').trim()
+  if (!reason) {
+    error.value = '驳回必须填写原因'
+    return
+  }
+  actingId.value = id
+  error.value = ''
+  success.value = ''
+  try {
+    await rejectExtractReview(id, reason)
+    success.value = '已驳回'
+    await load()
+  } catch (ex) {
+    handleError(ex)
+  } finally {
+    actingId.value = ''
+  }
+}
+
+function handleError(ex: unknown) {
+  if (ex instanceof ApiError && ex.status === 401) {
+    router.push('/login')
+    return
+  }
+  error.value = ex instanceof Error ? ex.message : '审核失败'
+}
+
+onMounted(load)
+</script>
+<style scoped>
+.review-json {
+  margin: 0;
+  max-width: 360px;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+</style>

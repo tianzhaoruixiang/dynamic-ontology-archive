@@ -13,7 +13,8 @@ public class PlatformClient {
         "archive:read",
         "archive:write",
         "archive:import",
-        "ontology:manage"
+        "ontology:manage",
+        "extract:review"
     );
 
     private final RestClient rest;

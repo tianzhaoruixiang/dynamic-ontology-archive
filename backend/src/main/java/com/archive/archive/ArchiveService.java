@@ -163,6 +163,93 @@ public class ArchiveService {
         return false;
     }
 
+    public synchronized List<String> findIrisByProperty(String type, String propertyIri, Object value) {
+        String normalizedType = requireType(type);
+        String needle = normalizeMatchValue(value);
+        if (propertyIri == null || propertyIri.isBlank() || needle.isEmpty()) {
+            return List.of();
+        }
+        List<String> matches = new ArrayList<>();
+        for (Subject subject : subjects.values()) {
+            if (!normalizedType.equals(subject.type())) {
+                continue;
+            }
+            List<ArchiveFact> facts = factsByIri.getOrDefault(subject.iri(), List.of());
+            boolean matched = false;
+            for (ArchiveFact fact : facts) {
+                if (propertyIri.equals(fact.propertyIri()) && needle.equals(normalizeMatchValue(fact.value()))) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (matched) {
+                matches.add(subject.iri());
+            }
+        }
+        matches.sort(String::compareTo);
+        return matches;
+    }
+
+    public synchronized int subjectCount() {
+        return subjects.size();
+    }
+
+    public synchronized boolean hasSubject(String iri) {
+        return iri != null && subjects.containsKey(iri);
+    }
+
+    public String ingestNew(String type, Map<String, Object> values, String layer, CurrentUser user) {
+        String normalizedType = requireType(type);
+        String normalizedLayer = requireLayer(layer);
+        Map<String, Object> incoming = values == null ? Map.of() : values;
+        requireName(incoming);
+        UiSchema schema = ontologyService.uiSchema(normalizedType);
+        validateWritable(schema, incoming);
+        validateRequired(schema, incoming, true);
+        synchronized (this) {
+            String iri = newIri(normalizedType);
+            mutateAndPersist(() -> {
+                subjects.put(iri, new Subject(iri, normalizedType, displayName(incoming), user.userId()));
+                List<ArchiveFact> facts = new ArrayList<>();
+                factsByIri.put(iri, facts);
+                if (ArchiveFact.PUBLIC.equals(normalizedLayer)) {
+                    writeValues(iri, normalizedType, incoming, ArchiveFact.PUBLIC, null, facts);
+                } else {
+                    writeValues(iri, normalizedType, incoming, ArchiveFact.PRIVATE, user.userId(), facts);
+                }
+            });
+            return iri;
+        }
+    }
+
+    public void ingestExisting(String iri, Map<String, Object> values, String layer, CurrentUser user) {
+        Map<String, Object> incoming = values == null ? Map.of() : values;
+        String normalizedLayer = requireLayer(layer);
+        if (incoming.containsKey(NAME_IRI)) {
+            requireName(incoming);
+        }
+        String type;
+        synchronized (this) {
+            type = requireSubject(iri).type();
+        }
+        UiSchema schema = ontologyService.uiSchema(type);
+        validateWritable(schema, incoming);
+        validateRequired(schema, incoming, false);
+        synchronized (this) {
+            Subject subject = requireSubject(iri);
+            mutateAndPersist(() -> {
+                List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
+                if (ArchiveFact.PUBLIC.equals(normalizedLayer)) {
+                    replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
+                    writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
+                } else {
+                    replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
+                    writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
+                }
+            });
+        }
+    }
+
     public synchronized boolean hasFactsForProperty(String propertyIri) {
         if (propertyIri == null) {
             return false;
@@ -248,6 +335,14 @@ public class ArchiveService {
             throw new ArchiveNotFoundException("archive not found");
         }
         if (!isVisible(iri, subject, user)) {
+            throw new ArchiveNotFoundException("archive not found");
+        }
+        return subject;
+    }
+
+    private Subject requireSubject(String iri) {
+        Subject subject = subjects.get(iri);
+        if (subject == null) {
             throw new ArchiveNotFoundException("archive not found");
         }
         return subject;
@@ -533,6 +628,29 @@ public class ArchiveService {
             return type;
         }
         throw new IllegalArgumentException("type must be Person or Organization");
+    }
+
+    private static String requireLayer(String layer) {
+        if (ArchiveFact.PUBLIC.equals(layer) || ArchiveFact.PRIVATE.equals(layer)) {
+            return layer;
+        }
+        throw new IllegalArgumentException("layer must be public or private");
+    }
+
+    private static String normalizeMatchValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof Collection<?> collection) {
+            for (Object item : collection) {
+                String normalized = normalizeMatchValue(item);
+                if (!normalized.isEmpty()) {
+                    return normalized;
+                }
+            }
+            return "";
+        }
+        return String.valueOf(value).trim().toLowerCase();
     }
 
     private void persist() {

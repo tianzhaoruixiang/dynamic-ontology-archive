@@ -15,6 +15,12 @@
         <a-menu-item key="tags">
           <router-link to="/tags">标签</router-link>
         </a-menu-item>
+        <a-menu-item key="import">
+          <router-link to="/import">导入</router-link>
+        </a-menu-item>
+        <a-menu-item v-if="canReviewExtract" key="reviews">
+          <router-link to="/reviews">审核</router-link>
+        </a-menu-item>
       </a-menu>
       <div class="session">
         <span>{{ currentUser?.trueName || session.loginName }}</span>
@@ -30,7 +36,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clearSession, fetchMe, loadSession, type CurrentUser, type Session } from './api/archive'
-import { canManageOntology as userCanManageOntology } from './auth/access'
+import { canManageOntology as userCanManageOntology, canReviewExtract as userCanReviewExtract } from './auth/access'
 
 const route = useRoute()
 const router = useRouter()
@@ -41,10 +47,13 @@ const selectedKeys = computed(() => {
   if (route.path.startsWith('/orgs')) return ['orgs']
   if (route.path.startsWith('/ontology')) return ['ontology']
   if (route.path.startsWith('/tags')) return ['tags']
+  if (route.path.startsWith('/import')) return ['import']
+  if (route.path.startsWith('/reviews')) return ['reviews']
   return ['persons']
 })
 
 const canManageOntology = computed(() => userCanManageOntology(currentUser.value))
+const canReviewExtract = computed(() => userCanReviewExtract(currentUser.value))
 
 async function refreshUser() {
   session.value = loadSession()

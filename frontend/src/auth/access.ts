@@ -18,6 +18,15 @@ export function canWriteArchives(user: CurrentUser | null | undefined): boolean 
     || user.permissions.includes('archive:write')
 }
 
+export function canReviewExtract(user: CurrentUser | null | undefined): boolean {
+  if (!user) {
+    return false
+  }
+  return user.roles.includes('ADMIN')
+    || user.permissions.includes('*')
+    || user.permissions.includes('extract:review')
+}
+
 export function canManageTags(user: CurrentUser | null | undefined): boolean {
   if (!user) {
     return false

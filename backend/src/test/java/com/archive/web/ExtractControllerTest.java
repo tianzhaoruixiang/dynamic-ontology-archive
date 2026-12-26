@@ -1,0 +1,46 @@
+package com.archive.web;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class ExtractControllerTest {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper objectMapper;
+
+    @Test
+    void structuredImportReturnsBatchId() throws Exception {
+        MvcResult result = mvc.perform(post("/api/extract/structured")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"layer":"private","records":[{"text":"赵六 zhao@example.com"}]}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data.batchId").isNotEmpty())
+            .andReturn();
+        String batchId = objectMapper.readTree(result.getResponse().getContentAsString())
+            .path("data").path("batchId").asText();
+        mvc.perform(get("/api/extract/batches/" + batchId)
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.batchId").value(batchId));
+    }
+}

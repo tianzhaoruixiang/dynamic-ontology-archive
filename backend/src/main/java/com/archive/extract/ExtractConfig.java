@@ -1,0 +1,35 @@
+package com.archive.extract;
+
+import com.archive.archive.ArchiveService;
+import com.archive.ontology.OntologyService;
+import com.archive.platform.PlatformClient;
+import com.archive.qianxun.QianxunClient;
+import com.archive.qianxun.QianxunProperties;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.nio.file.Path;
+
+@Configuration
+@EnableConfigurationProperties(QianxunProperties.class)
+public class ExtractConfig {
+    @Bean
+    public QianxunClient qianxunClient(QianxunProperties properties) {
+        return new QianxunClient(properties);
+    }
+
+    @Bean
+    public ExtractService extractService(
+            OntologyService ontologyService,
+            ArchiveService archiveService,
+            QianxunClient qianxunClient,
+            PlatformClient platformClient,
+            @Value("${archive.storage:memory}") String storage,
+            @Value("${archive.data-dir:./data}") String dataDir) {
+        boolean persistent = "file".equalsIgnoreCase(storage);
+        return ExtractService.fromQianxun(
+            ontologyService, archiveService, qianxunClient, platformClient, Path.of(dataDir), persistent);
+    }
+}

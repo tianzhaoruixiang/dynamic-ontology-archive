@@ -24,3 +24,11 @@ archive:
   data-dir: ./data
   tdb2:
     path: ./data/tdb2
+  qianxun:
+    base-url: http://127.0.0.1:18080
+    extract-profile: extract-expert
+    tag-profile: tag-expert
+    ontology-profile: ontology-expert
+    review-profile: review-expert
+    timeout-ms: 30000
+    auto-ingest-threshold: 0.90

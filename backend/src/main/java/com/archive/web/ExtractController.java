@@ -1,0 +1,129 @@
+package com.archive.web;
+
+import com.archive.extract.BatchProgress;
+import com.archive.extract.ExtractReview;
+import com.archive.extract.ExtractService;
+import com.archive.platform.AuthInterceptor;
+import com.archive.platform.CurrentUser;
+import com.archive.platform.RequirePermission;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+public class ExtractController {
+    private final ExtractService extractService;
+
+    public ExtractController(ExtractService extractService) {
+        this.extractService = extractService;
+    }
+
+    @PostMapping("/api/extract/structured")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> importStructured(
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        Map<String, Object> payload = body == null ? Map.of() : body;
+        String layer = payload.get("layer") == null ? "private" : String.valueOf(payload.get("layer"));
+        List<Map<String, Object>> records = readRecords(payload.get("records"));
+        String batchId = extractService.submitStructured(records, layer, currentUser(request));
+        return envelope(Map.of("batchId", batchId));
+    }
+
+    @PostMapping(value = "/api/extract/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> importFile(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "layer", defaultValue = "private") String layer,
+            HttpServletRequest request) throws Exception {
+        String batchId = extractService.submitUnstructured(
+            file.getBytes(), file.getOriginalFilename(), layer, currentUser(request));
+        return envelope(Map.of("batchId", batchId));
+    }
+
+    @PostMapping("/api/extract/batches")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> submitBatch(
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        return importStructured(body, request);
+    }
+
+    @GetMapping("/api/extract/batches/{batchId}")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> batchProgress(@PathVariable String batchId) {
+        BatchProgress progress = extractService.progress(batchId);
+        return envelope(progress);
+    }
+
+    @GetMapping("/api/extract/reviews")
+    @RequirePermission("extract:review")
+    public Map<String, Object> listReviews(HttpServletRequest request) {
+        return envelope(extractService.listReviews(currentUser(request)));
+    }
+
+    @PostMapping("/api/extract/reviews/{id}/approve")
+    @RequirePermission("extract:review")
+    public Map<String, Object> approve(@PathVariable String id, HttpServletRequest request) {
+        ExtractReview review = extractService.approve(id, currentUser(request));
+        return envelope(review);
+    }
+
+    @PostMapping("/api/extract/reviews/{id}/reject")
+    @RequirePermission("extract:review")
+    public Map<String, Object> reject(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        Object reason = body == null ? null : body.get("reason");
+        ExtractReview review = extractService.reject(
+            id, reason == null ? null : String.valueOf(reason), currentUser(request));
+        return envelope(review);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> readRecords(Object raw) {
+        List<Map<String, Object>> records = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> map) {
+                    Map<String, Object> record = new LinkedHashMap<>();
+                    for (Map.Entry<?, ?> entry : map.entrySet()) {
+                        record.put(String.valueOf(entry.getKey()), entry.getValue());
+                    }
+                    records.add(record);
+                } else if (item != null) {
+                    records.add(Map.of("text", String.valueOf(item)));
+                }
+            }
+            return records;
+        }
+        if (raw instanceof String text && !text.isBlank()) {
+            records.add(Map.of("text", text));
+        }
+        return records;
+    }
+
+    private static CurrentUser currentUser(HttpServletRequest request) {
+        return (CurrentUser) request.getAttribute(AuthInterceptor.CURRENT_USER_ATTR);
+    }
+
+    private static Map<String, Object> envelope(Object data) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", 0);
+        body.put("data", data);
+        body.put("message", "success");
+        return body;
+    }
+}

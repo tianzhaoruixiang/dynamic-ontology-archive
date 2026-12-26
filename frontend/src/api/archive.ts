@@ -258,3 +258,81 @@ export function tagArchive(iri: string, tagId: string, layer: 'public' | 'privat
     body: JSON.stringify({ tagId, layer })
   })
 }
+
+export type BatchProgress = {
+  batchId: string
+  status: string
+  total: number
+  success: number
+  failed: number
+  pendingReview: number
+}
+
+export type ExtractReview = {
+  id: string
+  batchId: string
+  type: string
+  layer: string
+  status: string
+  reason: string
+  rejectReason?: string
+  candidate?: Record<string, unknown>
+}
+
+export function submitExtractStructured(
+  records: Array<Record<string, unknown>>,
+  layer: 'private' | 'public'
+): Promise<{ batchId: string }> {
+  return request<{ batchId: string }>('/api/extract/structured', {
+    method: 'POST',
+    body: JSON.stringify({ records, layer })
+  })
+}
+
+export async function submitExtractFile(file: File, layer: 'private' | 'public'): Promise<{ batchId: string }> {
+  const session = loadSession()
+  const headers = new Headers()
+  if (session) {
+    headers.set('userId', session.userId)
+    headers.set('loginName', session.loginName)
+    headers.set('tgt', session.tgt)
+  }
+  const body = new FormData()
+  body.append('file', file)
+  body.append('layer', layer)
+  const response = await fetch('/api/extract/files', { method: 'POST', headers, body })
+  const payload = await response.json().catch(() => null)
+  if (response.status === 401 || payload?.code === 401) {
+    clearSession()
+    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
+  }
+  if (!response.ok || (payload && payload.code !== 0 && payload.code !== undefined)) {
+    throw new ApiError(
+      response.status,
+      payload?.code ?? response.status,
+      payload?.message || `请求失败 (${response.status})`
+    )
+  }
+  return (payload?.data ?? payload) as { batchId: string }
+}
+
+export function fetchExtractBatch(batchId: string): Promise<BatchProgress> {
+  return request<BatchProgress>(`/api/extract/batches/${encodeURIComponent(batchId)}`)
+}
+
+export function listExtractReviews(): Promise<ExtractReview[]> {
+  return request<ExtractReview[]>('/api/extract/reviews')
+}
+
+export function approveExtractReview(id: string): Promise<ExtractReview> {
+  return request<ExtractReview>(`/api/extract/reviews/${encodeURIComponent(id)}/approve`, {
+    method: 'POST'
+  })
+}
+
+export function rejectExtractReview(id: string, reason: string): Promise<ExtractReview> {
+  return request<ExtractReview>(`/api/extract/reviews/${encodeURIComponent(id)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ reason })
+  })
+}
