@@ -6,6 +6,11 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ArchiveServiceTest {
@@ -147,6 +152,43 @@ class ArchiveServiceTest {
         ontology.publish();
         assertEquals("string", ontology.uiSchema("Person").properties().stream()
             .filter(p -> p.iri().equals(propertyIri)).findFirst().orElseThrow().valueType());
+    }
+
+    @Test
+    void archiveWritesAndOntologyTypeChecksDoNotDeadlock() throws Exception {
+        // Archive writes must not hold ArchiveService while calling OntologyService;
+        // updateProperty holds OntologyService then ArchiveService.hasFactsForProperty.
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService service = new ArchiveService(ontology);
+        String propertyIri = "https://archive.local/ontology/archive#riskLevel";
+        ontology.addLocalProperty("Person", propertyIri, "风险等级", "string", false);
+        ontology.publish();
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Future<?> writes = pool.submit(() -> {
+            start.await();
+            for (int i = 0; i < 200; i++) {
+                service.putPublic(iri, Map.of("https://schema.org/jobTitle", "职务" + i), zhangsan);
+            }
+            return null;
+        });
+        Future<?> checks = pool.submit(() -> {
+            start.await();
+            for (int i = 0; i < 200; i++) {
+                ontology.updateProperty(propertyIri, Map.of("valueType", "string"));
+                ontology.uiSchema("Person");
+            }
+            return null;
+        });
+        start.countDown();
+        try {
+            writes.get(5, TimeUnit.SECONDS);
+            checks.get(5, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

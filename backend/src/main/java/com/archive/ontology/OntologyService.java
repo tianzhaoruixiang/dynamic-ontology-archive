@@ -301,6 +301,7 @@ public class OntologyService {
         if (valueType.equals(current)) {
             return;
         }
+        // Lock order: this OntologyService monitor, then ArchiveService via factChecker.
         if (factChecker.test(iri)) {
             throw new IllegalArgumentException("cannot change type after archive facts exist: " + iri);
         }

@@ -23,6 +23,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+/**
+ * Lock order: OntologyService monitor, then ArchiveService monitor.
+ * Archive methods must not call OntologyService while holding this monitor.
+ */
 public class ArchiveService {
     static final String PERSON_IRI_PREFIX = "https://archive.local/id/person/";
     static final String ORG_IRI_PREFIX = "https://archive.local/id/org/";
@@ -69,47 +73,64 @@ public class ArchiveService {
         return service;
     }
 
-    public synchronized String create(String type, Map<String, Object> publicValues, CurrentUser user) {
+    public String create(String type, Map<String, Object> publicValues, CurrentUser user) {
         String normalizedType = requireType(type);
         Map<String, Object> values = publicValues == null ? Map.of() : publicValues;
         requireName(values);
-        validateWritable(normalizedType, values);
-        validateRequired(normalizedType, values, true);
-        String iri = newIri(normalizedType);
-        mutateAndPersist(() -> {
-            subjects.put(iri, new Subject(iri, normalizedType, displayName(values), user.userId()));
-            List<ArchiveFact> facts = new ArrayList<>();
-            factsByIri.put(iri, facts);
-            writeValues(iri, normalizedType, values, ArchiveFact.PUBLIC, null, facts);
-        });
-        return iri;
+        UiSchema schema = ontologyService.uiSchema(normalizedType);
+        validateWritable(schema, values);
+        validateRequired(schema, values, true);
+        synchronized (this) {
+            String iri = newIri(normalizedType);
+            mutateAndPersist(() -> {
+                subjects.put(iri, new Subject(iri, normalizedType, displayName(values), user.userId()));
+                List<ArchiveFact> facts = new ArrayList<>();
+                factsByIri.put(iri, facts);
+                writeValues(iri, normalizedType, values, ArchiveFact.PUBLIC, null, facts);
+            });
+            return iri;
+        }
     }
 
-    public synchronized void putPrivate(String iri, Map<String, Object> values, CurrentUser user) {
-        Subject subject = requireWritable(iri, user);
+    public void putPrivate(String iri, Map<String, Object> values, CurrentUser user) {
         Map<String, Object> incoming = values == null ? Map.of() : values;
-        validateWritable(subject.type(), incoming);
-        validateRequired(subject.type(), incoming, false);
-        mutateAndPersist(() -> {
-            List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
-            replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
-            writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
-        });
+        String type;
+        synchronized (this) {
+            type = requireWritable(iri, user).type();
+        }
+        UiSchema schema = ontologyService.uiSchema(type);
+        validateWritable(schema, incoming);
+        validateRequired(schema, incoming, false);
+        synchronized (this) {
+            Subject subject = requireWritable(iri, user);
+            mutateAndPersist(() -> {
+                List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
+                replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
+                writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
+            });
+        }
     }
 
-    public synchronized void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
-        Subject subject = requireWritable(iri, user);
+    public void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
         Map<String, Object> incoming = values == null ? Map.of() : values;
         if (incoming.containsKey(NAME_IRI)) {
             requireName(incoming);
         }
-        validateWritable(subject.type(), incoming);
-        validateRequired(subject.type(), incoming, false);
-        mutateAndPersist(() -> {
-            List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
-            replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
-            writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
-        });
+        String type;
+        synchronized (this) {
+            type = requireWritable(iri, user).type();
+        }
+        UiSchema schema = ontologyService.uiSchema(type);
+        validateWritable(schema, incoming);
+        validateRequired(schema, incoming, false);
+        synchronized (this) {
+            Subject subject = requireWritable(iri, user);
+            mutateAndPersist(() -> {
+                List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
+                replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
+                writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
+            });
+        }
     }
 
     public synchronized List<ArchiveAuditRecord> auditRecords() {
@@ -120,13 +141,12 @@ public class ArchiveService {
         Subject subject = requireVisible(iri, user);
         List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
         ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
+        MemoryState backup = capture();
         if (recordAdminPrivateViews(iri, user, view)) {
             try {
                 persist();
             } catch (RuntimeException ex) {
-                audits.removeIf(audit -> audit.subjectIri().equals(iri)
-                    && audit.operatorUserId() == user.userId()
-                    && audit.time() != null);
+                restore(backup);
                 throw ex;
             }
         }
@@ -165,16 +185,22 @@ public class ArchiveService {
         return views;
     }
 
-    public synchronized Map<String, List<ArchiveOption>> objectOptions(String type, CurrentUser user) {
+    public Map<String, List<ArchiveOption>> objectOptions(String type, CurrentUser user) {
         UiSchema schema = ontologyService.uiSchema(requireType(type));
-        Map<String, List<ArchiveOption>> options = new LinkedHashMap<>();
+        Map<String, String> ranges = new LinkedHashMap<>();
         for (UiProperty property : schema.properties()) {
             if (!"object".equals(property.valueType()) || property.deprecated()) {
                 continue;
             }
-            options.put(property.iri(), optionsForRange(ontologyService.objectRange(property.iri()), user));
+            ranges.put(property.iri(), ontologyService.objectRange(property.iri()));
         }
-        return options;
+        synchronized (this) {
+            Map<String, List<ArchiveOption>> options = new LinkedHashMap<>();
+            for (Map.Entry<String, String> entry : ranges.entrySet()) {
+                options.put(entry.getKey(), optionsForRange(entry.getValue(), user));
+            }
+            return options;
+        }
     }
 
     private List<ArchiveOption> optionsForRange(String range, CurrentUser user) {
@@ -381,8 +407,7 @@ public class ArchiveService {
         }
     }
 
-    private void validateWritable(String type, Map<String, Object> values) {
-        UiSchema schema = ontologyService.uiSchema(type);
+    private void validateWritable(UiSchema schema, Map<String, Object> values) {
         Map<String, UiProperty> byIri = new LinkedHashMap<>();
         for (UiProperty property : schema.properties()) {
             byIri.put(property.iri(), property);
@@ -398,8 +423,7 @@ public class ArchiveService {
         }
     }
 
-    private void validateRequired(String type, Map<String, Object> values, boolean creating) {
-        UiSchema schema = ontologyService.uiSchema(type);
+    private void validateRequired(UiSchema schema, Map<String, Object> values, boolean creating) {
         for (UiProperty property : schema.properties()) {
             if (!property.required() || property.deprecated()) {
                 continue;

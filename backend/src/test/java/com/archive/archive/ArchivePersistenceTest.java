@@ -122,4 +122,26 @@ class ArchivePersistenceTest {
         assertEquals("赵六", view.publicValues().get("https://schema.org/name"));
         assertFalse(view.privateValues().containsKey("https://schema.org/telephone"));
     }
+
+    @Test
+    void failedAuditPersistKeepsPreviouslyCommittedAudits() throws Exception {
+        Path dir = Files.createTempDirectory("archive-audit-fail");
+        OntologyService ontology = OntologyService.persistent(dir);
+        ArchiveService service = ArchiveService.persistent(ontology, dir);
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
+        service.getVisible(iri, admin);
+        assertEquals(1, service.auditRecords().size());
+        ArchiveAuditRecord committed = service.auditRecords().get(0);
+
+        Path store = dir.resolve("archives.json");
+        Files.delete(store);
+        Files.createDirectory(store);
+
+        assertThrows(RuntimeException.class, () -> service.getVisible(iri, admin));
+        assertEquals(1, service.auditRecords().size());
+        assertEquals(committed.subjectIri(), service.auditRecords().get(0).subjectIri());
+        assertEquals(committed.operatorUserId(), service.auditRecords().get(0).operatorUserId());
+        assertEquals(committed.time(), service.auditRecords().get(0).time());
+    }
 }
