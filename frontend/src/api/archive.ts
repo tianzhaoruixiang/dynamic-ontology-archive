@@ -226,6 +226,10 @@ export function listTags(): Promise<ArchiveTag[]> {
   return request<ArchiveTag[]>('/api/tags')
 }
 
+export function listManageableTags(): Promise<ArchiveTag[]> {
+  return request<ArchiveTag[]>('/api/tags?scope=manage')
+}
+
 export function createTag(name: string): Promise<ArchiveTag> {
   return request<ArchiveTag>('/api/tags', {
     method: 'POST',

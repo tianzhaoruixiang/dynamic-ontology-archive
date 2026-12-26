@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URLDecoder;
@@ -29,8 +30,14 @@ public class TagController {
 
     @GetMapping("/api/tags")
     @RequirePermission("archive:read")
-    public Map<String, Object> listTags(HttpServletRequest request) {
-        return envelope(tagService.listVisible(currentUser(request)));
+    public Map<String, Object> listTags(
+            @RequestParam(value = "scope", required = false) String scope,
+            HttpServletRequest request) {
+        CurrentUser user = currentUser(request);
+        if ("manage".equals(scope)) {
+            return envelope(tagService.listManageable(user));
+        }
+        return envelope(tagService.listVisible(user));
     }
 
     @PostMapping("/api/tags")

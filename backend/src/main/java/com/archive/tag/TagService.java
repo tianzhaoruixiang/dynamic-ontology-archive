@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -27,6 +28,7 @@ public class TagService {
     private final Map<String, Tag> tags = new ConcurrentHashMap<>();
     private final Map<String, List<Grant>> grantsByTag = new ConcurrentHashMap<>();
     private final List<Assignment> assignments = new CopyOnWriteArrayList<>();
+    private final List<TagAuditRecord> audits = new CopyOnWriteArrayList<>();
     private final Path storeFile;
     private final ObjectMapper mapper;
 
@@ -98,8 +100,12 @@ public class TagService {
         requireUser(user);
         String normalizedLayer = normalizeLayer(layer);
         archiveService.getVisible(archiveIri, user);
+        if ("private".equals(normalizedLayer) && !canTagPrivateLayer(archiveIri, user)) {
+            throw new IllegalArgumentException("private layer is required");
+        }
         synchronized (this) {
             Tag tag = requireVisibleTag(tagId, user);
+            recordAdminTagView(tag.id(), user, archiveIri);
             mutateAndPersist(() -> {
                 Long ownerUserId = "private".equals(normalizedLayer) ? user.userId() : null;
                 boolean exists = assignments.stream().anyMatch(assignment ->
@@ -134,6 +140,7 @@ public class TagService {
                 if (ids.add(assignment.tagId())) {
                     Tag tag = tags.get(assignment.tagId());
                     if (tag != null) {
+                        recordAdminTagView(tag.id(), user, archiveIri);
                         visible.add(tag);
                     }
                 }
@@ -144,7 +151,11 @@ public class TagService {
 
     public boolean canSee(String tagId, CurrentUser user) {
         synchronized (this) {
-            return canSeeUnlocked(tagId, user);
+            boolean visible = canSeeUnlocked(tagId, user);
+            if (visible) {
+                recordAdminTagView(tagId, user, null);
+            }
+            return visible;
         }
     }
 
@@ -153,12 +164,34 @@ public class TagService {
         synchronized (this) {
             List<Tag> visible = new ArrayList<>();
             for (Tag tag : tags.values()) {
-                if (canManageAll(user) || canSeeUnlocked(tag.id(), user)) {
+                if (canSeeUnlocked(tag.id(), user)) {
+                    recordAdminTagView(tag.id(), user, null);
                     visible.add(tag);
                 }
             }
             visible.sort((left, right) -> left.name().compareTo(right.name()));
             return List.copyOf(visible);
+        }
+    }
+
+    public List<Tag> listManageable(CurrentUser user) {
+        requireUser(user);
+        synchronized (this) {
+            if (!canManageAll(user)) {
+                return listVisibleUnlocked(user);
+            }
+            List<Tag> all = new ArrayList<>(tags.values());
+            all.sort((left, right) -> left.name().compareTo(right.name()));
+            for (Tag tag : all) {
+                recordAdminTagView(tag.id(), user, null);
+            }
+            return List.copyOf(all);
+        }
+    }
+
+    public List<TagAuditRecord> auditRecords() {
+        synchronized (this) {
+            return List.copyOf(audits);
         }
     }
 
@@ -171,12 +204,28 @@ public class TagService {
         }
     }
 
+    private List<Tag> listVisibleUnlocked(CurrentUser user) {
+        List<Tag> visible = new ArrayList<>();
+        for (Tag tag : tags.values()) {
+            if (canSeeUnlocked(tag.id(), user)) {
+                recordAdminTagView(tag.id(), user, null);
+                visible.add(tag);
+            }
+        }
+        visible.sort((left, right) -> left.name().compareTo(right.name()));
+        return List.copyOf(visible);
+    }
+
     private boolean canSeeUnlocked(String tagId, CurrentUser user) {
+        return canSeeByGrantOrOwner(tagId, user) || seesOnlyByAdminPolicy(tagId, user);
+    }
+
+    private boolean canSeeByGrantOrOwner(String tagId, CurrentUser user) {
         Tag tag = tags.get(tagId);
         if (tag == null || user == null) {
             return false;
         }
-        if (user.isAdmin() || tag.ownerUserId() == user.userId()) {
+        if (tag.ownerUserId() == user.userId()) {
             return true;
         }
         for (Grant grant : grantsByTag.getOrDefault(tagId, List.of())) {
@@ -185,6 +234,38 @@ public class TagService {
             }
         }
         return false;
+    }
+
+    private boolean seesOnlyByAdminPolicy(String tagId, CurrentUser user) {
+        return user != null && user.isAdmin() && tags.containsKey(tagId) && !canSeeByGrantOrOwner(tagId, user);
+    }
+
+    private void recordAdminTagView(String tagId, CurrentUser user, String archiveIri) {
+        if (!seesOnlyByAdminPolicy(tagId, user)) {
+            return;
+        }
+        MemoryState backup = capture();
+        try {
+            audits.add(new TagAuditRecord(user.userId(), tagId, archiveIri, Instant.now()));
+            persist();
+        } catch (RuntimeException ex) {
+            restore(backup);
+            throw ex;
+        }
+    }
+
+    private boolean canTagPrivateLayer(String archiveIri, CurrentUser user) {
+        if (archiveService.hasOwnedPrivateLayer(archiveIri, user.userId())) {
+            return true;
+        }
+        if (user.isAdmin()) {
+            return true;
+        }
+        Set<String> permissions = user.permissions();
+        return permissions != null
+            && (permissions.contains("*")
+                || permissions.contains("archive:import")
+                || permissions.contains("archive:write"));
     }
 
     private static boolean matches(Grant grant, CurrentUser user) {
@@ -292,7 +373,7 @@ public class TagService {
         for (Map.Entry<String, List<Grant>> entry : grantsByTag.entrySet()) {
             grantCopy.put(entry.getKey(), new ArrayList<>(entry.getValue()));
         }
-        return new MemoryState(tagCopy, grantCopy, new ArrayList<>(assignments));
+        return new MemoryState(tagCopy, grantCopy, new ArrayList<>(assignments), new ArrayList<>(audits));
     }
 
     private void restore(MemoryState state) {
@@ -302,6 +383,8 @@ public class TagService {
         grantsByTag.putAll(state.grants());
         assignments.clear();
         assignments.addAll(state.assignments());
+        audits.clear();
+        audits.addAll(state.audits());
     }
 
     private void persist() {
@@ -325,6 +408,14 @@ public class TagService {
             for (Assignment assignment : assignments) {
                 snapshot.assignments.add(new AssignmentSnapshot(
                     assignment.archiveIri(), assignment.tagId(), assignment.layer(), assignment.ownerUserId()));
+            }
+            snapshot.audits = new ArrayList<>();
+            for (TagAuditRecord audit : audits) {
+                snapshot.audits.add(new AuditSnapshot(
+                    audit.operatorUserId(),
+                    audit.tagId(),
+                    audit.archiveIri(),
+                    audit.time() == null ? null : audit.time().toString()));
             }
             Path temp = storeFile.resolveSibling(storeFile.getFileName() + ".tmp");
             mapper.writeValue(temp.toFile(), snapshot);
@@ -351,6 +442,7 @@ public class TagService {
             tags.clear();
             grantsByTag.clear();
             assignments.clear();
+            audits.clear();
             if (snapshot.tags != null) {
                 for (TagSnapshot tag : snapshot.tags) {
                     tags.put(tag.id, new Tag(tag.id, tag.name, tag.ownerUserId));
@@ -369,6 +461,12 @@ public class TagService {
                         assignment.archiveIri, assignment.tagId, assignment.layer, assignment.ownerUserId));
                 }
             }
+            if (snapshot.audits != null) {
+                for (AuditSnapshot audit : snapshot.audits) {
+                    Instant time = audit.time == null || audit.time.isBlank() ? Instant.EPOCH : Instant.parse(audit.time);
+                    audits.add(new TagAuditRecord(audit.operatorUserId, audit.tagId, audit.archiveIri, time));
+                }
+            }
         } catch (IOException ex) {
             throw new IllegalStateException("failed to load tags: " + ex.getMessage(), ex);
         }
@@ -383,7 +481,8 @@ public class TagService {
     private record MemoryState(
         Map<String, Tag> tags,
         Map<String, List<Grant>> grants,
-        List<Assignment> assignments
+        List<Assignment> assignments,
+        List<TagAuditRecord> audits
     ) {
     }
 
@@ -391,6 +490,7 @@ public class TagService {
         public List<TagSnapshot> tags;
         public List<GrantSnapshot> grants;
         public List<AssignmentSnapshot> assignments;
+        public List<AuditSnapshot> audits;
     }
 
     private static final class TagSnapshot {
@@ -437,6 +537,23 @@ public class TagService {
             this.tagId = tagId;
             this.layer = layer;
             this.ownerUserId = ownerUserId;
+        }
+    }
+
+    private static final class AuditSnapshot {
+        public long operatorUserId;
+        public String tagId;
+        public String archiveIri;
+        public String time;
+
+        public AuditSnapshot() {
+        }
+
+        public AuditSnapshot(long operatorUserId, String tagId, String archiveIri, String time) {
+            this.operatorUserId = operatorUserId;
+            this.tagId = tagId;
+            this.archiveIri = archiveIri;
+            this.time = time;
         }
     }
 }

@@ -214,8 +214,36 @@ public class PlatformMockServer {
                 + "\"departmentId\":" + jsonNumberField(user, "departmentId") + ","
                 + "\"email\":" + quote(jsonStringField(user, "email")) + ","
                 + "\"roles\":" + extractFieldArray(user, "roles") + ","
+                + "\"userGroups\":" + userGroupsJson(user) + ","
+                + "\"userGroupIds\":" + extractFieldArray(user, "userGroupIds") + ","
+                + "\"userGroupInfos\":" + extractFieldArray(user, "userGroupInfos") + ","
                 + "\"enabled\":true"
                 + "}";
+    }
+
+    private String userGroupsJson(String user) {
+        String ids = extractFieldArray(user, "userGroupIds");
+        if (ids == null || ids.isBlank() || "[]".equals(ids.trim())) {
+            return "[]";
+        }
+        String inner = ids.trim();
+        inner = inner.substring(1, inner.length() - 1).trim();
+        if (inner.isEmpty()) {
+            return "[]";
+        }
+        StringBuilder sb = new StringBuilder("[");
+        for (String part : inner.split(",")) {
+            String id = part.trim().replace("\"", "");
+            if (id.isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 1) {
+                sb.append(',');
+            }
+            sb.append(quote(id));
+        }
+        sb.append(']');
+        return sb.toString();
     }
 
     private String permissionsPayload(String user) {

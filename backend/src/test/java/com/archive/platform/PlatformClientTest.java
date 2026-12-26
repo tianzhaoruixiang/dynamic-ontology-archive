@@ -59,4 +59,16 @@ class PlatformClientTest {
         assertTrue(client.hasPermission(user, "ontology:manage"));
         assertFalse(client.hasPermission(user, "archive:admin-only"));
     }
+
+    @Test
+    void loginVerifyLoadsUserGroups() {
+        PlatformClient client = new PlatformClient(
+            RestClient.builder().baseUrl("http://127.0.0.1:11010").build()
+        );
+        CurrentUser zhangsan = client.loginVerify("mock-tgt-zhangsan", "2", "zhangsan");
+        CurrentUser lisi = client.loginVerify("mock-tgt-lisi", "3", "lisi");
+        assertTrue(zhangsan.userGroups().contains("2"));
+        assertTrue(lisi.userGroups().contains("3"));
+        assertFalse(zhangsan.userGroups().contains("3"));
+    }
 }

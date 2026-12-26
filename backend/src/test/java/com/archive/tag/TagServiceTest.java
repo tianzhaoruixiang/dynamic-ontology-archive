@@ -2,7 +2,9 @@ package com.archive.tag;
 
 import com.archive.archive.ArchiveService;
 import com.archive.platform.CurrentUser;
+import com.archive.platform.PlatformClient;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestClient;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -89,7 +91,59 @@ class TagServiceTest {
         assertEquals(1, zhangsanList.size());
         assertEquals(owned.id(), zhangsanList.get(0).id());
         assertEquals(2, tags.listVisible(admin).size());
-        assertEquals(2, tags.listVisible(tagManager).size());
+        assertEquals(0, tags.listVisible(tagManager).size());
+        assertEquals(2, tags.listManageable(tagManager).size());
+    }
+
+    @Test
+    void userGroupGrantBecomesVisibleAfterLoginVerify() {
+        PlatformClient client = new PlatformClient(
+            RestClient.builder().baseUrl("http://127.0.0.1:11010").build()
+        );
+        CurrentUser owner = client.loginVerify("mock-tgt-zhangsan", "2", "zhangsan");
+        CurrentUser grouped = client.loginVerify("mock-tgt-lisi", "3", "lisi");
+        TagService tags = TagService.inMemory();
+        Tag tag = tags.create("产品组可见", owner);
+        assertFalse(tags.canSee(tag.id(), grouped));
+        tags.grant(tag.id(), "userGroup", "3", owner);
+        assertTrue(grouped.userGroups().contains("3"));
+        assertTrue(tags.canSee(tag.id(), grouped));
+    }
+
+    @Test
+    void adminViewingUnauthorizedTagWritesAudit() {
+        ArchiveService archives = ArchiveService.inMemory();
+        TagService tags = TagService.inMemory(archives);
+        String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
+        Tag tag = tags.create("仅张三", zhangsan);
+        tags.tagArchive(iri, tag.id(), "public", zhangsan);
+        assertTrue(tags.auditRecords().isEmpty());
+        tags.visibleTags(iri, admin);
+        assertEquals(1, tags.auditRecords().size());
+        TagAuditRecord audit = tags.auditRecords().get(0);
+        assertEquals(admin.userId(), audit.operatorUserId());
+        assertEquals(tag.id(), audit.tagId());
+        assertEquals(iri, audit.archiveIri());
+        assertTrue(audit.time() != null);
+        tags.canSee(tag.id(), admin);
+        assertTrue(tags.auditRecords().size() >= 2);
+        tags.visibleTags(iri, zhangsan);
+        int afterOwner = tags.auditRecords().size();
+        tags.grant(tag.id(), "user", "1", zhangsan);
+        tags.visibleTags(iri, admin);
+        assertEquals(afterOwner, tags.auditRecords().size());
+    }
+
+    @Test
+    void privateLayerTaggingRequiresOwnedPrivateLayer() {
+        ArchiveService archives = ArchiveService.inMemory();
+        TagService tags = TagService.inMemory(archives);
+        String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
+        Tag tag = tags.create("李四私有", lisi);
+        assertThrows(RuntimeException.class, () -> tags.tagArchive(iri, tag.id(), "private", lisi));
+        archives.putPrivate(iri, java.util.Map.of("https://schema.org/telephone", "13900000000"), lisi);
+        tags.tagArchive(iri, tag.id(), "private", lisi);
+        assertEquals(1, tags.visibleTags(iri, lisi).size());
     }
 
     @Test

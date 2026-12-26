@@ -33,7 +33,7 @@ import {
   createTag,
   fetchMe,
   grantTag,
-  listTags,
+  listManageableTags,
   type ArchiveTag,
   type CurrentUser
 } from '../api/archive'
@@ -70,7 +70,7 @@ async function load() {
   error.value = ''
   try {
     currentUser.value = await fetchMe()
-    tags.value = await listTags()
+    tags.value = await listManageableTags()
     for (const tag of tags.value) {
       if (!grantType[tag.id]) {
         grantType[tag.id] = 'user'

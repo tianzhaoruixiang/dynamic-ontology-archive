@@ -85,6 +85,13 @@ class TagControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data[?(@.id=='%s')]".formatted(tagId)).isEmpty());
 
+        mvc.perform(get("/api/tags")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.id=='%s')]".formatted(tagId)).isNotEmpty());
+
         mvc.perform(get("/api/archives/" + iri + "/tags")
                 .header("tgt", "mock-tgt-admin")
                 .header("userId", "1")
@@ -182,6 +189,86 @@ class TagControllerTest {
                 .header("loginName", "zhangsan"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data[0].id").value(tagId));
+    }
+
+    @Test
+    void privateTaggingWithoutOwnedPrivateLayerIsRejected() throws Exception {
+        MvcResult createdArchive = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"赵六"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String iri = objectMapper.readTree(createdArchive.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        MvcResult createdTag = mvc.perform(post("/api/tags")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name":"李四私有层"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String tagId = objectMapper.readTree(createdTag.getResponse().getContentAsString())
+            .path("data").path("id").asText();
+
+        mvc.perform(post("/api/archives/" + iri + "/tags")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"tagId":"%s","layer":"private"}
+                    """.formatted(tagId)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value(400));
+    }
+
+    @Test
+    void userGroupGrantVisibleAfterLogin() throws Exception {
+        MvcResult createdTag = mvc.perform(post("/api/tags")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name":"产品组标签"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String tagId = objectMapper.readTree(createdTag.getResponse().getContentAsString())
+            .path("data").path("id").asText();
+
+        mvc.perform(get("/api/tags")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.id=='%s')]".formatted(tagId)).isEmpty());
+
+        mvc.perform(post("/api/tags/" + tagId + "/grants")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"subjectType":"userGroup","subjectId":"3"}
+                    """))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/tags")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.id=='%s')]".formatted(tagId)).isNotEmpty());
     }
 
     @Test

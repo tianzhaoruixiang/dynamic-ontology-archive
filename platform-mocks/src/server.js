@@ -79,6 +79,9 @@ function authProfile(user) {
     departmentName: user.departmentInfo?.departmentName || '',
     email: user.email,
     roles: user.roles || [],
+    userGroups: (user.userGroupIds || []).map((id) => String(id)),
+    userGroupIds: user.userGroupIds || [],
+    userGroupInfos: user.userGroupInfos || [],
     enabled: user.userState === 1,
   }
 }

@@ -50,7 +50,8 @@ public class PlatformClient {
             readText(data, "trueName"),
             readLong(data, "departmentId"),
             readRoles(data),
-            fetchPermissions(userId, loginName)
+            fetchPermissions(userId, loginName),
+            readUserGroups(data)
         );
     }
 
@@ -147,6 +148,37 @@ public class PlatformClient {
             throw new UnauthorizedException("invalid login response");
         }
         return String.valueOf(value);
+    }
+
+    private static List<String> readUserGroups(Map<?, ?> data) {
+        LinkedHashSet<String> groups = new LinkedHashSet<>();
+        addGroupIds(groups, data.get("userGroups"));
+        addGroupIds(groups, data.get("userGroupIds"));
+        Object infos = data.get("userGroupInfos");
+        if (infos instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> map && map.get("groupId") != null) {
+                    groups.add(String.valueOf(map.get("groupId")));
+                }
+            }
+        }
+        return List.copyOf(groups);
+    }
+
+    private static void addGroupIds(Set<String> groups, Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return;
+        }
+        for (Object item : list) {
+            if (item == null) {
+                continue;
+            }
+            if (item instanceof Map<?, ?> map && map.get("groupId") != null) {
+                groups.add(String.valueOf(map.get("groupId")));
+            } else {
+                groups.add(String.valueOf(item));
+            }
+        }
     }
 
     private static List<String> readRoles(Map<?, ?> data) {

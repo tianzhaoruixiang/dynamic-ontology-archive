@@ -153,6 +153,16 @@ public class ArchiveService {
         return view;
     }
 
+    public synchronized boolean hasOwnedPrivateLayer(String iri, long userId) {
+        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
+        for (ArchiveFact fact : facts) {
+            if (fact.isPrivate() && fact.ownerUserId() != null && fact.ownerUserId() == userId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public synchronized boolean hasFactsForProperty(String propertyIri) {
         if (propertyIri == null) {
             return false;
