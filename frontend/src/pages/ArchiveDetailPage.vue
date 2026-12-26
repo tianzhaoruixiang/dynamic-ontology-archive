@@ -39,7 +39,9 @@
       <section v-if="archive">
         <h3>标签</h3>
         <a-space wrap style="margin-bottom: 12px">
-          <a-tag v-for="tag in archiveTags" :key="tag.id">{{ tag.name }}</a-tag>
+          <a-tag v-for="tag in archiveTags" :key="tag.id" :closable="true" @close="removeTag(tag)">
+            {{ tag.name }}<span v-if="tag.auto">（自动）</span>
+          </a-tag>
           <span v-if="!archiveTags.length">当前没有可见标签</span>
         </a-space>
         <a-space wrap style="margin-bottom: 12px">
@@ -87,6 +89,7 @@ import {
   putPrivate,
   putPublic,
   tagArchive,
+  untagArchive,
   type ArchiveTag,
   type ArchiveView,
   type CurrentUser,
@@ -241,6 +244,17 @@ async function savePrivate() {
     error.value = ex instanceof Error ? ex.message : '保存失败'
   } finally {
     savingPrivate.value = false
+  }
+}
+
+async function removeTag(tag: ArchiveTag) {
+  if (!archive.value) return
+  error.value = ''
+  try {
+    await untagArchive(archive.value.iri, tag.id, tagLayer.value)
+    await load()
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '删除标签失败'
   }
 }
 

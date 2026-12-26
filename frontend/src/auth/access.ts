@@ -25,6 +25,7 @@ export function canReviewExtract(user: CurrentUser | null | undefined): boolean 
   return user.roles.includes('ADMIN')
     || user.permissions.includes('*')
     || user.permissions.includes('extract:review')
+    || user.permissions.includes('tag:review')
 }
 
 export function canManageTags(user: CurrentUser | null | undefined): boolean {

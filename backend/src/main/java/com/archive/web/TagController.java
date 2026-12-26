@@ -6,6 +6,7 @@ import com.archive.platform.RequirePermission;
 import com.archive.tag.Tag;
 import com.archive.tag.TagService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -95,6 +96,23 @@ public class TagController {
             layer == null ? "public" : String.valueOf(layer),
             currentUser(request));
         return envelope(Map.of("tagged", true));
+    }
+
+    @DeleteMapping("/api/archives/**")
+    @PathSuffix("/tags")
+    @RequirePermission("archive:read")
+    public Map<String, Object> untagArchive(
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        Map<String, Object> payload = body == null ? Map.of() : body;
+        Object tagId = payload.get("tagId");
+        Object layer = payload.get("layer");
+        tagService.untagArchive(
+            extractArchiveIri(request),
+            tagId == null ? null : String.valueOf(tagId),
+            layer == null ? "public" : String.valueOf(layer),
+            currentUser(request));
+        return envelope(Map.of("untagged", true));
     }
 
     static String extractArchiveIri(HttpServletRequest request) {

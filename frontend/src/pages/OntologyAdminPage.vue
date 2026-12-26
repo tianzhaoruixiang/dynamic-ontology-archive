@@ -4,6 +4,17 @@
     <p>新增本地扩展属性后发布，档案页刷新即可按新模式渲染，无需改前端代码。</p>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-alert v-if="success" type="success" :message="success" show-icon style="margin-bottom: 16px" />
+    <a-form layout="vertical" style="max-width: 520px; margin-bottom: 16px">
+      <a-form-item label="本体建议原文">
+        <a-textarea v-model:value="suggestSource" :rows="3" placeholder="粘贴未对齐原文，专家只返回建议，不会发布本体" />
+      </a-form-item>
+      <a-button :loading="suggesting" @click="suggest">获取本体建议</a-button>
+      <ul v-if="suggestions.length" style="margin-top: 12px">
+        <li v-for="item in suggestions" :key="item.iri + item.label">
+          {{ item.action }} {{ item.type }} {{ item.label }}（{{ item.iri }}）：{{ item.reason }}
+        </li>
+      </ul>
+    </a-form>
     <a-form layout="vertical" style="max-width: 520px">
       <a-form-item label="类型">
         <a-select v-model:value="form.type" :options="typeOptions" />
@@ -111,7 +122,9 @@ import {
   deprecateOntologyProperty,
   fetchSchema,
   publishOntology,
+  suggestOntology,
   updateOntologyProperty,
+  type OntologySuggestion,
   type UiProperty,
   type UiSchema
 } from '../api/archive'
@@ -122,6 +135,9 @@ const saving = ref(false)
 const publishing = ref(false)
 const updatingIri = ref('')
 const deprecatingIri = ref('')
+const suggesting = ref(false)
+const suggestSource = ref('')
+const suggestions = ref<OntologySuggestion[]>([])
 const error = ref('')
 const success = ref('')
 const form = reactive({
@@ -224,6 +240,22 @@ async function deprecate(record: UiProperty) {
     error.value = ex instanceof Error ? ex.message : '停用失败'
   } finally {
     deprecatingIri.value = ''
+  }
+}
+
+async function suggest() {
+  suggesting.value = true
+  error.value = ''
+  success.value = ''
+  try {
+    const result = await suggestOntology(suggestSource.value)
+    suggestions.value = result.suggestions || []
+    success.value = result.published ? '本体已发布' : '已返回本体建议，尚未发布'
+  } catch (ex) {
+    suggestions.value = []
+    error.value = ex instanceof Error ? ex.message : '本体建议失败，可继续人工维护'
+  } finally {
+    suggesting.value = false
   }
 }
 

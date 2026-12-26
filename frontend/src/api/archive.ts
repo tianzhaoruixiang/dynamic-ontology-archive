@@ -53,6 +53,7 @@ export type ArchiveTag = {
   id: string
   name: string
   ownerUserId: number
+  auto?: boolean
 }
 
 export type Session = {
@@ -290,6 +291,13 @@ export function tagArchive(iri: string, tagId: string, layer: 'public' | 'privat
   })
 }
 
+export function untagArchive(iri: string, tagId: string, layer: 'public' | 'private'): Promise<{ untagged: boolean }> {
+  return request<{ untagged: boolean }>(`/api/archives/${encodeArchiveIri(iri)}/tags`, {
+    method: 'DELETE',
+    body: JSON.stringify({ tagId, layer })
+  })
+}
+
 export type BatchProgress = {
   batchId: string
   status: string
@@ -365,5 +373,74 @@ export function rejectExtractReview(id: string, reason: string): Promise<Extract
   return request<ExtractReview>(`/api/extract/reviews/${encodeURIComponent(id)}/reject`, {
     method: 'POST',
     body: JSON.stringify({ reason })
+  })
+}
+
+export type TagReview = {
+  id: string
+  archiveIri: string
+  tagName: string
+  layer: string
+  confidence: number
+  evidence?: string
+  status: string
+}
+
+export type ReviewAssistSuggestion = {
+  reviewId: string
+  kind: string
+  decision: string
+  reason: string
+  confidence: number
+}
+
+export function listTagReviews(): Promise<TagReview[]> {
+  return request<TagReview[]>('/api/agents/tag-reviews')
+}
+
+export function approveTagReview(id: string): Promise<TagReview> {
+  return request<TagReview>(`/api/agents/tag-reviews/${encodeURIComponent(id)}/approve`, {
+    method: 'POST'
+  })
+}
+
+export function rejectTagReview(id: string): Promise<TagReview> {
+  return request<TagReview>(`/api/agents/tag-reviews/${encodeURIComponent(id)}/reject`, {
+    method: 'POST'
+  })
+}
+
+export function requestReviewAssist(
+  reviewId: string,
+  kind: 'extract' | 'tag'
+): Promise<{ approved: boolean; suggestion: ReviewAssistSuggestion }> {
+  return request<{ approved: boolean; suggestion: ReviewAssistSuggestion }>('/api/agents/review-assist', {
+    method: 'POST',
+    body: JSON.stringify({ reviewId, kind })
+  })
+}
+
+export function runTaggingNow(): Promise<{ processed: number; autoApplied: number; status: string }> {
+  return request<{ processed: number; autoApplied: number; status: string }>('/api/agents/tagging/run', {
+    method: 'POST'
+  })
+}
+
+export type OntologySuggestion = {
+  action: string
+  type: string
+  iri: string
+  label: string
+  valueType: string
+  reason: string
+}
+
+export function suggestOntology(sourceText: string): Promise<{
+  suggestions: OntologySuggestion[]
+  published: boolean
+}> {
+  return request<{ suggestions: OntologySuggestion[]; published: boolean }>('/api/agents/ontology-suggest', {
+    method: 'POST',
+    body: JSON.stringify({ sourceText })
   })
 }

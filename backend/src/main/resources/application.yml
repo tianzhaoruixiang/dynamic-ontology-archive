@@ -28,6 +28,11 @@ archive:
     concurrency: 2
     rate-per-minute: 60
     max-retries: 1
+  tagging:
+    cron: "0 0 2 * * *"
+    threshold: 0.90
+    rate-per-minute: 60
+    user-id: 1
   qianxun:
     base-url: http://127.0.0.1:18080
     extract-profile: extract-expert

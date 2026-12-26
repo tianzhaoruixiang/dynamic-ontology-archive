@@ -1,0 +1,67 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import ReviewPage from './ReviewPage.vue'
+
+function stubRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/reviews', component: ReviewPage },
+      { path: '/login', component: { template: '<div>login</div>' } }
+    ]
+  })
+}
+
+test('review page can request assist suggestions without approving', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: [{
+          id: 'rev-1',
+          batchId: 'batch-1',
+          type: 'Person',
+          layer: 'private',
+          status: 'pending',
+          reason: 'low confidence',
+          candidate: { name: '赵六' }
+        }],
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/agents/tag-reviews')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/agents/review-assist') && init?.method === 'POST') {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          approved: false,
+          suggestion: { reviewId: 'rev-1', kind: 'extract', decision: 'approve', reason: '建议通过', confidence: 0.81 }
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+
+  const router = stubRouter()
+  await router.push('/reviews')
+  await router.isReady()
+  const wrapper = mount(ReviewPage, { global: { plugins: [router] } })
+  await flushPromises()
+  const assist = wrapper.findAll('button').find((button) => button.text().includes('审核辅助'))
+  expect(assist).toBeTruthy()
+  await assist!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('建议通过')
+  expect(wrapper.text()).toContain('通过')
+  expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/approve'))).toBe(false)
+})

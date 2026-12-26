@@ -1,7 +1,7 @@
 <template>
   <div class="page-card">
     <h2>抽取审核</h2>
-    <p>未达到自动入库条件的抽取结果在此确认。通过后写入对应层，驳回需填写原因。</p>
+    <p>未达到自动入库条件的抽取结果在此确认。通过后写入对应层，驳回需填写原因。审核辅助只给出建议，不会代替人工审核。</p>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-alert v-if="success" type="success" :message="success" show-icon style="margin-bottom: 16px" />
     <a-table :columns="columns" :data-source="reviews" :loading="loading" :pagination="false" row-key="id" size="small">
@@ -9,11 +9,39 @@
         <template v-if="column.key === 'candidate'">
           <pre class="review-json">{{ formatCandidate(record) }}</pre>
         </template>
+        <template v-else-if="column.key === 'assist'">
+          <div v-if="assistById[record.id]" class="assist-box">
+            {{ assistById[record.id].decision }}：{{ assistById[record.id].reason }}
+          </div>
+          <a-button size="small" :loading="assistingId === record.id" @click="assist(record.id, 'extract')">审核辅助</a-button>
+        </template>
         <template v-else-if="column.key === 'actions'">
           <a-space>
             <a-button size="small" type="primary" :loading="actingId === record.id" @click="approve(record.id)">通过</a-button>
             <a-input v-model:value="rejectReason[record.id]" placeholder="驳回原因" style="width: 160px" />
             <a-button size="small" danger :loading="actingId === record.id" @click="reject(record.id)">驳回</a-button>
+          </a-space>
+        </template>
+      </template>
+    </a-table>
+
+    <h2 style="margin-top: 24px">打标审核</h2>
+    <p>未达到自动打标阈值的结果在此确认。审核辅助同样只返回建议。</p>
+    <a-space style="margin-bottom: 12px">
+      <a-button :loading="runningTagging" @click="runTagging">立即打标</a-button>
+    </a-space>
+    <a-table :columns="tagColumns" :data-source="tagReviews" :loading="loading" :pagination="false" row-key="id" size="small">
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'assist'">
+          <div v-if="assistById[record.id]" class="assist-box">
+            {{ assistById[record.id].decision }}：{{ assistById[record.id].reason }}
+          </div>
+          <a-button size="small" :loading="assistingId === record.id" @click="assist(record.id, 'tag')">审核辅助</a-button>
+        </template>
+        <template v-else-if="column.key === 'actions'">
+          <a-space>
+            <a-button size="small" type="primary" :loading="actingId === record.id" @click="approveTag(record.id)">通过</a-button>
+            <a-button size="small" danger :loading="actingId === record.id" @click="rejectTag(record.id)">驳回</a-button>
           </a-space>
         </template>
       </template>
@@ -26,24 +54,45 @@ import { useRouter } from 'vue-router'
 import {
   ApiError,
   approveExtractReview,
+  approveTagReview,
   listExtractReviews,
+  listTagReviews,
   rejectExtractReview,
-  type ExtractReview
+  rejectTagReview,
+  requestReviewAssist,
+  runTaggingNow,
+  type ExtractReview,
+  type ReviewAssistSuggestion,
+  type TagReview
 } from '../api/archive'
 
 const router = useRouter()
 const reviews = ref<ExtractReview[]>([])
+const tagReviews = ref<TagReview[]>([])
 const loading = ref(false)
 const actingId = ref('')
+const assistingId = ref('')
+const runningTagging = ref(false)
 const error = ref('')
 const success = ref('')
 const rejectReason = reactive<Record<string, string>>({})
+const assistById = reactive<Record<string, ReviewAssistSuggestion>>({})
 
 const columns = [
   { title: '类型', dataIndex: 'type', key: 'type' },
   { title: '层', dataIndex: 'layer', key: 'layer' },
   { title: '原因', dataIndex: 'reason', key: 'reason' },
   { title: '候选', key: 'candidate' },
+  { title: '辅助建议', key: 'assist' },
+  { title: '操作', key: 'actions' }
+]
+
+const tagColumns = [
+  { title: '档案', dataIndex: 'archiveIri', key: 'archiveIri' },
+  { title: '标签', dataIndex: 'tagName', key: 'tagName' },
+  { title: '层', dataIndex: 'layer', key: 'layer' },
+  { title: '置信度', dataIndex: 'confidence', key: 'confidence' },
+  { title: '辅助建议', key: 'assist' },
   { title: '操作', key: 'actions' }
 ]
 
@@ -56,10 +105,28 @@ async function load() {
   error.value = ''
   try {
     reviews.value = await listExtractReviews()
+    try {
+      tagReviews.value = await listTagReviews()
+    } catch {
+      tagReviews.value = []
+    }
   } catch (ex) {
     handleError(ex)
   } finally {
     loading.value = false
+  }
+}
+
+async function assist(id: string, kind: 'extract' | 'tag') {
+  assistingId.value = id
+  error.value = ''
+  try {
+    const result = await requestReviewAssist(id, kind)
+    assistById[id] = result.suggestion
+  } catch (ex) {
+    handleError(ex)
+  } finally {
+    assistingId.value = ''
   }
 }
 
@@ -98,6 +165,51 @@ async function reject(id: string) {
   }
 }
 
+async function approveTag(id: string) {
+  actingId.value = id
+  error.value = ''
+  success.value = ''
+  try {
+    await approveTagReview(id)
+    success.value = '已通过并写入标签'
+    await load()
+  } catch (ex) {
+    handleError(ex)
+  } finally {
+    actingId.value = ''
+  }
+}
+
+async function rejectTag(id: string) {
+  actingId.value = id
+  error.value = ''
+  success.value = ''
+  try {
+    await rejectTagReview(id)
+    success.value = '已驳回打标'
+    await load()
+  } catch (ex) {
+    handleError(ex)
+  } finally {
+    actingId.value = ''
+  }
+}
+
+async function runTagging() {
+  runningTagging.value = true
+  error.value = ''
+  success.value = ''
+  try {
+    const run = await runTaggingNow()
+    success.value = `打标完成：处理 ${run.processed}，自动生效 ${run.autoApplied}`
+    await load()
+  } catch (ex) {
+    handleError(ex)
+  } finally {
+    runningTagging.value = false
+  }
+}
+
 function handleError(ex: unknown) {
   if (ex instanceof ApiError && ex.status === 401) {
     router.push('/login')
@@ -113,6 +225,10 @@ onMounted(load)
   margin: 0;
   max-width: 360px;
   white-space: pre-wrap;
+  font-size: 12px;
+}
+.assist-box {
+  margin-bottom: 8px;
   font-size: 12px;
 }
 </style>

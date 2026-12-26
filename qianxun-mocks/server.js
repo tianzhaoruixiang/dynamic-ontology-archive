@@ -64,6 +64,15 @@ app.post('/QianXunService/v1/chat/completions', (req, res) => {
   if (prompt.includes('NON_JSON')) {
     return res.json(completion(model, 'not-json'))
   }
+  if (model === 'tag-expert') {
+    return res.json(completion(model, JSON.stringify(tagFromPrompt(prompt))))
+  }
+  if (model === 'ontology-expert') {
+    return res.json(completion(model, JSON.stringify(ontologyFromPrompt(prompt))))
+  }
+  if (model === 'review-expert') {
+    return res.json(completion(model, JSON.stringify(reviewFromPrompt(prompt))))
+  }
   if (model !== 'extract-expert') {
     return res.json(completion(model, JSON.stringify({ suggestion: 'noop' })))
   }
@@ -118,6 +127,43 @@ function extractFromPrompt(prompt) {
 
 function prop(iri, value, confidence, evidence) {
   return { iri, value, confidence, evidence }
+}
+
+function tagFromPrompt(prompt) {
+  if (prompt.includes('LOW_CONFIDENCE')) {
+    return { tags: [{ name: '待审核标签', newTag: true, confidence: 0.4, evidence: 'low' }] }
+  }
+  const nameMatch = prompt.match(/[\u4e00-\u9fa5]{2,4}/)
+  const tags = []
+  if (nameMatch) {
+    tags.push({ name: '重点关注', newTag: true, confidence: 0.95, evidence: nameMatch[0] })
+  } else {
+    tags.push({ name: '自动标签', newTag: true, confidence: 0.95, evidence: 'archive' })
+  }
+  return { tags }
+}
+
+function ontologyFromPrompt(prompt) {
+  return {
+    suggestions: [
+      {
+        action: 'add',
+        type: prompt.includes('Organization') ? 'Organization' : 'Person',
+        iri: 'https://archive.local/ontology/archive#riskLevel',
+        label: '风险等级',
+        valueType: 'string',
+        reason: '原文出现风险描述，建议新增属性，不直接发布'
+      }
+    ]
+  }
+}
+
+function reviewFromPrompt(prompt) {
+  return {
+    decision: prompt.includes('reject') ? 'reject' : 'approve',
+    reason: '审核辅助仅提供建议，不代替人工审核',
+    confidence: 0.82
+  }
 }
 
 app.listen(PORT, '0.0.0.0', () => {

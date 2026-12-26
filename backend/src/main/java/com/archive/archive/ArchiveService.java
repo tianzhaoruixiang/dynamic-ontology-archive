@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -47,6 +48,8 @@ public class ArchiveService {
     private final Path storeFile;
     private final ObjectMapper mapper;
     private volatile Runnable changeListener = () -> {
+    };
+    private volatile java.util.function.Consumer<String> subjectChangeListener = iri -> {
     };
 
     public ArchiveService(OntologyService ontologyService) {
@@ -80,6 +83,64 @@ public class ArchiveService {
         } : listener;
     }
 
+    public void setSubjectChangeListener(java.util.function.Consumer<String> listener) {
+        this.subjectChangeListener = listener == null ? iri -> {
+        } : listener;
+    }
+
+    public synchronized List<String> subjectIris() {
+        List<String> iris = new ArrayList<>(subjects.keySet());
+        iris.sort(String::compareTo);
+        return List.copyOf(iris);
+    }
+
+    public synchronized String subjectType(String iri) {
+        Subject subject = iri == null ? null : subjects.get(iri);
+        if (subject == null) {
+            throw new ArchiveNotFoundException("archive not found");
+        }
+        return subject.type();
+    }
+
+    public synchronized Map<String, Object> publicValues(String iri) {
+        Subject subject = requireSubject(iri);
+        List<ArchiveFact> facts = factsByIri.getOrDefault(subject.iri(), List.of());
+        Map<String, List<Object>> buckets = new LinkedHashMap<>();
+        for (ArchiveFact fact : facts) {
+            if (fact.isPublic()) {
+                buckets.computeIfAbsent(fact.propertyIri(), key -> new ArrayList<>()).add(fact.value());
+            }
+        }
+        Map<String, Object> values = new LinkedHashMap<>();
+        collapseValues(buckets, values);
+        return values;
+    }
+
+    public synchronized Map<String, Object> privateValuesFor(String iri, long userId) {
+        requireSubject(iri);
+        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
+        Map<String, List<Object>> buckets = new LinkedHashMap<>();
+        for (ArchiveFact fact : facts) {
+            if (fact.isPrivate() && fact.ownerUserId() != null && fact.ownerUserId() == userId) {
+                buckets.computeIfAbsent(fact.propertyIri(), key -> new ArrayList<>()).add(fact.value());
+            }
+        }
+        Map<String, Object> values = new LinkedHashMap<>();
+        collapseValues(buckets, values);
+        return values;
+    }
+
+    public synchronized List<Long> privateOwnerIds(String iri) {
+        requireSubject(iri);
+        LinkedHashSet<Long> owners = new LinkedHashSet<>();
+        for (ArchiveFact fact : factsByIri.getOrDefault(iri, List.of())) {
+            if (fact.isPrivate() && fact.ownerUserId() != null) {
+                owners.add(fact.ownerUserId());
+            }
+        }
+        return List.copyOf(owners);
+    }
+
     public synchronized List<IndexedArchive> indexedArchives() {
         List<IndexedArchive> indexed = new ArrayList<>();
         for (Subject subject : subjects.values()) {
@@ -94,15 +155,23 @@ public class ArchiveService {
     }
 
     public String create(String type, Map<String, Object> publicValues, CurrentUser user) {
+        return createAt(newIri(requireType(type)), type, publicValues, user);
+    }
+
+    public String createAt(String iri, String type, Map<String, Object> publicValues, CurrentUser user) {
         String normalizedType = requireType(type);
+        if (iri == null || iri.isBlank()) {
+            throw new IllegalArgumentException("iri is required");
+        }
         Map<String, Object> values = publicValues == null ? Map.of() : publicValues;
         requireName(values);
         UiSchema schema = ontologyService.uiSchema(normalizedType);
         validateWritable(schema, values);
         validateRequired(schema, values, true);
-        String iri;
         synchronized (this) {
-            iri = newIri(normalizedType);
+            if (subjects.containsKey(iri)) {
+                throw new IllegalArgumentException("archive already exists");
+            }
             mutateAndPersist(() -> {
                 subjects.put(iri, new Subject(iri, normalizedType, displayName(values), user.userId()));
                 List<ArchiveFact> facts = new ArrayList<>();
@@ -110,7 +179,7 @@ public class ArchiveService {
                 writeValues(iri, normalizedType, values, ArchiveFact.PUBLIC, null, facts);
             });
         }
-        notifyChanged();
+        notifyChanged(iri);
         return iri;
     }
 
@@ -131,7 +200,7 @@ public class ArchiveService {
                 writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
             });
         }
-        notifyChanged();
+        notifyChanged(iri);
     }
 
     public void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
@@ -154,7 +223,7 @@ public class ArchiveService {
                 writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
             });
         }
-        notifyChanged();
+        notifyChanged(iri);
     }
 
     public synchronized List<ArchiveAuditRecord> auditRecords() {
@@ -264,7 +333,7 @@ public class ArchiveService {
             restore(state);
             persist();
         }
-        notifyChanged();
+        notifyChanged(null);
     }
 
     public synchronized Object captureSubjectState(String iri) {
@@ -293,7 +362,17 @@ public class ArchiveService {
             }
             persist();
         }
-        notifyChanged();
+        notifyChanged(null);
+        if (createdIris != null) {
+            for (String iri : createdIris) {
+                subjectChangeListener.accept(iri);
+            }
+        }
+        if (previousStates != null) {
+            for (String iri : previousStates.keySet()) {
+                subjectChangeListener.accept(iri);
+            }
+        }
     }
 
     public synchronized boolean hasSubject(String iri) {
@@ -322,7 +401,7 @@ public class ArchiveService {
                 }
             });
         }
-        notifyChanged();
+        notifyChanged(iri);
         return iri;
     }
 
@@ -352,7 +431,7 @@ public class ArchiveService {
                 }
             });
         }
-        notifyChanged();
+        notifyChanged(iri);
     }
 
     public synchronized boolean hasFactsForProperty(String propertyIri) {
@@ -670,7 +749,25 @@ public class ArchiveService {
     }
 
     private void notifyChanged() {
+        notifyChanged(null);
+    }
+
+    private void notifyChanged(String iri) {
         changeListener.run();
+        if (iri != null) {
+            subjectChangeListener.accept(iri);
+        }
+    }
+
+    private static void collapseValues(Map<String, List<Object>> buckets, Map<String, Object> target) {
+        for (Map.Entry<String, List<Object>> entry : buckets.entrySet()) {
+            List<Object> values = entry.getValue();
+            if (values.size() == 1) {
+                target.put(entry.getKey(), values.get(0));
+            } else {
+                target.put(entry.getKey(), List.copyOf(values));
+            }
+        }
     }
 
     private MemoryState capture() {
