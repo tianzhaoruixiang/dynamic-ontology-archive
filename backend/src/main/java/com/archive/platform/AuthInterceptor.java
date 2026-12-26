@@ -47,8 +47,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             return false;
         }
         request.setAttribute(CURRENT_USER_ATTR, user);
-        String required = requiredPermission(handler);
-        if (required != null && !platformClient.hasPermission(user, required)) {
+        if (!hasRequiredPermission(handler, user)) {
             writeEnvelope(response, HttpServletResponse.SC_FORBIDDEN, 403, "permission denied");
             return false;
         }
@@ -67,7 +66,24 @@ public class AuthInterceptor implements HandlerInterceptor {
         objectMapper.writeValue(response.getWriter(), body);
     }
 
-    private static String requiredPermission(Object handler) {
+    private boolean hasRequiredPermission(Object handler, CurrentUser user) {
+        RequirePermission annotation = requiredPermission(handler);
+        if (annotation == null) {
+            return true;
+        }
+        if (annotation.anyOf().length > 0) {
+            for (String permission : annotation.anyOf()) {
+                if (platformClient.hasPermission(user, permission)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        String required = annotation.value();
+        return required == null || required.isBlank() || platformClient.hasPermission(user, required);
+    }
+
+    private static RequirePermission requiredPermission(Object handler) {
         if (!(handler instanceof HandlerMethod method)) {
             return null;
         }
@@ -75,7 +91,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (annotation == null) {
             annotation = method.getBeanType().getAnnotation(RequirePermission.class);
         }
-        return annotation == null ? null : annotation.value();
+        return annotation;
     }
 
     private static boolean isBlank(String value) {

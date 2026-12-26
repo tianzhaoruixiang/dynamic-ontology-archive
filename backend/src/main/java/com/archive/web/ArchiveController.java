@@ -1,0 +1,111 @@
+package com.archive.web;
+
+import com.archive.archive.ArchiveService;
+import com.archive.archive.ArchiveView;
+import com.archive.platform.AuthInterceptor;
+import com.archive.platform.CurrentUser;
+import com.archive.platform.RequirePermission;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+@RestController
+public class ArchiveController {
+    private static final String ARCHIVES_PREFIX = "/api/archives/";
+
+    private final ArchiveService archiveService;
+
+    public ArchiveController(ArchiveService archiveService) {
+        this.archiveService = archiveService;
+    }
+
+    @PostMapping("/api/persons")
+    @RequirePermission("archive:write")
+    public Map<String, Object> createPerson(
+            @RequestBody(required = false) Map<String, Object> publicValues,
+            HttpServletRequest request) {
+        String iri = archiveService.create("Person", valuesOrEmpty(publicValues), currentUser(request));
+        return envelope(Map.of("iri", iri));
+    }
+
+    @PostMapping("/api/orgs")
+    @RequirePermission("archive:write")
+    public Map<String, Object> createOrg(
+            @RequestBody(required = false) Map<String, Object> publicValues,
+            HttpServletRequest request) {
+        String iri = archiveService.create("Organization", valuesOrEmpty(publicValues), currentUser(request));
+        return envelope(Map.of("iri", iri));
+    }
+
+    @GetMapping("/api/archives/**")
+    @RequirePermission("archive:read")
+    public Map<String, Object> getArchive(HttpServletRequest request) {
+        String iri = extractIri(request, false);
+        ArchiveView view = archiveService.getVisible(iri, currentUser(request));
+        return envelope(view);
+    }
+
+    @PutMapping("/api/archives/**")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> putPrivate(
+            @RequestBody(required = false) Map<String, Object> values,
+            HttpServletRequest request) {
+        String iri = extractIri(request, true);
+        archiveService.putPrivate(iri, valuesOrEmpty(values), currentUser(request));
+        return envelope(Map.of("iri", iri));
+    }
+
+    private static CurrentUser currentUser(HttpServletRequest request) {
+        return (CurrentUser) request.getAttribute(AuthInterceptor.CURRENT_USER_ATTR);
+    }
+
+    private static Map<String, Object> valuesOrEmpty(Map<String, Object> values) {
+        return values == null ? Map.of() : values;
+    }
+
+    static String extractIri(HttpServletRequest request, boolean privateWrite) {
+        String uri = request.getRequestURI();
+        String context = request.getContextPath();
+        if (context != null && !context.isEmpty() && uri.startsWith(context)) {
+            uri = uri.substring(context.length());
+        }
+        if (!uri.startsWith(ARCHIVES_PREFIX)) {
+            throw new IllegalArgumentException("invalid archive path");
+        }
+        String remainder = uri.substring(ARCHIVES_PREFIX.length());
+        if (privateWrite) {
+            if (!remainder.endsWith("/private")) {
+                throw new IllegalArgumentException("private write path must end with /private");
+            }
+            remainder = remainder.substring(0, remainder.length() - "/private".length());
+        }
+        String decoded = URLDecoder.decode(remainder, StandardCharsets.UTF_8);
+        return restoreIri(decoded);
+    }
+
+    static String restoreIri(String raw) {
+        if (raw.startsWith("https:/") && !raw.startsWith("https://")) {
+            return "https://" + raw.substring("https:/".length());
+        }
+        if (raw.startsWith("http:/") && !raw.startsWith("http://")) {
+            return "http://" + raw.substring("http:/".length());
+        }
+        return raw;
+    }
+
+    private static Map<String, Object> envelope(Object data) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", 0);
+        body.put("data", data);
+        body.put("message", "success");
+        return body;
+    }
+}
