@@ -200,6 +200,7 @@ export function updateOntologyProperty(body: {
   searchable?: boolean
   multiValued?: boolean
   required?: boolean
+  valueType?: string
 }): Promise<{ iri: string }> {
   return request<{ iri: string }>('/api/ontology/properties', {
     method: 'PATCH',

@@ -119,14 +119,26 @@ public class OntologyService {
             throw new IllegalArgumentException("data directory is required");
         }
         Path ontologyDir = dataDir.resolve("ontology");
+        Path currentFile = ontologyDir.resolve("current.txt");
         Path publishedFile = ontologyDir.resolve("published.ttl");
         OntologyService service;
-        if (Files.exists(publishedFile)) {
+        if (Files.isRegularFile(currentFile)) {
+            try {
+                String current = Files.readString(currentFile, StandardCharsets.UTF_8).trim();
+                Path snapshotTtl = ontologyDir.resolve("snapshots").resolve(current).resolve("published.ttl");
+                Model model = ModelFactory.createDefaultModel();
+                RDFDataMgr.read(model, snapshotTtl.toUri().toString(), Lang.TURTLE);
+                service = new OntologyService(model);
+                service.version = current;
+            } catch (IOException ex) {
+                throw new OntologyException("failed to read ontology snapshot: " + ex.getMessage());
+            }
+        } else if (Files.isRegularFile(publishedFile)) {
             Model model = ModelFactory.createDefaultModel();
             RDFDataMgr.read(model, publishedFile.toUri().toString(), Lang.TURTLE);
             service = new OntologyService(model);
             Path versionFile = ontologyDir.resolve("version.txt");
-            if (Files.exists(versionFile)) {
+            if (Files.isRegularFile(versionFile)) {
                 try {
                     String stored = Files.readString(versionFile, StandardCharsets.UTF_8).trim();
                     if (!stored.isBlank()) {
@@ -597,18 +609,19 @@ public class OntologyService {
         if (ontologyStoreDir == null) {
             return;
         }
-        Path publishedFile = ontologyStoreDir.resolve("published.ttl");
-        Path versionFile = ontologyStoreDir.resolve("version.txt");
-        Path publishedTmp = ontologyStoreDir.resolve("published.ttl.tmp");
-        Path versionTmp = ontologyStoreDir.resolve("version.txt.tmp");
+        Path snapshotDir = ontologyStoreDir.resolve("snapshots").resolve(nextVersion);
+        Path publishedFile = snapshotDir.resolve("published.ttl");
+        Path versionFile = snapshotDir.resolve("version.txt");
+        Path currentFile = ontologyStoreDir.resolve("current.txt");
+        Path currentTmp = ontologyStoreDir.resolve("current.txt.tmp");
         try {
-            Files.createDirectories(ontologyStoreDir);
-            try (OutputStream out = Files.newOutputStream(publishedTmp)) {
+            Files.createDirectories(snapshotDir);
+            try (OutputStream out = Files.newOutputStream(publishedFile)) {
                 RDFDataMgr.write(out, model, Lang.TURTLE);
             }
-            Files.writeString(versionTmp, nextVersion, StandardCharsets.UTF_8);
-            atomicReplace(publishedTmp, publishedFile);
-            atomicReplace(versionTmp, versionFile);
+            Files.writeString(versionFile, nextVersion, StandardCharsets.UTF_8);
+            Files.writeString(currentTmp, nextVersion, StandardCharsets.UTF_8);
+            atomicReplace(currentTmp, currentFile);
         } catch (IOException ex) {
             throw new OntologyException("failed to persist ontology: " + ex.getMessage());
         }

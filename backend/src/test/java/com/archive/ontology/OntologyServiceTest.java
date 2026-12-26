@@ -310,6 +310,17 @@ class OntologyServiceTest {
     }
 
     @Test
+    void persistentReloadUsesSinglePublishedSnapshot() throws Exception {
+        Path dir = Files.createTempDirectory("archive-onto-snapshot");
+        OntologyService first = OntologyService.persistent(dir);
+        first.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
+        first.publish();
+        OntologyService second = OntologyService.persistent(dir);
+        assertTrue(second.uiSchema("Person").properties().stream().anyMatch(p -> p.iri().endsWith("riskLevel")));
+        assertEquals(first.uiSchema("Person").version(), second.uiSchema("Person").version());
+    }
+
+    @Test
     void unpublishedDisplayUpdateDoesNotChangePublishedSchema() {
         OntologyService service = OntologyService.loadDefault();
         service.updateProperty("https://schema.org/jobTitle", Map.of("label", "职位"));

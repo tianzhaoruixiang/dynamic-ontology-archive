@@ -70,6 +70,16 @@
             :disabled="!isLocalProperty(record.iri)"
           />
         </template>
+        <template v-else-if="column.key === 'valueType'">
+          <a-select
+            v-if="isLocalProperty(record.iri)"
+            v-model:value="record.valueType"
+            :options="valueTypeOptions"
+            size="small"
+            style="min-width: 96px"
+          />
+          <span v-else>{{ record.valueType }}</span>
+        </template>
         <template v-else-if="column.key === 'deprecated'">
           {{ record.deprecated ? '是' : '否' }}
         </template>
@@ -192,7 +202,7 @@ async function saveDisplay(record: UiProperty) {
       showInList: record.showInList,
       searchable: record.searchable,
       ...(isLocalProperty(record.iri)
-        ? { multiValued: record.multiValued, required: record.required }
+        ? { multiValued: record.multiValued, required: record.required, valueType: record.valueType }
         : {})
     })
     success.value = '展示信息已加入草稿，请发布后生效'

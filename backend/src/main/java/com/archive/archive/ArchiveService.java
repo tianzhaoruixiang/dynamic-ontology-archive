@@ -74,12 +74,14 @@ public class ArchiveService {
         Map<String, Object> values = publicValues == null ? Map.of() : publicValues;
         requireName(values);
         validateWritable(normalizedType, values);
+        validateRequired(normalizedType, values, true);
         String iri = newIri(normalizedType);
-        subjects.put(iri, new Subject(iri, normalizedType, displayName(values), user.userId()));
-        List<ArchiveFact> facts = new ArrayList<>();
-        factsByIri.put(iri, facts);
-        writeValues(iri, normalizedType, values, ArchiveFact.PUBLIC, null, facts);
-        persist();
+        mutateAndPersist(() -> {
+            subjects.put(iri, new Subject(iri, normalizedType, displayName(values), user.userId()));
+            List<ArchiveFact> facts = new ArrayList<>();
+            factsByIri.put(iri, facts);
+            writeValues(iri, normalizedType, values, ArchiveFact.PUBLIC, null, facts);
+        });
         return iri;
     }
 
@@ -87,10 +89,12 @@ public class ArchiveService {
         Subject subject = requireWritable(iri, user);
         Map<String, Object> incoming = values == null ? Map.of() : values;
         validateWritable(subject.type(), incoming);
-        List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
-        replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
-        writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
-        persist();
+        validateRequired(subject.type(), incoming, false);
+        mutateAndPersist(() -> {
+            List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
+            replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
+            writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
+        });
     }
 
     public synchronized void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
@@ -100,10 +104,12 @@ public class ArchiveService {
             requireName(incoming);
         }
         validateWritable(subject.type(), incoming);
-        List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
-        replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
-        writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
-        persist();
+        validateRequired(subject.type(), incoming, false);
+        mutateAndPersist(() -> {
+            List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
+            replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
+            writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
+        });
     }
 
     public synchronized List<ArchiveAuditRecord> auditRecords() {
@@ -115,7 +121,14 @@ public class ArchiveService {
         List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
         ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
         if (recordAdminPrivateViews(iri, user, view)) {
-            persist();
+            try {
+                persist();
+            } catch (RuntimeException ex) {
+                audits.removeIf(audit -> audit.subjectIri().equals(iri)
+                    && audit.operatorUserId() == user.userId()
+                    && audit.time() != null);
+                throw ex;
+            }
         }
         return view;
     }
@@ -385,6 +398,61 @@ public class ArchiveService {
         }
     }
 
+    private void validateRequired(String type, Map<String, Object> values, boolean creating) {
+        UiSchema schema = ontologyService.uiSchema(type);
+        for (UiProperty property : schema.properties()) {
+            if (!property.required() || property.deprecated()) {
+                continue;
+            }
+            if (creating) {
+                if (!hasPresentValue(values.get(property.iri()))) {
+                    throw new IllegalArgumentException(property.iri() + " is required");
+                }
+            } else if (values.containsKey(property.iri()) && !hasPresentValue(values.get(property.iri()))) {
+                throw new IllegalArgumentException(property.iri() + " is required");
+            }
+        }
+    }
+
+    private static boolean hasPresentValue(Object value) {
+        if (value == null) {
+            return false;
+        }
+        if (value instanceof Collection<?> collection) {
+            return collection.stream().anyMatch(item -> item != null && !String.valueOf(item).isBlank());
+        }
+        return !String.valueOf(value).isBlank();
+    }
+
+    private void mutateAndPersist(Runnable mutation) {
+        MemoryState backup = capture();
+        try {
+            mutation.run();
+            persist();
+        } catch (RuntimeException ex) {
+            restore(backup);
+            throw ex;
+        }
+    }
+
+    private MemoryState capture() {
+        Map<String, Subject> subjectCopy = new LinkedHashMap<>(subjects);
+        Map<String, List<ArchiveFact>> factCopy = new LinkedHashMap<>();
+        for (Map.Entry<String, List<ArchiveFact>> entry : factsByIri.entrySet()) {
+            factCopy.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+        }
+        return new MemoryState(subjectCopy, factCopy, new ArrayList<>(audits));
+    }
+
+    private void restore(MemoryState state) {
+        subjects.clear();
+        subjects.putAll(state.subjects());
+        factsByIri.clear();
+        factsByIri.putAll(state.facts());
+        audits.clear();
+        audits.addAll(state.audits());
+    }
+
     private static List<Object> flatten(Object value) {
         if (value == null) {
             return List.of();
@@ -512,6 +580,13 @@ public class ArchiveService {
     }
 
     private record Subject(String iri, String type, String displayName, long createdBy) {
+    }
+
+    private record MemoryState(
+        Map<String, Subject> subjects,
+        Map<String, List<ArchiveFact>> facts,
+        List<ArchiveAuditRecord> audits
+    ) {
     }
 
     private static final class StoreSnapshot {

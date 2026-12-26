@@ -106,6 +106,29 @@ class ArchiveServiceTest {
     }
 
     @Test
+    void requiredLocalPropertyIsValidatedOnWrite() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService service = new ArchiveService(ontology);
+        String propertyIri = "https://archive.local/ontology/archive#riskLevel";
+        ontology.addLocalProperty("Person", propertyIri, "风险等级", "string", false);
+        ontology.publish();
+        ontology.updateProperty(propertyIri, Map.of("required", true));
+        ontology.publish();
+
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () ->
+            service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan));
+        assertTrue(missing.getMessage().contains("riskLevel") || missing.getMessage().contains("required"));
+
+        String iri = service.create("Person", Map.of(
+            "https://schema.org/name", "赵六",
+            propertyIri, "高"), zhangsan);
+        IllegalArgumentException empty = assertThrows(IllegalArgumentException.class, () ->
+            service.putPublic(iri, Map.of(propertyIri, "  "), zhangsan));
+        assertTrue(empty.getMessage().contains("riskLevel") || empty.getMessage().contains("required"));
+        assertEquals("高", service.getVisible(iri, zhangsan).publicValues().get(propertyIri));
+    }
+
+    @Test
     void localPropertyTypeChangeIsRejectedAfterFactsExist() {
         OntologyService ontology = OntologyService.loadDefault();
         ArchiveService service = new ArchiveService(ontology);
