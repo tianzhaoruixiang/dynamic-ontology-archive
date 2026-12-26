@@ -1,0 +1,1804 @@
+{
+  "departments": [
+    {
+      "departmentId": 10000,
+      "departmentName": "总部",
+      "parentDepartmentId": -10000,
+      "departmentLevel": "1",
+      "departmentType": 1,
+      "description": "根部门",
+      "displayIndex": 1,
+      "title": "总部",
+      "key": 10000,
+      "folder": true,
+      "lazy": false,
+      "extraClasses": "",
+      "departmentAreaCode": "",
+      "departmentPath": "/总部"
+    },
+    {
+      "departmentId": 10001,
+      "departmentName": "研发中心",
+      "parentDepartmentId": 10000,
+      "departmentLevel": "2",
+      "departmentType": 1,
+      "description": "研发",
+      "displayIndex": 1,
+      "title": "研发中心",
+      "key": 10001,
+      "folder": true,
+      "lazy": false,
+      "extraClasses": "",
+      "departmentAreaCode": "",
+      "departmentPath": "/总部/研发中心"
+    },
+    {
+      "departmentId": 10002,
+      "departmentName": "产品运营",
+      "parentDepartmentId": 10000,
+      "departmentLevel": "2",
+      "departmentType": 1,
+      "description": "运营",
+      "displayIndex": 2,
+      "title": "产品运营",
+      "key": 10002,
+      "folder": true,
+      "lazy": false,
+      "extraClasses": "",
+      "departmentAreaCode": "",
+      "departmentPath": "/总部/产品运营"
+    }
+  ],
+  "users": [
+    {
+      "userId": -1,
+      "loginName": "sysadmin",
+      "trueName": "系统管理员",
+      "title": "系统管理员",
+      "departmentId": 10000,
+      "gender": 1,
+      "email": "sysadmin@example.com",
+      "telphone": "13800000000",
+      "userState": 1,
+      "loginType": 1,
+      "position": "系统管理员",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": true,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        1
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 1,
+          "groupName": "管理员组"
+        }
+      ],
+      "userGroupNames": [
+        "管理员组"
+      ],
+      "roles": [
+        {
+          "roleId": 1,
+          "roleCode": "ADMIN",
+          "roleName": "超级管理员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10000,
+        "departmentName": "总部"
+      },
+      "departmentPath": "/总部",
+      "depIdInSecondLevel": 10000,
+      "depNameInSecondLevel": "总部",
+      "extraClasses": "",
+      "key": -1,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 1,
+      "loginName": "admin",
+      "trueName": "管理员",
+      "title": "管理员",
+      "departmentId": 10000,
+      "gender": 1,
+      "email": "admin@example.com",
+      "telphone": "13800000001",
+      "userState": 1,
+      "loginType": 1,
+      "position": "系统管理员",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": true,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        1
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 1,
+          "groupName": "管理员组"
+        }
+      ],
+      "userGroupNames": [
+        "管理员组"
+      ],
+      "roles": [
+        {
+          "roleId": 1,
+          "roleCode": "ADMIN",
+          "roleName": "超级管理员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10000,
+        "departmentName": "总部"
+      },
+      "departmentPath": "/总部",
+      "depIdInSecondLevel": 10000,
+      "depNameInSecondLevel": "总部",
+      "extraClasses": "",
+      "key": 1,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 2,
+      "loginName": "zhangsan",
+      "trueName": "张三",
+      "title": "张三",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "zhangsan@example.com",
+      "telphone": "13800000002",
+      "userState": 1,
+      "loginType": 1,
+      "position": "后端工程师",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 2,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 3,
+      "loginName": "lisi",
+      "trueName": "李四",
+      "title": "李四",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "lisi@example.com",
+      "telphone": "13800000003",
+      "userState": 1,
+      "loginType": 1,
+      "position": "产品经理",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 3,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 4,
+      "loginName": "wangwu",
+      "trueName": "王五",
+      "title": "王五",
+      "departmentId": 10003,
+      "gender": 1,
+      "email": "wangwu@example.com",
+      "telphone": "13800000004",
+      "userState": 1,
+      "loginType": 1,
+      "position": "测试工程师",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        4
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 4,
+          "groupName": "测试组"
+        }
+      ],
+      "userGroupNames": [
+        "测试组"
+      ],
+      "roles": [
+        {
+          "roleId": 4,
+          "roleCode": "QA",
+          "roleName": "测试人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10003,
+        "departmentName": "质量保障"
+      },
+      "departmentPath": "/总部/质量保障",
+      "depIdInSecondLevel": 10003,
+      "depNameInSecondLevel": "质量保障",
+      "extraClasses": "",
+      "key": 4,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 101,
+      "loginName": "syncuser01",
+      "trueName": "同步用户01",
+      "title": "同步用户01",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser01@example.com",
+      "telphone": "13800001101",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 101,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 102,
+      "loginName": "syncuser02",
+      "trueName": "同步用户02",
+      "title": "同步用户02",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser02@example.com",
+      "telphone": "13800001102",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 102,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 103,
+      "loginName": "syncuser03",
+      "trueName": "同步用户03",
+      "title": "同步用户03",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser03@example.com",
+      "telphone": "13800001103",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 103,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 104,
+      "loginName": "syncuser04",
+      "trueName": "同步用户04",
+      "title": "同步用户04",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser04@example.com",
+      "telphone": "13800001104",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 104,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 105,
+      "loginName": "syncuser05",
+      "trueName": "同步用户05",
+      "title": "同步用户05",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser05@example.com",
+      "telphone": "13800001105",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 105,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 106,
+      "loginName": "syncuser06",
+      "trueName": "同步用户06",
+      "title": "同步用户06",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser06@example.com",
+      "telphone": "13800001106",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 106,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 107,
+      "loginName": "syncuser07",
+      "trueName": "同步用户07",
+      "title": "同步用户07",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser07@example.com",
+      "telphone": "13800001107",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 107,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 108,
+      "loginName": "syncuser08",
+      "trueName": "同步用户08",
+      "title": "同步用户08",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser08@example.com",
+      "telphone": "13800001108",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 108,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 109,
+      "loginName": "syncuser09",
+      "trueName": "同步用户09",
+      "title": "同步用户09",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser09@example.com",
+      "telphone": "13800001109",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 109,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 110,
+      "loginName": "syncuser10",
+      "trueName": "同步用户10",
+      "title": "同步用户10",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser10@example.com",
+      "telphone": "13800001110",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 110,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 111,
+      "loginName": "syncuser11",
+      "trueName": "同步用户11",
+      "title": "同步用户11",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser11@example.com",
+      "telphone": "13800001111",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 111,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 112,
+      "loginName": "syncuser12",
+      "trueName": "同步用户12",
+      "title": "同步用户12",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser12@example.com",
+      "telphone": "13800001112",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 112,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 113,
+      "loginName": "syncuser13",
+      "trueName": "同步用户13",
+      "title": "同步用户13",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser13@example.com",
+      "telphone": "13800001113",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 113,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 114,
+      "loginName": "syncuser14",
+      "trueName": "同步用户14",
+      "title": "同步用户14",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser14@example.com",
+      "telphone": "13800001114",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 114,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 115,
+      "loginName": "syncuser15",
+      "trueName": "同步用户15",
+      "title": "同步用户15",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser15@example.com",
+      "telphone": "13800001115",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 115,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 116,
+      "loginName": "syncuser16",
+      "trueName": "同步用户16",
+      "title": "同步用户16",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser16@example.com",
+      "telphone": "13800001116",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 116,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 117,
+      "loginName": "syncuser17",
+      "trueName": "同步用户17",
+      "title": "同步用户17",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser17@example.com",
+      "telphone": "13800001117",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 117,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 118,
+      "loginName": "syncuser18",
+      "trueName": "同步用户18",
+      "title": "同步用户18",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser18@example.com",
+      "telphone": "13800001118",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 118,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 119,
+      "loginName": "syncuser19",
+      "trueName": "同步用户19",
+      "title": "同步用户19",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser19@example.com",
+      "telphone": "13800001119",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 119,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 120,
+      "loginName": "syncuser20",
+      "trueName": "同步用户20",
+      "title": "同步用户20",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser20@example.com",
+      "telphone": "13800001120",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 120,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 121,
+      "loginName": "syncuser21",
+      "trueName": "同步用户21",
+      "title": "同步用户21",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser21@example.com",
+      "telphone": "13800001121",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 121,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 122,
+      "loginName": "syncuser22",
+      "trueName": "同步用户22",
+      "title": "同步用户22",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser22@example.com",
+      "telphone": "13800001122",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 122,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 123,
+      "loginName": "syncuser23",
+      "trueName": "同步用户23",
+      "title": "同步用户23",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser23@example.com",
+      "telphone": "13800001123",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 123,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 124,
+      "loginName": "syncuser24",
+      "trueName": "同步用户24",
+      "title": "同步用户24",
+      "departmentId": 10002,
+      "gender": 2,
+      "email": "syncuser24@example.com",
+      "telphone": "13800001124",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        3
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 3,
+          "groupName": "产品组"
+        }
+      ],
+      "userGroupNames": [
+        "产品组"
+      ],
+      "roles": [
+        {
+          "roleId": 3,
+          "roleCode": "PM",
+          "roleName": "产品人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10002,
+        "departmentName": "产品运营"
+      },
+      "departmentPath": "/总部/产品运营",
+      "depIdInSecondLevel": 10002,
+      "depNameInSecondLevel": "产品运营",
+      "extraClasses": "",
+      "key": 124,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    },
+    {
+      "userId": 125,
+      "loginName": "syncuser25",
+      "trueName": "同步用户25",
+      "title": "同步用户25",
+      "departmentId": 10001,
+      "gender": 1,
+      "email": "syncuser25@example.com",
+      "telphone": "13800001125",
+      "userState": 1,
+      "loginType": 1,
+      "position": "联调用户",
+      "workKind": "",
+      "workPhone": "",
+      "address": "",
+      "areaCode": "",
+      "birthday": "",
+      "certNumber": "",
+      "tenantMgr": false,
+      "allowUpdateCert": 0,
+      "userGroupIds": [
+        2
+      ],
+      "userGroupInfos": [
+        {
+          "groupId": 2,
+          "groupName": "研发组"
+        }
+      ],
+      "userGroupNames": [
+        "研发组"
+      ],
+      "roles": [
+        {
+          "roleId": 2,
+          "roleCode": "DEV",
+          "roleName": "研发人员"
+        }
+      ],
+      "managementDepartments": [],
+      "departmentInfo": {
+        "departmentId": 10001,
+        "departmentName": "研发中心"
+      },
+      "departmentPath": "/总部/研发中心",
+      "depIdInSecondLevel": 10001,
+      "depNameInSecondLevel": "研发中心",
+      "extraClasses": "",
+      "key": 125,
+      "irisInfo": "",
+      "fingerprintInfo": "",
+      "copKeyInfo": "",
+      "accountLockState": "0",
+      "accountExpireTime": "",
+      "passWord": ""
+    }
+  ],
+  "roles": [
+    {
+      "roleId": 1,
+      "roleCode": "ADMIN",
+      "roleName": "超级管理员",
+      "permissions": [
+        "*",
+        "100000:function:qianxun",
+        "100000:function:agentAdmin"
+      ]
+    },
+    {
+      "roleId": 2,
+      "roleCode": "DEV",
+      "roleName": "研发人员",
+      "permissions": [
+        "100000:function:qianxun",
+        "space:read",
+        "space:write",
+        "chat:use",
+        "registry:read",
+        "material:read",
+        "material:write"
+      ]
+    },
+    {
+      "roleId": 3,
+      "roleCode": "PM",
+      "roleName": "产品人员",
+      "permissions": [
+        "100000:function:qianxun",
+        "space:read",
+        "chat:use",
+        "registry:read",
+        "material:read"
+      ]
+    },
+    {
+      "roleId": 4,
+      "roleCode": "QIANXUN_ADMIN",
+      "roleName": "千寻管理员",
+      "permissions": [
+        "100000:function:qianxun",
+        "100000:function:agentAdmin"
+      ]
+    }
+  ],
+  "menus": [
+    {
+      "menuId": 1,
+      "menuCode": "chat",
+      "menuName": "对话",
+      "path": "/",
+      "permission": "chat:use"
+    },
+    {
+      "menuId": 2,
+      "menuCode": "workplace",
+      "menuName": "工作台",
+      "path": "/workplace",
+      "permission": "space:read"
+    },
+    {
+      "menuId": 3,
+      "menuCode": "market",
+      "menuName": "智能体市场",
+      "path": "/market",
+      "permission": "registry:read"
+    }
+  ]
+}
