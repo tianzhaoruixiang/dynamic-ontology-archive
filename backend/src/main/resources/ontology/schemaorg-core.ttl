@@ -23,6 +23,7 @@ archive:searchable a owl:AnnotationProperty .
 
 schema:name a owl:DatatypeProperty ;
     rdfs:label "显示名" ;
+    rdfs:comment "显示名" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -36,6 +37,7 @@ schema:name a owl:DatatypeProperty ;
 
 schema:alternateName a owl:DatatypeProperty ;
     rdfs:label "别名" ;
+    rdfs:comment "别名" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -48,6 +50,7 @@ schema:alternateName a owl:DatatypeProperty ;
 
 schema:additionalName a owl:DatatypeProperty ;
     rdfs:label "附加名" ;
+    rdfs:comment "附加名" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person ;
     archive:valueType "string" ;
@@ -59,6 +62,7 @@ schema:additionalName a owl:DatatypeProperty ;
 
 schema:givenName a owl:DatatypeProperty ;
     rdfs:label "名" ;
+    rdfs:comment "名" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person ;
     archive:valueType "string" ;
@@ -70,6 +74,7 @@ schema:givenName a owl:DatatypeProperty ;
 
 schema:familyName a owl:DatatypeProperty ;
     rdfs:label "姓" ;
+    rdfs:comment "姓" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person ;
     archive:valueType "string" ;
@@ -81,6 +86,7 @@ schema:familyName a owl:DatatypeProperty ;
 
 schema:gender a owl:DatatypeProperty ;
     rdfs:label "性别" ;
+    rdfs:comment "性别" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person ;
     archive:valueType "string" ;
@@ -92,6 +98,7 @@ schema:gender a owl:DatatypeProperty ;
 
 schema:birthDate a owl:DatatypeProperty ;
     rdfs:label "出生日期" ;
+    rdfs:comment "出生日期" ;
     rdfs:range xsd:date ;
     archive:appliesTo schema:Person ;
     archive:valueType "date" ;
@@ -103,6 +110,7 @@ schema:birthDate a owl:DatatypeProperty ;
 
 schema:nationality a owl:DatatypeProperty ;
     rdfs:label "国籍" ;
+    rdfs:comment "国籍" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person ;
     archive:valueType "string" ;
@@ -114,6 +122,7 @@ schema:nationality a owl:DatatypeProperty ;
 
 schema:email a owl:DatatypeProperty ;
     rdfs:label "邮箱" ;
+    rdfs:comment "邮箱" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -125,6 +134,7 @@ schema:email a owl:DatatypeProperty ;
 
 schema:telephone a owl:DatatypeProperty ;
     rdfs:label "电话" ;
+    rdfs:comment "电话" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -136,6 +146,7 @@ schema:telephone a owl:DatatypeProperty ;
 
 schema:identifier a owl:DatatypeProperty ;
     rdfs:label "标识" ;
+    rdfs:comment "标识" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -147,6 +158,7 @@ schema:identifier a owl:DatatypeProperty ;
 
 schema:jobTitle a owl:DatatypeProperty ;
     rdfs:label "职务" ;
+    rdfs:comment "职务" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person ;
     archive:valueType "string" ;
@@ -158,6 +170,7 @@ schema:jobTitle a owl:DatatypeProperty ;
 
 schema:worksFor a owl:ObjectProperty ;
     rdfs:label "任职机构" ;
+    rdfs:comment "任职机构" ;
     rdfs:range schema:Organization ;
     archive:appliesTo schema:Person ;
     archive:valueType "object" ;
@@ -169,6 +182,7 @@ schema:worksFor a owl:ObjectProperty ;
 
 schema:affiliation a owl:ObjectProperty ;
     rdfs:label "所属机构" ;
+    rdfs:comment "所属机构" ;
     rdfs:range schema:Organization ;
     archive:appliesTo schema:Person ;
     archive:valueType "object" ;
@@ -180,6 +194,7 @@ schema:affiliation a owl:ObjectProperty ;
 
 schema:alumniOf a owl:ObjectProperty ;
     rdfs:label "毕业院校" ;
+    rdfs:comment "毕业院校" ;
     rdfs:range schema:EducationalOrganization ;
     archive:appliesTo schema:Person ;
     archive:valueType "object" ;
@@ -191,6 +206,7 @@ schema:alumniOf a owl:ObjectProperty ;
 
 schema:knowsAbout a owl:DatatypeProperty ;
     rdfs:label "专长或业务领域" ;
+    rdfs:comment "专长或业务领域" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -203,6 +219,7 @@ schema:knowsAbout a owl:DatatypeProperty ;
 
 schema:knowsLanguage a owl:DatatypeProperty ;
     rdfs:label "语言" ;
+    rdfs:comment "语言" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person ;
     archive:valueType "string" ;
@@ -215,6 +232,7 @@ schema:knowsLanguage a owl:DatatypeProperty ;
 
 schema:address a owl:DatatypeProperty ;
     rdfs:label "地址" ;
+    rdfs:comment "地址" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -226,6 +244,7 @@ schema:address a owl:DatatypeProperty ;
 
 schema:description a owl:DatatypeProperty ;
     rdfs:label "简介" ;
+    rdfs:comment "简介" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -237,6 +256,7 @@ schema:description a owl:DatatypeProperty ;
 
 schema:image a owl:DatatypeProperty ;
     rdfs:label "头像或照片" ;
+    rdfs:comment "头像或照片" ;
     rdfs:range xsd:anyURI ;
     archive:appliesTo schema:Person ;
     archive:valueType "url" ;
@@ -248,6 +268,7 @@ schema:image a owl:DatatypeProperty ;
 
 schema:url a owl:DatatypeProperty ;
     rdfs:label "主页" ;
+    rdfs:comment "主页" ;
     rdfs:range xsd:anyURI ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "url" ;
@@ -259,6 +280,7 @@ schema:url a owl:DatatypeProperty ;
 
 schema:sameAs a owl:DatatypeProperty ;
     rdfs:label "外部同一实体链接" ;
+    rdfs:comment "外部同一实体链接" ;
     rdfs:range xsd:anyURI ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "url" ;
@@ -271,6 +293,7 @@ schema:sameAs a owl:DatatypeProperty ;
 
 schema:award a owl:DatatypeProperty ;
     rdfs:label "奖项" ;
+    rdfs:comment "奖项" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
@@ -283,6 +306,7 @@ schema:award a owl:DatatypeProperty ;
 
 archive:sourceDocument a owl:ObjectProperty ;
     rdfs:label "关联来源" ;
+    rdfs:comment "关联来源" ;
     rdfs:range archive:SourceDocument ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "object" ;
@@ -295,6 +319,7 @@ archive:sourceDocument a owl:ObjectProperty ;
 
 schema:legalName a owl:DatatypeProperty ;
     rdfs:label "法定名称" ;
+    rdfs:comment "法定名称" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Organization ;
     archive:valueType "string" ;
@@ -306,6 +331,7 @@ schema:legalName a owl:DatatypeProperty ;
 
 schema:taxID a owl:DatatypeProperty ;
     rdfs:label "税号" ;
+    rdfs:comment "税号" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Organization ;
     archive:valueType "string" ;
@@ -317,6 +343,7 @@ schema:taxID a owl:DatatypeProperty ;
 
 schema:leiCode a owl:DatatypeProperty ;
     rdfs:label "LEI 编码" ;
+    rdfs:comment "LEI 编码" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Organization ;
     archive:valueType "string" ;
@@ -328,6 +355,7 @@ schema:leiCode a owl:DatatypeProperty ;
 
 schema:duns a owl:DatatypeProperty ;
     rdfs:label "DUNS 编码" ;
+    rdfs:comment "DUNS 编码" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Organization ;
     archive:valueType "string" ;
@@ -339,6 +367,7 @@ schema:duns a owl:DatatypeProperty ;
 
 schema:legalAddress a owl:DatatypeProperty ;
     rdfs:label "注册地址" ;
+    rdfs:comment "注册地址" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Organization ;
     archive:valueType "string" ;
@@ -350,6 +379,7 @@ schema:legalAddress a owl:DatatypeProperty ;
 
 schema:foundingDate a owl:DatatypeProperty ;
     rdfs:label "成立日期" ;
+    rdfs:comment "成立日期" ;
     rdfs:range xsd:date ;
     archive:appliesTo schema:Organization ;
     archive:valueType "date" ;
@@ -361,6 +391,7 @@ schema:foundingDate a owl:DatatypeProperty ;
 
 schema:dissolutionDate a owl:DatatypeProperty ;
     rdfs:label "注销日期" ;
+    rdfs:comment "注销日期" ;
     rdfs:range xsd:date ;
     archive:appliesTo schema:Organization ;
     archive:valueType "date" ;
@@ -372,6 +403,7 @@ schema:dissolutionDate a owl:DatatypeProperty ;
 
 schema:founder a owl:ObjectProperty ;
     rdfs:label "创始人" ;
+    rdfs:comment "创始人" ;
     rdfs:range [ a owl:Class ; owl:unionOf ( schema:Person schema:Organization ) ] ;
     archive:appliesTo schema:Organization ;
     archive:valueType "object" ;
@@ -384,6 +416,7 @@ schema:founder a owl:ObjectProperty ;
 
 schema:employee a owl:ObjectProperty ;
     rdfs:label "员工" ;
+    rdfs:comment "员工" ;
     rdfs:range schema:Person ;
     archive:appliesTo schema:Organization ;
     archive:valueType "object" ;
@@ -396,6 +429,7 @@ schema:employee a owl:ObjectProperty ;
 
 schema:member a owl:ObjectProperty ;
     rdfs:label "成员" ;
+    rdfs:comment "成员" ;
     rdfs:range [ a owl:Class ; owl:unionOf ( schema:Person schema:Organization ) ] ;
     archive:appliesTo schema:Organization ;
     archive:valueType "object" ;
@@ -408,6 +442,7 @@ schema:member a owl:ObjectProperty ;
 
 schema:alumni a owl:ObjectProperty ;
     rdfs:label "校友" ;
+    rdfs:comment "校友" ;
     rdfs:range schema:Person ;
     archive:appliesTo schema:Organization ;
     archive:valueType "object" ;
@@ -420,6 +455,7 @@ schema:alumni a owl:ObjectProperty ;
 
 schema:parentOrganization a owl:ObjectProperty ;
     rdfs:label "上级机构" ;
+    rdfs:comment "上级机构" ;
     rdfs:range schema:Organization ;
     archive:appliesTo schema:Organization ;
     archive:valueType "object" ;
@@ -431,6 +467,7 @@ schema:parentOrganization a owl:ObjectProperty ;
 
 schema:subOrganization a owl:ObjectProperty ;
     rdfs:label "下级机构" ;
+    rdfs:comment "下级机构" ;
     rdfs:range schema:Organization ;
     archive:appliesTo schema:Organization ;
     archive:valueType "object" ;
@@ -443,6 +480,7 @@ schema:subOrganization a owl:ObjectProperty ;
 
 schema:department a owl:ObjectProperty ;
     rdfs:label "内设部门" ;
+    rdfs:comment "内设部门" ;
     rdfs:range schema:Organization ;
     archive:appliesTo schema:Organization ;
     archive:valueType "object" ;
@@ -455,6 +493,7 @@ schema:department a owl:ObjectProperty ;
 
 schema:location a owl:DatatypeProperty ;
     rdfs:label "所在地" ;
+    rdfs:comment "所在地" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Organization ;
     archive:valueType "string" ;
@@ -466,6 +505,7 @@ schema:location a owl:DatatypeProperty ;
 
 schema:areaServed a owl:DatatypeProperty ;
     rdfs:label "服务区域" ;
+    rdfs:comment "服务区域" ;
     rdfs:range xsd:string ;
     archive:appliesTo schema:Organization ;
     archive:valueType "string" ;
@@ -477,6 +517,7 @@ schema:areaServed a owl:DatatypeProperty ;
 
 schema:logo a owl:DatatypeProperty ;
     rdfs:label "标识图案" ;
+    rdfs:comment "标识图案" ;
     rdfs:range xsd:anyURI ;
     archive:appliesTo schema:Organization ;
     archive:valueType "url" ;

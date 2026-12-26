@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-@RestControllerAdvice
+@RestControllerAdvice(assignableTypes = OntologyController.class)
 public class OntologyExceptionHandler {
     @ExceptionHandler({IllegalArgumentException.class, OntologyException.class})
     public ResponseEntity<Map<String, Object>> handle(RuntimeException ex) {

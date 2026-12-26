@@ -4,6 +4,7 @@ public record UiProperty(
     String iri,
     String name,
     String label,
+    String description,
     String valueType,
     boolean multiValued,
     boolean required,

@@ -1,5 +1,6 @@
 package com.archive.ontology;
 
+import org.apache.jena.vocabulary.OWL;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -107,6 +108,47 @@ class OntologyServiceTest {
             "https://schema.org/foundingDate").valueType());
         assertEquals("object", property(service.uiSchema("Organization"),
             "https://schema.org/parentOrganization").valueType());
+    }
+
+    @Test
+    void uiPropertyIncludesDescription() {
+        OntologyService service = OntologyService.loadDefault();
+        UiProperty name = property(service.uiSchema("Person"), "https://schema.org/name");
+        assertNotNull(name.description());
+        assertFalse(name.description().isBlank());
+        UiProperty orgName = property(service.uiSchema("Organization"), "https://schema.org/name");
+        assertNotNull(orgName.description());
+        assertFalse(orgName.description().isBlank());
+    }
+
+    @Test
+    void failedPublishCanBeRecoveredAndLaterValidPublishSucceeds() {
+        OntologyService service = OntologyService.loadDefault();
+        String versionBefore = service.uiSchema("Person").version();
+        service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
+            " ", "string", false);
+        assertThrows(RuntimeException.class, service::publish);
+        assertEquals(versionBefore, service.uiSchema("Person").version());
+
+        service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
+            "风险等级", "string", false);
+        service.publish();
+        UiSchema schema = service.uiSchema("Person");
+        assertNotEquals(versionBefore, schema.version());
+        assertTrue(schema.properties().stream()
+            .anyMatch(p -> p.iri().endsWith("riskLevel") && p.label().equals("风险等级")));
+    }
+
+    @Test
+    void inconsistentDraftDoesNotPublish() {
+        OntologyService service = OntologyService.loadDefault();
+        String versionBefore = service.uiSchema("Person").version();
+        service.mutateDraft(model -> model.add(OWL.Thing, OWL.equivalentClass, OWL.Nothing));
+        assertThrows(RuntimeException.class, service::publish);
+        UiSchema schema = service.uiSchema("Person");
+        assertEquals(versionBefore, schema.version());
+        assertTrue(schema.properties().stream()
+            .anyMatch(p -> p.iri().equals("https://schema.org/name")));
     }
 
     private static UiProperty property(UiSchema schema, String iri) {

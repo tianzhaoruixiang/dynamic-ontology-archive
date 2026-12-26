@@ -1,7 +1,6 @@
 package com.archive.ontology;
 
-import org.apache.jena.ontology.OntModel;
-import org.apache.jena.ontology.OntModelSpec;
+import openllet.owlapi.OpenlletReasonerFactory;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Property;
@@ -15,7 +14,15 @@ import org.apache.jena.vocabulary.OWL;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
 import org.apache.jena.vocabulary.XSD;
+import org.semanticweb.owlapi.apibinding.OWLManager;
+import org.semanticweb.owlapi.io.StreamDocumentSource;
+import org.semanticweb.owlapi.model.OWLClass;
+import org.semanticweb.owlapi.model.OWLOntology;
+import org.semanticweb.owlapi.model.OWLOntologyManager;
+import org.semanticweb.owlapi.reasoner.OWLReasoner;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -24,6 +31,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 
 public class OntologyService {
     public static final String SCHEMA_NS = "https://schema.org/";
@@ -125,8 +133,10 @@ public class OntologyService {
         draft.add(property, RDF.type, objectProperty ? OWL.ObjectProperty : OWL.DatatypeProperty);
         if (label != null) {
             draft.removeAll(property, RDFS.label, null);
+            draft.removeAll(property, RDFS.comment, null);
             if (!label.isBlank()) {
                 draft.add(property, RDFS.label, label);
+                draft.add(property, RDFS.comment, label);
             }
         }
         draft.removeAll(property, RDFS.range, null);
@@ -147,11 +157,20 @@ public class OntologyService {
     }
 
     public synchronized void publish() {
-        validateDraft(draft);
-        checkConsistency(draft);
+        try {
+            validateDraft(draft);
+            checkConsistency(draft);
+        } catch (RuntimeException ex) {
+            this.draft = copy(published);
+            throw ex;
+        }
         this.published = copy(draft);
         this.draft = copy(published);
         this.version = Integer.toString(Integer.parseInt(version) + 1);
+    }
+
+    synchronized void mutateDraft(Consumer<Model> mutator) {
+        mutator.accept(draft);
     }
 
     private void validateDraft(Model model) {
@@ -172,11 +191,6 @@ public class OntologyService {
     }
 
     private void checkConsistency(Model model) {
-        OntModel ont = ModelFactory.createOntologyModel(OntModelSpec.OWL_MEM_MICRO_RULE_INF, model);
-        var report = ont.validate();
-        if (!report.isValid()) {
-            throw new OntologyException("ontology consistency check failed");
-        }
         for (Resource property : propertiesOf(model)) {
             boolean datatype = property.hasProperty(RDF.type, OWL.DatatypeProperty);
             boolean object = property.hasProperty(RDF.type, OWL.ObjectProperty);
@@ -194,12 +208,41 @@ public class OntologyService {
                 }
             }
         }
+        checkWithOpenllet(model);
+    }
+
+    private void checkWithOpenllet(Model model) {
+        OWLOntologyManager manager = OWLManager.createOWLOntologyManager();
+        OWLReasoner reasoner = null;
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            model.write(out, "RDF/XML");
+            OWLOntology ontology = manager.loadOntologyFromOntologyDocument(
+                new StreamDocumentSource(new ByteArrayInputStream(out.toByteArray())));
+            reasoner = OpenlletReasonerFactory.getInstance().createReasoner(ontology);
+            if (!reasoner.isConsistent()) {
+                throw new OntologyException("ontology consistency check failed");
+            }
+            for (OWLClass owlClass : ontology.getClassesInSignature()) {
+                if (!owlClass.isOWLThing() && !owlClass.isOWLNothing() && !reasoner.isSatisfiable(owlClass)) {
+                    throw new OntologyException("unsatisfiable class: " + owlClass.getIRI());
+                }
+            }
+        } catch (OntologyException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new OntologyException("ontology consistency check failed: " + ex.getMessage());
+        } finally {
+            if (reasoner != null) {
+                reasoner.dispose();
+            }
+        }
     }
 
     private UiProperty toUiProperty(Model model, Resource property) {
         String iri = property.getURI();
         String name = localName(iri);
         String label = stringValue(property, RDFS.label, name);
+        String description = stringValue(property, RDFS.comment, label);
         String valueType = stringValue(property, valueTypeProp, inferValueType(property));
         boolean multiValued = booleanValue(property, multiValuedProp, false);
         boolean required = booleanValue(property, requiredProp, SCHEMA_NS.equals(namespace(iri)) && "name".equals(name));
@@ -210,7 +253,7 @@ public class OntologyService {
         boolean showInDetail = booleanValue(property, showInDetailProp, true);
         boolean showInList = booleanValue(property, showInListProp, false);
         boolean searchable = booleanValue(property, searchableProp, false);
-        return new UiProperty(iri, name, label, valueType, multiValued, required, deprecated,
+        return new UiProperty(iri, name, label, description, valueType, multiValued, required, deprecated,
             group, order, showInDetail, showInList, searchable);
     }
 

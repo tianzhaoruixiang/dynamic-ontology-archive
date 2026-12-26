@@ -5,9 +5,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -36,7 +38,11 @@ class OntologyControllerTest {
             .andExpect(jsonPath("$.code").value(0))
             .andExpect(jsonPath("$.message").value("success"))
             .andExpect(jsonPath("$.data.type").value("Person"))
-            .andExpect(jsonPath("$.data.properties[*].iri", hasItem("https://schema.org/name")));
+            .andExpect(jsonPath("$.data.properties[*].iri", hasItem("https://schema.org/name")))
+            .andExpect(jsonPath("$.data.properties[*].iri",
+                not(hasItem("https://archive.local/ontology/archive#riskLevel"))))
+            .andExpect(jsonPath("$.data.properties[?(@.iri=='https://schema.org/name')].description")
+                .isNotEmpty());
     }
 
     @Test
@@ -53,6 +59,7 @@ class OntologyControllerTest {
     }
 
     @Test
+    @DirtiesContext
     void adminCanAddLocalPropertyAndPublish() throws Exception {
         mvc.perform(post("/api/ontology/properties")
                 .header("tgt", "mock-tgt-admin")
