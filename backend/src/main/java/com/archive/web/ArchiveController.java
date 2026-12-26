@@ -27,6 +27,18 @@ public class ArchiveController {
         this.archiveService = archiveService;
     }
 
+    @GetMapping("/api/persons")
+    @RequirePermission("archive:read")
+    public Map<String, Object> listPersons(HttpServletRequest request) {
+        return envelope(archiveService.listVisible("Person", currentUser(request)));
+    }
+
+    @GetMapping("/api/orgs")
+    @RequirePermission("archive:read")
+    public Map<String, Object> listOrgs(HttpServletRequest request) {
+        return envelope(archiveService.listVisible("Organization", currentUser(request)));
+    }
+
     @PostMapping("/api/persons")
     @RequirePermission("archive:write")
     public Map<String, Object> createPerson(

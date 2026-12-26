@@ -1,0 +1,53 @@
+body {
+  margin: 0;
+  background: #f5f5f5;
+}
+
+.app-layout {
+  min-height: 100vh;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.brand {
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.app-header .ant-menu {
+  flex: 1;
+}
+
+.session {
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-content {
+  padding: 24px;
+}
+
+.page-card {
+  background: #fff;
+  padding: 24px;
+  border-radius: 8px;
+}
+
+.page-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.login-wrap {
+  max-width: 420px;
+  margin: 80px auto;
+}

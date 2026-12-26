@@ -1,0 +1,71 @@
+<template>
+  <a-layout class="app-layout">
+    <a-layout-header v-if="session" class="app-header">
+      <div class="brand">动态本体档案</div>
+      <a-menu theme="dark" mode="horizontal" :selected-keys="selectedKeys">
+        <a-menu-item key="persons">
+          <router-link to="/persons">人物档案</router-link>
+        </a-menu-item>
+        <a-menu-item key="orgs">
+          <router-link to="/orgs">机构档案</router-link>
+        </a-menu-item>
+        <a-menu-item v-if="canManageOntology" key="ontology">
+          <router-link to="/ontology">本体管理</router-link>
+        </a-menu-item>
+      </a-menu>
+      <div class="session">
+        <span>{{ currentUser?.trueName || session.loginName }}</span>
+        <a-button type="link" @click="logout">退出</a-button>
+      </div>
+    </a-layout-header>
+    <a-layout-content class="app-content">
+      <router-view />
+    </a-layout-content>
+  </a-layout>
+</template>
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { clearSession, fetchMe, loadSession, type CurrentUser, type Session } from './api/archive'
+
+const route = useRoute()
+const router = useRouter()
+const session = ref<Session | null>(loadSession())
+const currentUser = ref<CurrentUser | null>(null)
+
+const selectedKeys = computed(() => {
+  if (route.path.startsWith('/orgs')) return ['orgs']
+  if (route.path.startsWith('/ontology')) return ['ontology']
+  return ['persons']
+})
+
+const canManageOntology = computed(() => {
+  const user = currentUser.value
+  if (!user) return false
+  return user.roles.includes('ADMIN') || user.permissions.includes('*') || user.permissions.includes('ontology:manage')
+})
+
+async function refreshUser() {
+  session.value = loadSession()
+  if (!session.value) {
+    currentUser.value = null
+    return
+  }
+  try {
+    currentUser.value = await fetchMe()
+  } catch {
+    currentUser.value = null
+    session.value = loadSession()
+  }
+}
+
+function logout() {
+  clearSession()
+  session.value = null
+  currentUser.value = null
+  router.push('/login')
+}
+
+onMounted(refreshUser)
+watch(() => route.fullPath, refreshUser)
+</script>

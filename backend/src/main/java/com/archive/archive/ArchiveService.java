@@ -74,6 +74,23 @@ public class ArchiveService {
         return view;
     }
 
+    public synchronized List<ArchiveView> listVisible(String type, CurrentUser user) {
+        String normalizedType = requireType(type);
+        List<ArchiveView> views = new ArrayList<>();
+        for (Subject subject : subjects.values()) {
+            if (!normalizedType.equals(subject.type())) {
+                continue;
+            }
+            if (!isVisible(subject.iri(), subject, user)) {
+                continue;
+            }
+            List<ArchiveFact> facts = factsByIri.getOrDefault(subject.iri(), List.of());
+            views.add(VisibilityFilter.apply(subject.iri(), subject.type(), facts, user));
+        }
+        views.sort((left, right) -> left.iri().compareTo(right.iri()));
+        return views;
+    }
+
     private Subject requireVisible(String iri, CurrentUser user) {
         Subject subject = subjects.get(iri);
         if (subject == null) {

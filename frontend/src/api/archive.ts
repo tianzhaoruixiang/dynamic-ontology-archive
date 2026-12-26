@@ -1,0 +1,168 @@
+export type UiProperty = {
+  iri: string
+  name: string
+  label: string
+  description?: string
+  valueType: string
+  multiValued: boolean
+  required: boolean
+  deprecated: boolean
+  group: string
+  order: number
+  showInDetail: boolean
+  showInList: boolean
+  searchable: boolean
+}
+
+export type UiSchema = {
+  type: string
+  version: string
+  properties: UiProperty[]
+}
+
+export type ArchiveView = {
+  iri: string
+  type: string
+  publicValues: Record<string, unknown>
+  privateValues: Record<string, unknown>
+  adminPrivateByUser?: Record<string, Record<string, unknown>>
+}
+
+export type CurrentUser = {
+  userId: number
+  loginName: string
+  trueName: string
+  departmentId: number
+  roles: string[]
+  permissions: string[]
+}
+
+export type Session = {
+  userId: string
+  loginName: string
+  tgt: string
+}
+
+const SESSION_KEY = 'archive.session'
+
+export class ApiError extends Error {
+  status: number
+  code: number
+
+  constructor(status: number, code: number, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+export function loadSession(): Session | null {
+  const raw = localStorage.getItem(SESSION_KEY)
+  if (!raw) {
+    return null
+  }
+  try {
+    return JSON.parse(raw) as Session
+  } catch {
+    return null
+  }
+}
+
+export function saveSession(session: Session): void {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+}
+
+export function clearSession(): void {
+  localStorage.removeItem(SESSION_KEY)
+}
+
+export function encodeArchiveIri(iri: string): string {
+  return encodeURIComponent(iri)
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const session = loadSession()
+  const headers = new Headers(init.headers)
+  if (session) {
+    headers.set('userId', session.userId)
+    headers.set('loginName', session.loginName)
+    headers.set('tgt', session.tgt)
+  }
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+  const response = await fetch(path, { ...init, headers })
+  const payload = await response.json().catch(() => null)
+  if (response.status === 401 || payload?.code === 401) {
+    clearSession()
+    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
+  }
+  if (!response.ok || (payload && payload.code !== 0 && payload.code !== undefined)) {
+    throw new ApiError(
+      response.status,
+      payload?.code ?? response.status,
+      payload?.message || `请求失败 (${response.status})`
+    )
+  }
+  return (payload?.data ?? payload) as T
+}
+
+export function fetchMe(): Promise<CurrentUser> {
+  return request<CurrentUser>('/api/me')
+}
+
+export function fetchSchema(type: 'Person' | 'Organization'): Promise<UiSchema> {
+  return request<UiSchema>(`/api/ontology/schema?type=${encodeURIComponent(type)}`)
+}
+
+export function fetchArchive(iri: string): Promise<ArchiveView> {
+  return request<ArchiveView>(`/api/archives/${encodeArchiveIri(iri)}`)
+}
+
+export function putPrivate(iri: string, values: Record<string, unknown>): Promise<{ iri: string }> {
+  return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}/private`, {
+    method: 'PUT',
+    body: JSON.stringify(values)
+  })
+}
+
+export function listPersons(): Promise<ArchiveView[]> {
+  return request<ArchiveView[]>('/api/persons')
+}
+
+export function listOrgs(): Promise<ArchiveView[]> {
+  return request<ArchiveView[]>('/api/orgs')
+}
+
+export function createPerson(values: Record<string, unknown>): Promise<{ iri: string }> {
+  return request<{ iri: string }>('/api/persons', {
+    method: 'POST',
+    body: JSON.stringify(values)
+  })
+}
+
+export function createOrg(values: Record<string, unknown>): Promise<{ iri: string }> {
+  return request<{ iri: string }>('/api/orgs', {
+    method: 'POST',
+    body: JSON.stringify(values)
+  })
+}
+
+export function addOntologyProperty(body: {
+  type: string
+  iri: string
+  label: string
+  valueType: string
+  multiValued: boolean
+}): Promise<{ iri: string }> {
+  return request<{ iri: string }>('/api/ontology/properties', {
+    method: 'POST',
+    body: JSON.stringify(body)
+  })
+}
+
+export function publishOntology(): Promise<{ published: boolean }> {
+  return request<{ published: boolean }>('/api/ontology/publish', {
+    method: 'POST'
+  })
+}
