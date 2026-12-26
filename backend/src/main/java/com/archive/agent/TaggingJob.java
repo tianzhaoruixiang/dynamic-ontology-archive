@@ -16,14 +16,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class TaggingJob {
     private final ArchiveService archiveService;
@@ -31,12 +36,16 @@ public class TaggingJob {
     private final TagExpert expert;
     private final CurrentUser taskUser;
     private final double threshold;
+    private final int concurrency;
     private final int ratePerMinute;
+    private final long rateWindowMs;
     private final Path storeFile;
     private final ObjectMapper mapper;
+    private final Object persistLock = new Object();
     private final Set<String> changed = ConcurrentHashMap.newKeySet();
+    private final Set<String> successfullyTagged = ConcurrentHashMap.newKeySet();
     private final Map<String, TagReview> reviews = new ConcurrentHashMap<>();
-    private final List<Long> callTimes = new CopyOnWriteArrayList<>();
+    private final Deque<Long> callTimes = new ArrayDeque<>();
     private volatile Instant lastSuccessAt;
     private volatile TaggingRun lastRun = new TaggingRun(0, 0, 0, "idle", null);
 
@@ -46,14 +55,18 @@ public class TaggingJob {
             TagExpert expert,
             CurrentUser taskUser,
             double threshold,
+            int concurrency,
             int ratePerMinute,
+            long rateWindowMs,
             Path storeFile) {
         this.archiveService = archiveService;
         this.tagService = tagService;
         this.expert = expert;
         this.taskUser = taskUser;
         this.threshold = threshold;
+        this.concurrency = Math.max(1, concurrency);
         this.ratePerMinute = Math.max(1, ratePerMinute);
+        this.rateWindowMs = Math.max(1L, rateWindowMs);
         this.storeFile = storeFile;
         this.mapper = new ObjectMapper()
             .registerModule(new JavaTimeModule())
@@ -63,6 +76,7 @@ public class TaggingJob {
         if (storeFile != null) {
             load();
         }
+        seedNeverTaggedSubjects();
     }
 
     public static TaggingJob inMemory(
@@ -71,7 +85,22 @@ public class TaggingJob {
             TagExpert expert,
             CurrentUser taskUser,
             double threshold) {
-        return new TaggingJob(archiveService, tagService, expert, taskUser, threshold, 10_000, null);
+        return new TaggingJob(
+            archiveService, tagService, expert, taskUser, threshold, 2, 10_000, 60_000L, null);
+    }
+
+    public static TaggingJob inMemory(
+            ArchiveService archiveService,
+            TagService tagService,
+            TagExpert expert,
+            CurrentUser taskUser,
+            double threshold,
+            int concurrency,
+            int ratePerMinute,
+            long rateWindowMs) {
+        return new TaggingJob(
+            archiveService, tagService, expert, taskUser, threshold,
+            concurrency, ratePerMinute, rateWindowMs, null);
     }
 
     public static TaggingJob persistent(
@@ -82,9 +111,21 @@ public class TaggingJob {
             double threshold,
             int ratePerMinute,
             Path dataDir) {
+        return persistent(archiveService, tagService, expert, taskUser, threshold, 2, ratePerMinute, dataDir);
+    }
+
+    public static TaggingJob persistent(
+            ArchiveService archiveService,
+            TagService tagService,
+            TagExpert expert,
+            CurrentUser taskUser,
+            double threshold,
+            int concurrency,
+            int ratePerMinute,
+            Path dataDir) {
         return new TaggingJob(
-            archiveService, tagService, expert, taskUser, threshold, ratePerMinute,
-            dataDir.resolve("tagging.json"));
+            archiveService, tagService, expert, taskUser, threshold,
+            concurrency, ratePerMinute, 60_000L, dataDir.resolve("tagging.json"));
     }
 
     public void markChanged(String iri) {
@@ -95,43 +136,81 @@ public class TaggingJob {
         persist();
     }
 
+    public synchronized void seedNeverTaggedSubjects() {
+        for (String iri : archiveService.subjectIris()) {
+            if (!successfullyTagged.contains(iri)) {
+                changed.add(iri);
+            }
+        }
+        persist();
+    }
+
     public synchronized TaggingRun runOnce() {
         return runOnce(taskUser);
     }
 
     public synchronized TaggingRun runOnce(CurrentUser triggerUser) {
-        CurrentUser actor = triggerUser == null ? taskUser : triggerUser;
+        seedNeverTaggedSubjects();
         List<String> batch = new ArrayList<>(changed);
         batch.sort(String::compareTo);
-        int processed = 0;
-        int autoApplied = 0;
-        int pendingReview = 0;
+        AtomicInteger processed = new AtomicInteger();
+        AtomicInteger autoApplied = new AtomicInteger();
+        AtomicInteger pendingReview = new AtomicInteger();
+        AtomicInteger failures = new AtomicInteger();
+        String[] firstError = new String[1];
+        ExecutorService pool = Executors.newFixedThreadPool(concurrency);
         try {
+            List<Future<?>> futures = new ArrayList<>();
             for (String iri : batch) {
-                if (!archiveService.hasSubject(iri)) {
-                    changed.remove(iri);
-                    continue;
-                }
-                ApplyStats publicStats = tagLayer(iri, "public", null, actor);
-                autoApplied += publicStats.autoApplied();
-                pendingReview += publicStats.pendingReview();
-                for (Long ownerId : archiveService.privateOwnerIds(iri)) {
-                    CurrentUser owner = ownerUser(ownerId);
-                    ApplyStats privateStats = tagLayer(iri, "private", ownerId, owner);
-                    autoApplied += privateStats.autoApplied();
-                    pendingReview += privateStats.pendingReview();
-                }
-                processed++;
-                changed.remove(iri);
+                futures.add(pool.submit(() -> {
+                    try {
+                        if (!archiveService.hasSubject(iri)) {
+                            changed.remove(iri);
+                            return;
+                        }
+                        ApplyStats publicStats = tagLayer(iri, "public", null, taskUser);
+                        autoApplied.addAndGet(publicStats.autoApplied());
+                        pendingReview.addAndGet(publicStats.pendingReview());
+                        for (Long ownerId : archiveService.privateOwnerIds(iri)) {
+                            CurrentUser owner = ownerUser(ownerId);
+                            ApplyStats privateStats = tagLayer(iri, "private", ownerId, owner);
+                            autoApplied.addAndGet(privateStats.autoApplied());
+                            pendingReview.addAndGet(privateStats.pendingReview());
+                        }
+                        processed.incrementAndGet();
+                        successfullyTagged.add(iri);
+                        changed.remove(iri);
+                    } catch (RuntimeException ex) {
+                        failures.incrementAndGet();
+                        synchronized (firstError) {
+                            if (firstError[0] == null) {
+                                firstError[0] = ex.getMessage();
+                            }
+                        }
+                    }
+                }));
+            }
+            for (Future<?> future : futures) {
+                future.get();
+            }
+            if (failures.get() > 0) {
+                lastRun = new TaggingRun(
+                    processed.get(), autoApplied.get(), pendingReview.get(), "failed", firstError[0]);
+                persist();
+                return lastRun;
             }
             lastSuccessAt = Instant.now();
-            lastRun = new TaggingRun(processed, autoApplied, pendingReview, "completed", null);
+            lastRun = new TaggingRun(
+                processed.get(), autoApplied.get(), pendingReview.get(), "completed", null);
             persist();
             return lastRun;
-        } catch (RuntimeException ex) {
-            lastRun = new TaggingRun(processed, autoApplied, pendingReview, "failed", ex.getMessage());
+        } catch (Exception ex) {
+            lastRun = new TaggingRun(
+                processed.get(), autoApplied.get(), pendingReview.get(), "failed", ex.getMessage());
             persist();
             return lastRun;
+        } finally {
+            pool.shutdownNow();
         }
     }
 
@@ -156,11 +235,12 @@ public class TaggingJob {
 
     public synchronized TagReview approve(String id, CurrentUser user) {
         TagReview review = requirePending(id);
-        Tag tag = tagService.findByName(review.tagName());
+        CurrentUser owner = tagOwner(review.layer(), review.ownerUserId());
+        Tag tag = tagService.findByNameOwnedBy(review.tagName(), owner.userId());
         if (tag == null) {
-            tag = tagService.createAuto(review.tagName(), taskUser);
+            tag = tagService.createAuto(review.tagName(), owner);
         }
-        tagService.applyAutoTag(review.archiveIri(), tag.id(), review.layer(), review.ownerUserId(), user);
+        tagService.applyAutoTag(review.archiveIri(), tag.id(), review.layer(), review.ownerUserId(), owner);
         TagReview decided = withStatus(review, "approved");
         reviews.put(id, decided);
         persist();
@@ -169,6 +249,7 @@ public class TaggingJob {
 
     public synchronized TagReview reject(String id, CurrentUser user) {
         TagReview review = requirePending(id);
+        tagService.suppress(review.archiveIri(), review.tagName(), review.layer(), review.ownerUserId());
         TagReview decided = withStatus(review, "rejected");
         reviews.put(id, decided);
         persist();
@@ -187,8 +268,12 @@ public class TaggingJob {
         return Set.copyOf(changed);
     }
 
+    public CurrentUser taskUser() {
+        return taskUser;
+    }
+
     private ApplyStats tagLayer(String iri, String layer, Long ownerUserId, CurrentUser reader) {
-        throttle();
+        acquireRate();
         Map<String, Object> properties = visibleProperties(iri, layer, ownerUserId);
         List<String> existing = tagService.assignedTagNames(iri, layer, ownerUserId, reader);
         TagCall call = new TagCall(
@@ -212,6 +297,7 @@ public class TaggingJob {
         }
         int autoApplied = 0;
         int pendingReview = 0;
+        CurrentUser owner = tagOwner(layer, ownerUserId);
         for (JsonNode item : tagsNode) {
             String name = text(item, "name");
             double confidence = item.path("confidence").asDouble(0);
@@ -226,9 +312,9 @@ public class TaggingJob {
                 continue;
             }
             if (confidence >= threshold) {
-                Tag tag = tagService.findByName(name);
+                Tag tag = tagService.findByNameOwnedBy(name, owner.userId());
                 if (tag == null) {
-                    tag = tagService.createAuto(name, taskUser);
+                    tag = tagService.createAuto(name, owner);
                 }
                 tagService.applyAutoTag(iri, tag.id(), layer, ownerUserId, reader);
                 autoApplied++;
@@ -267,20 +353,27 @@ public class TaggingJob {
         }
     }
 
-    private void throttle() {
-        long now = System.currentTimeMillis();
-        callTimes.removeIf(time -> now - time > 60_000);
-        if (callTimes.size() >= ratePerMinute) {
-            long wait = 60_000 - (now - callTimes.get(0));
-            if (wait > 0) {
+    private void acquireRate() {
+        synchronized (callTimes) {
+            while (true) {
+                long now = System.currentTimeMillis();
+                while (!callTimes.isEmpty() && now - callTimes.peekFirst() >= rateWindowMs) {
+                    callTimes.removeFirst();
+                }
+                if (callTimes.size() < ratePerMinute) {
+                    callTimes.addLast(now);
+                    callTimes.notifyAll();
+                    return;
+                }
+                long waitMs = rateWindowMs - (now - callTimes.peekFirst());
                 try {
-                    Thread.sleep(Math.min(wait, 50));
+                    callTimes.wait(Math.max(1L, waitMs));
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
+                    throw new AgentExpertException("tag expert rate limit interrupted", ex);
                 }
             }
         }
-        callTimes.add(System.currentTimeMillis());
     }
 
     private TagReview requirePending(String id) {
@@ -295,6 +388,13 @@ public class TaggingJob {
         return new TagReview(
             review.id(), review.archiveIri(), review.tagName(), review.layer(), review.ownerUserId(),
             review.confidence(), review.evidence(), review.newTag(), status, review.createdAt());
+    }
+
+    private CurrentUser tagOwner(String layer, Long ownerUserId) {
+        if ("private".equals(layer) && ownerUserId != null) {
+            return ownerUser(ownerUserId);
+        }
+        return taskUser;
     }
 
     private CurrentUser ownerUser(long userId) {
@@ -323,10 +423,12 @@ public class TaggingJob {
         if (storeFile == null) {
             return;
         }
+        synchronized (persistLock) {
         try {
             Files.createDirectories(storeFile.getParent());
             StoreSnapshot snapshot = new StoreSnapshot();
             snapshot.changed = new ArrayList<>(changed);
+            snapshot.successfullyTagged = new ArrayList<>(successfullyTagged);
             snapshot.lastSuccessAt = lastSuccessAt == null ? null : lastSuccessAt.toString();
             snapshot.reviews = new ArrayList<>(reviews.values());
             Path temp = storeFile.resolveSibling(storeFile.getFileName() + ".tmp");
@@ -334,6 +436,7 @@ public class TaggingJob {
             atomicReplace(temp, storeFile);
         } catch (IOException ex) {
             throw new IllegalStateException("failed to persist tagging state: " + ex.getMessage(), ex);
+        }
         }
     }
 
@@ -345,8 +448,12 @@ public class TaggingJob {
             StoreSnapshot snapshot = mapper.readValue(storeFile.toFile(), StoreSnapshot.class);
             changed.clear();
             reviews.clear();
+            successfullyTagged.clear();
             if (snapshot.changed != null) {
                 changed.addAll(snapshot.changed);
+            }
+            if (snapshot.successfullyTagged != null) {
+                successfullyTagged.addAll(snapshot.successfullyTagged);
             }
             if (snapshot.lastSuccessAt != null && !snapshot.lastSuccessAt.isBlank()) {
                 lastSuccessAt = Instant.parse(snapshot.lastSuccessAt);
@@ -374,6 +481,7 @@ public class TaggingJob {
 
     private static final class StoreSnapshot {
         public List<String> changed;
+        public List<String> successfullyTagged;
         public String lastSuccessAt;
         public List<TagReview> reviews;
     }

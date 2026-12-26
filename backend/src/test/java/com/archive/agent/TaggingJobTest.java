@@ -7,6 +7,8 @@ import com.archive.tag.Tag;
 import com.archive.tag.TagService;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -129,6 +131,134 @@ class TaggingJobTest {
         assertEquals(1, calls.get());
         assertTrue(fx.tags.visibleTags(fx.iri, fx.admin).isEmpty());
         assertTrue(fx.job.changedSubjects().contains(fx.iri));
+    }
+
+    @Test
+    void privateAutoTagsAreOwnedByLayerOwnerAndPublicAutoTagsByTaskIdentity() {
+        Fixture fx = layeredFixture(request -> """
+            {"tags":[{"name":"重点关注","newTag":true,"confidence":0.95,"evidence":"layer"}]}
+            """);
+        fx.archives.putPrivate(fx.iri, Map.of("https://schema.org/telephone", "13800000009"), fx.zhangsan);
+        fx.job.markChanged(fx.iri);
+        fx.job.runOnce();
+        List<com.archive.tag.VisibleArchiveTag> zhangsanTags = fx.tags.visibleArchiveTags(fx.iri, fx.zhangsan);
+        com.archive.tag.VisibleArchiveTag privateTag = zhangsanTags.stream()
+            .filter(tag -> "private".equals(tag.layer()))
+            .findFirst()
+            .orElseThrow();
+        assertEquals(fx.zhangsan.userId(), privateTag.ownerUserId());
+        assertEquals(fx.zhangsan.userId(), privateTag.assignmentOwnerUserId());
+        assertTrue(fx.tags.canSee(privateTag.id(), fx.zhangsan));
+        List<com.archive.tag.VisibleArchiveTag> adminTags = fx.tags.visibleArchiveTags(fx.iri, fx.admin);
+        com.archive.tag.VisibleArchiveTag publicTag = adminTags.stream()
+            .filter(tag -> "public".equals(tag.layer()))
+            .findFirst()
+            .orElseThrow();
+        assertEquals(fx.admin.userId(), publicTag.ownerUserId());
+        assertTrue(publicTag.assignmentOwnerUserId() == null);
+    }
+
+    @Test
+    void rejectingTagReviewSuppressesLaterAutoApplyUntilHumanRetags() {
+        Fixture fx = layeredFixture(request -> """
+            {"tags":[{"name":"待确认","newTag":true,"confidence":0.40,"evidence":"弱依据"}]}
+            """);
+        fx.job.markChanged(fx.iri);
+        fx.job.runOnce();
+        TagReview review = fx.job.listReviews().get(0);
+        fx.job.reject(review.id(), fx.admin);
+        assertTrue(fx.tags.isSuppressed(fx.iri, "待确认", "public", null));
+        TagExpert high = request -> """
+            {"tags":[{"name":"待确认","newTag":false,"confidence":0.95,"evidence":"再次出现"}]}
+            """;
+        TaggingJob retry = TaggingJob.inMemory(fx.archives, fx.tags, high, fx.admin, 0.90);
+        retry.markChanged(fx.iri);
+        TaggingRun second = retry.runOnce();
+        assertEquals(0, second.autoApplied());
+        assertTrue(fx.tags.visibleTags(fx.iri, fx.admin).isEmpty());
+        Tag created = fx.tags.create("待确认", fx.admin);
+        fx.tags.tagArchive(fx.iri, created.id(), "public", fx.admin);
+        assertFalse(fx.tags.isSuppressed(fx.iri, "待确认", "public", null));
+        assertEquals(1, fx.tags.visibleTags(fx.iri, fx.admin).size());
+    }
+
+    @Test
+    void taggingRateLimitWaitsForWindow() {
+        AtomicInteger calls = new AtomicInteger();
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        TagService tags = TagService.inMemory(archives);
+        CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        archives.createAt("https://archive.local/id/person/1", "Person", Map.of("https://schema.org/name", "张三"), admin);
+        archives.createAt("https://archive.local/id/person/2", "Person", Map.of("https://schema.org/name", "李四"), admin);
+        TaggingJob job = TaggingJob.inMemory(
+            archives, tags, call -> {
+                calls.incrementAndGet();
+                return "{\"tags\":[]}";
+            }, admin, 0.90, 1, 1, 200);
+        job.markChanged("https://archive.local/id/person/1");
+        job.markChanged("https://archive.local/id/person/2");
+        long started = System.currentTimeMillis();
+        job.runOnce();
+        long elapsed = System.currentTimeMillis() - started;
+        assertEquals(2, calls.get());
+        assertTrue(elapsed >= 180, "rate limit should wait for the window, elapsed=" + elapsed);
+    }
+
+    @Test
+    void neverTaggedSubjectsEnterIncrementalSetOnStartupIncludingReloadedArchives() throws Exception {
+        Path dir = Files.createTempDirectory("archive-tagging");
+        OntologyService ontology = OntologyService.persistent(dir);
+        ArchiveService archives = ArchiveService.persistent(ontology, dir);
+        TagService tags = TagService.persistent(archives, dir);
+        CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        archives.createAt("https://archive.local/id/person/1", "Person", Map.of("https://schema.org/name", "张三"), admin);
+        ArchiveService reloaded = ArchiveService.persistent(OntologyService.persistent(dir), dir);
+        TagService reloadedTags = TagService.persistent(reloaded, dir);
+        TaggingJob job = TaggingJob.persistent(
+            reloaded, reloadedTags,
+            call -> "{\"tags\":[{\"name\":\"重点关注\",\"newTag\":true,\"confidence\":0.95,\"evidence\":\"disk\"}]}",
+            admin, 0.90, 600, dir);
+        job.seedNeverTaggedSubjects();
+        assertTrue(job.changedSubjects().contains("https://archive.local/id/person/1"));
+        TaggingRun run = job.runOnce();
+        assertEquals(1, run.processed());
+        TaggingJob second = TaggingJob.persistent(
+            reloaded, reloadedTags, call -> "{\"tags\":[]}", admin, 0.90, 600, dir);
+        second.seedNeverTaggedSubjects();
+        assertFalse(second.changedSubjects().contains("https://archive.local/id/person/1"));
+        assertEquals(0, second.runOnce().processed());
+    }
+
+    @Test
+    void publicTaggingAlwaysUsesConfiguredSystemTaskUserId() {
+        List<TagCall> calls = new ArrayList<>();
+        Fixture fx = layeredFixture(call -> {
+            calls.add(call);
+            return """
+                {"tags":[{"name":"重点关注","newTag":true,"confidence":0.95,"evidence":"sys"}]}
+                """;
+        });
+        CurrentUser trigger = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("agent:run", "archive:read"));
+        fx.job.markChanged(fx.iri);
+        fx.job.runOnce(trigger);
+        TagCall publicCall = calls.stream().filter(call -> "public".equals(call.layer())).findFirst().orElseThrow();
+        assertEquals(fx.admin.userId(), publicCall.userId());
+    }
+
+    @Test
+    void visibleArchiveTagsExposeAssignmentLayerAndOwner() {
+        Fixture fx = layeredFixture(request -> """
+            {"tags":[{"name":"重点关注","newTag":true,"confidence":0.95,"evidence":"layer"}]}
+            """);
+        fx.archives.putPrivate(fx.iri, Map.of("https://schema.org/telephone", "13800000009"), fx.zhangsan);
+        fx.job.markChanged(fx.iri);
+        fx.job.runOnce();
+        List<com.archive.tag.VisibleArchiveTag> adminTags = fx.tags.visibleArchiveTags(fx.iri, fx.admin);
+        List<com.archive.tag.VisibleArchiveTag> ownerTags = fx.tags.visibleArchiveTags(fx.iri, fx.zhangsan);
+        assertTrue(adminTags.stream().anyMatch(tag -> "public".equals(tag.layer())));
+        assertTrue(ownerTags.stream().anyMatch(tag -> "private".equals(tag.layer())
+            && Long.valueOf(fx.zhangsan.userId()).equals(tag.assignmentOwnerUserId())));
     }
 
     private static Fixture layeredFixture(TagExpert expert) {

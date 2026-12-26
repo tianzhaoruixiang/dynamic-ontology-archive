@@ -65,3 +65,39 @@ test('review page can request assist suggestions without approving', async () =>
   expect(wrapper.text()).toContain('通过')
   expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/approve'))).toBe(false)
 })
+
+test('review page shows tagging expert failure', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/extract/reviews')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/agents/tag-reviews')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/agents/tagging/run') && init?.method === 'POST') {
+      return new Response(JSON.stringify({
+        code: 502,
+        data: null,
+        message: 'tag expert failed'
+      }), { status: 502 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  }))
+  const router = stubRouter()
+  await router.push('/reviews')
+  await router.isReady()
+  const wrapper = mount(ReviewPage, { global: { plugins: [router] } })
+  await flushPromises()
+  const run = wrapper.findAll('button').find((button) => button.text().includes('立即打标'))
+  expect(run).toBeTruthy()
+  await run!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('tag expert failed')
+  expect(wrapper.text()).not.toContain('打标完成')
+})

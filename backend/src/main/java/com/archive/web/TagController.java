@@ -78,7 +78,7 @@ public class TagController {
     @PathSuffix("/tags")
     @RequirePermission("archive:read")
     public Map<String, Object> archiveTags(HttpServletRequest request) {
-        return envelope(tagService.visibleTags(extractArchiveIri(request), currentUser(request)));
+        return envelope(tagService.visibleArchiveTags(extractArchiveIri(request), currentUser(request)));
     }
 
     @PostMapping("/api/archives/**")

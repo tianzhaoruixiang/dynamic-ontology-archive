@@ -60,6 +60,18 @@ class AgentControllerTest {
     }
 
     @Test
+    void expertFailureSurfacesAsFailedApiResponse() throws Exception {
+        when(taggingJob.runOnce(any(CurrentUser.class)))
+            .thenReturn(new TaggingRun(0, 0, 0, "failed", "tag expert failed"));
+        mvc.perform(post("/api/agents/tagging/run")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isBadGateway())
+            .andExpect(jsonPath("$.code").value(502));
+    }
+
+    @Test
     void reviewAssistDoesNotApprove() throws Exception {
         when(assistService.assistReview(any(CurrentUser.class), anyString(), anyString()))
             .thenReturn(new ReviewAssistSuggestion("r1", "extract", "approve", "建议通过", 0.8));

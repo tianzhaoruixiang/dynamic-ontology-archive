@@ -161,11 +161,21 @@ public class TagService {
     }
 
     public List<Tag> visibleTags(String archiveIri, CurrentUser user) {
+        List<Tag> visible = new ArrayList<>();
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (VisibleArchiveTag tag : visibleArchiveTags(archiveIri, user)) {
+            if (ids.add(tag.id())) {
+                visible.add(new Tag(tag.id(), tag.name(), tag.ownerUserId(), tag.auto()));
+            }
+        }
+        return List.copyOf(visible);
+    }
+
+    public List<VisibleArchiveTag> visibleArchiveTags(String archiveIri, CurrentUser user) {
         requireUser(user);
         archiveService.getVisible(archiveIri, user);
         synchronized (this) {
-            LinkedHashSet<String> ids = new LinkedHashSet<>();
-            List<Tag> visible = new ArrayList<>();
+            List<VisibleArchiveTag> visible = new ArrayList<>();
             for (Assignment assignment : assignments) {
                 if (!archiveIri.equals(assignment.archiveIri())) {
                     continue;
@@ -176,12 +186,16 @@ public class TagService {
                 if (!canSeeUnlocked(assignment.tagId(), user)) {
                     continue;
                 }
-                if (ids.add(assignment.tagId())) {
-                    Tag tag = tags.get(assignment.tagId());
-                    if (tag != null) {
-                        recordAdminTagView(tag.id(), user, archiveIri);
-                        visible.add(new Tag(tag.id(), tag.name(), tag.ownerUserId(), assignment.auto() || tag.auto()));
-                    }
+                Tag tag = tags.get(assignment.tagId());
+                if (tag != null) {
+                    recordAdminTagView(tag.id(), user, archiveIri);
+                    visible.add(new VisibleArchiveTag(
+                        tag.id(),
+                        tag.name(),
+                        tag.ownerUserId(),
+                        assignment.auto() || tag.auto(),
+                        assignment.layer(),
+                        assignment.ownerUserId()));
                 }
             }
             return List.copyOf(visible);
@@ -229,13 +243,20 @@ public class TagService {
     }
 
     public Tag findByName(String name) {
+        return findByNameOwnedBy(name, null);
+    }
+
+    public Tag findByNameOwnedBy(String name, Long ownerUserId) {
         if (name == null || name.isBlank()) {
             return null;
         }
         String needle = name.trim();
         synchronized (this) {
             for (Tag tag : tags.values()) {
-                if (needle.equals(tag.name())) {
+                if (!needle.equals(tag.name())) {
+                    continue;
+                }
+                if (ownerUserId == null || tag.ownerUserId() == ownerUserId) {
                     return tag;
                 }
             }
@@ -248,7 +269,7 @@ public class TagService {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("tag name is required");
         }
-        Tag existing = findByName(name);
+        Tag existing = findByNameOwnedBy(name, owner.userId());
         if (existing != null) {
             return existing;
         }
@@ -256,7 +277,7 @@ public class TagService {
         synchronized (this) {
             existing = null;
             for (Tag candidate : tags.values()) {
-                if (name.trim().equals(candidate.name())) {
+                if (name.trim().equals(candidate.name()) && candidate.ownerUserId() == owner.userId()) {
                     existing = candidate;
                     break;
                 }
@@ -276,6 +297,16 @@ public class TagService {
 
     public boolean isSuppressed(String archiveIri, String tagName, String layer, Long ownerUserId) {
         return suppressions.contains(new Suppression(archiveIri, tagName, normalizeLayer(layer), ownerUserId));
+    }
+
+    public void suppress(String archiveIri, String tagName, String layer, Long ownerUserId) {
+        if (archiveIri == null || tagName == null || tagName.isBlank()) {
+            return;
+        }
+        synchronized (this) {
+            mutateAndPersist(() -> suppressions.add(
+                new Suppression(archiveIri, tagName.trim(), normalizeLayer(layer), ownerUserId)));
+        }
     }
 
     public void applyAutoTag(String archiveIri, String tagId, String layer, Long ownerUserId, CurrentUser taskUser) {

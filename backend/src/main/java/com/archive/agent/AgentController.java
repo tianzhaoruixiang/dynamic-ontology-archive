@@ -27,6 +27,9 @@ public class AgentController {
     @RequirePermission("agent:run")
     public Map<String, Object> runTagging(HttpServletRequest request) {
         TaggingRun run = taggingJob.runOnce(currentUser(request));
+        if (run != null && "failed".equals(run.status())) {
+            throw new AgentExpertException(run.error() == null ? "tag expert failed" : run.error());
+        }
         return envelope(run);
     }
 

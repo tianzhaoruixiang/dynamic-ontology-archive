@@ -30,16 +30,20 @@ public class AgentConfig {
             @Value("${archive.storage:memory}") String storage,
             @Value("${archive.data-dir:./data}") String dataDir,
             @Value("${archive.tagging.threshold:0.90}") double threshold,
+            @Value("${archive.tagging.concurrency:2}") int concurrency,
             @Value("${archive.tagging.rate-per-minute:60}") int ratePerMinute,
             @Value("${archive.tagging.user-id:1}") long userId) {
         CurrentUser taskUser = new CurrentUser(
             userId, "tagging-task", "打标任务", 10000, List.of("ADMIN"), Set.of("*"));
         TagExpert expert = new QianxunTagExpert(qianxunClient);
         TaggingJob job = "file".equalsIgnoreCase(storage)
-            ? TaggingJob.persistent(archiveService, tagService, expert, taskUser, threshold, ratePerMinute, Path.of(dataDir))
-            : TaggingJob.inMemory(archiveService, tagService, expert, taskUser, threshold);
+            ? TaggingJob.persistent(
+                archiveService, tagService, expert, taskUser, threshold, concurrency, ratePerMinute, Path.of(dataDir))
+            : new TaggingJob(
+                archiveService, tagService, expert, taskUser, threshold, concurrency, ratePerMinute, 60_000L, null);
         archiveService.setSubjectChangeListener(job::markChanged);
         tagService.setSubjectChangeListener(job::markChanged);
+        job.seedNeverTaggedSubjects();
         return job;
     }
 

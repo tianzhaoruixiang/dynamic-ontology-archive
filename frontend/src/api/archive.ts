@@ -54,6 +54,8 @@ export type ArchiveTag = {
   name: string
   ownerUserId: number
   auto?: boolean
+  layer?: 'public' | 'private' | string
+  assignmentOwnerUserId?: number | null
 }
 
 export type Session = {
