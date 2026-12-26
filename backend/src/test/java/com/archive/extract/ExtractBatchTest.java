@@ -1,15 +1,23 @@
 package com.archive.extract;
 
+import com.archive.archive.ArchiveService;
+import com.archive.ontology.OntologyService;
 import com.archive.platform.CurrentUser;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -101,14 +109,223 @@ class ExtractBatchTest {
         queue.acquireRate();
         AtomicInteger secondStarted = new AtomicInteger();
         Thread waiter = new Thread(() -> {
-            queue.acquireRate();
-            secondStarted.incrementAndGet();
+            try {
+                queue.acquireRate();
+                secondStarted.incrementAndGet();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
         });
         waiter.start();
         Thread.sleep(200);
         assertEquals(0, secondStarted.get());
         waiter.interrupt();
         waiter.join(1_000);
+    }
+
+    @Test
+    void retryWhileRunningDoesNotMarkBatchTerminalEarly() throws Exception {
+        CountDownLatch slowStarted = new CountDownLatch(2);
+        CountDownLatch releaseSlow = new CountDownLatch(1);
+        ExtractService extract = ExtractService.inMemory(request -> {
+            String payload = request.payload() == null ? "" : request.payload();
+            if (payload.contains("bad")) {
+                throw new ExtractExpertException("bad item");
+            }
+            slowStarted.countDown();
+            try {
+                if (!releaseSlow.await(10, TimeUnit.SECONDS)) {
+                    throw new ExtractExpertException("slow item timed out");
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new ExtractExpertException("slow item interrupted");
+            }
+            return personJson();
+        }, 3, 10_000, 0);
+        String batchId = extract.submitBatch(
+            List.of(item("bad"), item("slow-a"), item("slow-b")), "private", zhangsan);
+        assertTrue(slowStarted.await(5, TimeUnit.SECONDS));
+        waitUntilFailed(extract, batchId, 1);
+        extract.retryFailed(batchId, zhangsan);
+        Thread.sleep(200);
+        BatchProgress mid = extract.progress(batchId);
+        assertFalse(isTerminal(mid.status()), "retry marked batch terminal while items still running: " + mid.status());
+        releaseSlow.countDown();
+        extract.await(batchId);
+        BatchProgress done = extract.progress(batchId);
+        assertTrue(isTerminal(done.status()));
+        assertEquals(3, done.total());
+        assertTrue(done.success() + done.pendingReview() >= 2);
+    }
+
+    @Test
+    void itemRollbackDoesNotWipeSiblingArchiveWrites() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ontology.addLocalProperty(
+            "Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
+        ontology.publish();
+        ontology.updateProperty("https://archive.local/ontology/archive#riskLevel", Map.of("required", true));
+        ontology.publish();
+        ArchiveService archives = new ArchiveService(ontology);
+        CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "已有人物",
+            "https://archive.local/ontology/archive#riskLevel", "low"), writer);
+        ExtractService extract = new ExtractService(
+            ontology, archives, request -> {
+                String payload = request.payload() == null ? "" : request.payload();
+                if (payload.contains("bad")) {
+                    return """
+                        {"persons":[
+                          {"properties":[
+                            {"iri":"https://schema.org/name","value":"钱七","confidence":0.95,"evidence":"钱七"},
+                            {"iri":"https://schema.org/email","value":"qian@example.com","confidence":0.95,"evidence":"mail"},
+                            {"iri":"https://archive.local/ontology/archive#riskLevel","value":"low","confidence":0.95,"evidence":"risk"}
+                          ]},
+                          {"properties":[
+                            {"iri":"https://schema.org/name","value":"孙八","confidence":0.95,"evidence":"孙八"},
+                            {"iri":"https://schema.org/email","value":"sun@example.com","confidence":0.95,"evidence":"mail"}
+                          ]}
+                        ],"organizations":[],"relations":[],"unaligned":[]}
+                        """;
+                }
+                return """
+                    {"persons":[{"properties":[
+                      {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+                      {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"},
+                      {"iri":"https://archive.local/ontology/archive#riskLevel","value":"low","confidence":0.95,"evidence":"risk"}
+                    ]}],"organizations":[],"relations":[],"unaligned":[]}
+                    """;
+            }, null, null, 0.90, null, null, 2, 10_000, 0);
+        String batchId = extract.submitBatch(List.of(item("ok"), item("bad")), "private", writer);
+        extract.await(batchId);
+        BatchProgress progress = extract.progress(batchId);
+        assertEquals(1, progress.failed());
+        assertTrue(progress.success() + progress.pendingReview() >= 1);
+        assertEquals(2, archives.subjectCount());
+        assertTrue(archives.listVisible("Person", writer).stream()
+            .anyMatch(person -> "赵六".equals(String.valueOf(person.publicValues().get("https://schema.org/name")))
+                || archives.getVisible(person.iri(), writer).privateValues().containsValue("zhao@example.com")
+                || "赵六".equals(archives.getVisible(person.iri(), writer).publicValues().get("https://schema.org/name"))));
+    }
+
+    @Test
+    void unfinishedBatchResumesAfterReload() throws Exception {
+        Path dir = Files.createTempDirectory("extract-resume");
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = ArchiveService.persistent(ontology, dir);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch hold = new CountDownLatch(1);
+        ExtractService first = ExtractService.persistent(ontology, archives, request -> {
+            started.countDown();
+            try {
+                hold.await(15, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            return personJson();
+        }, null, 0.90, dir);
+        String batchId = first.submitBatch(List.of(item("ok")), "private", zhangsan);
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        ExtractService second = ExtractService.persistent(
+            ontology, archives, request -> personJson(), null, 0.90, dir);
+        second.await(batchId);
+        BatchProgress progress = second.progress(batchId);
+        assertTrue(isTerminal(progress.status()), "reloaded batch stayed " + progress.status());
+        assertTrue(progress.success() + progress.pendingReview() >= 1);
+        hold.countDown();
+    }
+
+    @Test
+    void persistDoesNotRewriteUploadBytesIntoExtractJson() throws Exception {
+        Path dir = Files.createTempDirectory("extract-bytes");
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = ArchiveService.persistent(ontology, dir);
+        byte[] original = "ORIGINAL-RESUME-BYTES-XYZ".getBytes(StandardCharsets.UTF_8);
+        ExtractService extract = ExtractService.persistent(
+            ontology, archives, request -> personJson(), null, 0.90, dir);
+        ExtractResult result = extract.importUnstructured(original, "resume.txt", "private", zhangsan);
+        String json = Files.readString(dir.resolve("extract.json"));
+        assertFalse(json.contains("ORIGINAL-RESUME-BYTES-XYZ"));
+        assertFalse(json.contains("\"content\""));
+        assertTrue(Files.walk(dir).anyMatch(path -> path.getFileName().toString().contains("resume")));
+        assertEquals(1, result.ingested());
+    }
+
+    @Test
+    void rateLimitInterruptDoesNotGrantCallSlot() throws Exception {
+        ExtractQueue queue = new ExtractQueue(1, 1);
+        queue.acquireRate();
+        AtomicInteger granted = new AtomicInteger();
+        Thread waiter = new Thread(() -> {
+            try {
+                queue.acquireRate();
+                granted.incrementAndGet();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        waiter.start();
+        Thread.sleep(150);
+        waiter.interrupt();
+        waiter.join(1_000);
+        assertEquals(0, granted.get());
+    }
+
+    @Test
+    void workerInterruptFailsQueuedItem() throws Exception {
+        CountDownLatch firstStarted = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        ExtractService extract = new ExtractService(
+            OntologyService.loadDefault(),
+            new ArchiveService(OntologyService.loadDefault()),
+            request -> {
+                firstStarted.countDown();
+                long deadline = System.currentTimeMillis() + 10_000;
+                while (releaseFirst.getCount() > 0 && System.currentTimeMillis() < deadline) {
+                    try {
+                        releaseFirst.await(50, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ignored) {
+                        // keep holding the only worker until the test releases it
+                    }
+                }
+                return personJson();
+            },
+            null, null, 0.90, null, null, 1, 10_000, 0);
+        String first = extract.submitBatch(List.of(item("slow")), "private", zhangsan);
+        assertTrue(firstStarted.await(5, TimeUnit.SECONDS));
+        String second = extract.submitBatch(List.of(item("queued")), "private", zhangsan);
+        Thread.sleep(100);
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if ("extract-worker".equals(thread.getName())) {
+                thread.interrupt();
+            }
+        }
+        extract.await(second);
+        BatchProgress progress = extract.progress(second);
+        assertTrue(isTerminal(progress.status()), "interrupted queued item left batch " + progress.status());
+        assertEquals(1, progress.failed());
+        releaseFirst.countDown();
+        extract.await(first);
+    }
+
+    private void waitUntilFailed(ExtractService extract, String batchId, int failed) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (System.currentTimeMillis() < deadline) {
+            if (extract.progress(batchId).failed() >= failed) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("batch did not reach failed=" + failed);
+    }
+
+    private static boolean isTerminal(String status) {
+        return "completed".equals(status)
+            || "failed".equals(status)
+            || "pending_review".equals(status)
+            || "completed_with_errors".equals(status);
     }
 
     private static Map<String, Object> item(String text) {

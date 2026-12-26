@@ -16,7 +16,7 @@ public class ExtractQueue {
         int permits = Math.max(1, concurrency);
         this.concurrency = new Semaphore(permits);
         this.ratePerMinute = Math.max(1, ratePerMinute);
-        this.workers = Executors.newFixedThreadPool(permits, runnable -> {
+        this.workers = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "extract-worker");
             thread.setDaemon(true);
             return thread;
@@ -24,6 +24,10 @@ public class ExtractQueue {
     }
 
     public void submit(Runnable task) {
+        submit(task, null);
+    }
+
+    public void submit(Runnable task, Runnable onAbort) {
         workers.submit(() -> {
             boolean acquired = false;
             try {
@@ -32,6 +36,9 @@ public class ExtractQueue {
                 task.run();
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
+                if (onAbort != null) {
+                    onAbort.run();
+                }
             } finally {
                 if (acquired) {
                     concurrency.release();
@@ -40,7 +47,7 @@ public class ExtractQueue {
         });
     }
 
-    public void acquireRate() {
+    public void acquireRate() throws InterruptedException {
         synchronized (callTimes) {
             while (true) {
                 long now = System.currentTimeMillis();
@@ -53,12 +60,7 @@ public class ExtractQueue {
                     return;
                 }
                 long waitMs = 60_000L - (now - callTimes.peekFirst());
-                try {
-                    callTimes.wait(Math.max(1L, waitMs));
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
+                callTimes.wait(Math.max(1L, waitMs));
             }
         }
     }

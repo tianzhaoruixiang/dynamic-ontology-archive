@@ -8,6 +8,7 @@ import com.archive.platform.CurrentUser;
 import com.archive.platform.PlatformClient;
 import com.archive.qianxun.QianxunClient;
 import com.archive.qianxun.QianxunExtractExpert;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -170,7 +171,7 @@ public class ExtractService {
             return batchId;
         }
         for (ItemRecord item : batchItems) {
-            queue.submit(() -> processItem(item, user));
+            enqueue(item, user);
         }
         return batchId;
     }
@@ -189,8 +190,23 @@ public class ExtractService {
             items.put(batchId, new ArrayList<>(List.of(item)));
             persist();
         }
-        queue.submit(() -> processItem(item, user));
+        enqueue(item, user);
         return batchId;
+    }
+
+    private void enqueue(ItemRecord item, CurrentUser user) {
+        persistItem(item);
+        queue.submit(() -> processItem(item, user), () -> failInterrupted(item, user));
+    }
+
+    private void failInterrupted(ItemRecord item, CurrentUser user) {
+        synchronized (this) {
+            if (itemTerminal(item.status)) {
+                return;
+            }
+            recordFailedTask(item.batchId, item.kind, item.layer, user, "extract worker interrupted");
+            completeItem(item, new Counts(), "extract worker interrupted");
+        }
     }
 
     public void await(String batchId) {
@@ -247,16 +263,17 @@ public class ExtractService {
                 return batchId;
             }
             batch.failed = Math.max(0, batch.failed - failedItems.size());
-            batch.remaining = failedItems.size();
-            batch.status = "queued";
-            persist();
+            batch.remaining = openCount(batchId);
+            batch.status = "running";
+            persistMeta();
         }
         CurrentUser owner = user.isAdmin()
             ? new CurrentUser(batch.ownerUserId, "retry", "retry", 0, List.of(),
                 Set.of("archive:import", "archive:write"))
             : user;
         for (ItemRecord item : failedItems) {
-            queue.submit(() -> processItem(item, owner));
+            persistItem(item);
+            enqueue(item, owner);
         }
         return batchId;
     }
@@ -322,41 +339,42 @@ public class ExtractService {
 
     private void processItem(ItemRecord item, CurrentUser user) {
         markRunning(item.batchId);
+        item.status = "running";
+        persistItem(item);
         Exception lastError = null;
         int attempts = 0;
         while (attempts <= maxRetries) {
             attempts++;
             item.attempts = attempts;
-            Object checkpoint = null;
-            Set<String> reviewsBefore = Set.of();
             try {
                 ParsedExtraction parsed;
                 if ("unstructured".equals(item.kind)) {
-                    persistUpload(item.batchId, item.filename, item.content);
-                    String fileId = uploadToExpert(user.userId(), item.filename, item.content);
+                    byte[] content = loadItemContent(item);
+                    persistUpload(item.batchId, item.filename, content);
+                    String fileId = uploadToExpert(user.userId(), item.filename, content);
                     parsed = callExpert(user, "unstructured", null, item.filename, fileId);
                 } else {
                     String payload = mapper.writeValueAsString(List.of(item.record));
                     parsed = callExpert(user, "structured", payload, null, null);
                 }
                 synchronized (this) {
-                    checkpoint = archiveService.checkpoint();
-                    reviewsBefore = snapshotReviewIds();
-                    Counts counts = ingestParsed(item.batchId, parsed, item.layer, user);
-                    if (counts.failed > 0 && counts.success == 0 && counts.pending == 0) {
-                        throw new ExtractExpertException("item produced no usable extraction");
+                    ItemWriteLog writes = new ItemWriteLog();
+                    Set<String> reviewsBefore = snapshotReviewIds();
+                    try {
+                        Counts counts = ingestParsed(item.batchId, parsed, item.layer, user, writes);
+                        if (counts.failed > 0 && counts.success == 0 && counts.pending == 0) {
+                            throw new ExtractExpertException("item produced no usable extraction");
+                        }
+                        completeItem(item, counts, null);
+                        return;
+                    } catch (Exception ingestError) {
+                        archiveService.rollbackExtractItem(writes.createdIris, writes.previousStates);
+                        discardReviewsSince(reviewsBefore);
+                        throw ingestError;
                     }
-                    completeItem(item, counts, null);
-                    return;
                 }
             } catch (Exception ex) {
                 lastError = ex;
-                if (checkpoint != null) {
-                    synchronized (this) {
-                        archiveService.restoreCheckpoint(checkpoint);
-                        discardReviewsSince(reviewsBefore);
-                    }
-                }
             }
         }
         recordFailedTask(item.batchId, item.kind, item.layer, user, lastError == null ? "extract failed" : lastError.getMessage());
@@ -391,8 +409,9 @@ public class ExtractService {
                 batch.pendingReview += counts.pending;
                 batch.failed += counts.failed;
             }
-            batch.remaining = Math.max(0, batch.remaining - 1);
-            persist();
+            batch.remaining = openCount(item.batchId);
+            persistItem(item);
+            persistMeta();
             if (batch.remaining == 0) {
                 finishBatch(batch.id, batch.success, batch.failed, batch.pendingReview);
             }
@@ -409,6 +428,9 @@ public class ExtractService {
             raw = expert.extract(call);
         } catch (ExtractExpertException ex) {
             throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ExtractExpertException("extract interrupted before expert call", ex);
         } catch (RuntimeException ex) {
             throw new ExtractExpertException("extract expert failed: " + ex.getMessage(), ex);
         }
@@ -422,17 +444,18 @@ public class ExtractService {
         return "local-" + UUID.randomUUID();
     }
 
-    private Counts ingestParsed(String batchId, ParsedExtraction parsed, String layer, CurrentUser user) {
+    private Counts ingestParsed(
+            String batchId, ParsedExtraction parsed, String layer, CurrentUser user, ItemWriteLog writes) {
         Counts counts = new Counts();
         Map<Integer, String> personIris = new LinkedHashMap<>();
         Map<Integer, String> orgIris = new LinkedHashMap<>();
         for (int i = 0; i < parsed.persons.size(); i++) {
-            counts.add(ingestEntity(batchId, "Person", parsed.persons.get(i), layer, user, personIris, i));
+            counts.add(ingestEntity(batchId, "Person", parsed.persons.get(i), layer, user, personIris, i, writes));
         }
         for (int i = 0; i < parsed.organizations.size(); i++) {
-            counts.add(ingestEntity(batchId, "Organization", parsed.organizations.get(i), layer, user, orgIris, i));
+            counts.add(ingestEntity(batchId, "Organization", parsed.organizations.get(i), layer, user, orgIris, i, writes));
         }
-        counts.pending += ingestRelations(batchId, parsed.relations, personIris, orgIris, layer, user);
+        counts.pending += ingestRelations(batchId, parsed.relations, personIris, orgIris, layer, user, writes);
         for (Map<String, Object> fragment : parsed.unaligned) {
             enqueueReview(batchId, "Unaligned", layer, user, fragment, "unaligned fragment");
             counts.pending++;
@@ -450,7 +473,8 @@ public class ExtractService {
             Map<Integer, String> personIris,
             Map<Integer, String> orgIris,
             String layer,
-            CurrentUser user) {
+            CurrentUser user,
+            ItemWriteLog writes) {
         int pending = 0;
         for (Relation relation : relations) {
             String personIri = personIris.get(relation.personIndex);
@@ -472,6 +496,7 @@ public class ExtractService {
                 continue;
             }
             try {
+                writes.rememberExisting(personIri, archiveService.captureSubjectState(personIri));
                 archiveService.ingestExisting(personIri, Map.of(property, orgIri), layer, user);
             } catch (RuntimeException ex) {
                 enqueueReview(batchId, "Relation", layer, user, candidate, "relation write failed: " + ex.getMessage());
@@ -488,7 +513,8 @@ public class ExtractService {
             String layer,
             CurrentUser user,
             Map<Integer, String> iris,
-            int index) {
+            int index,
+            ItemWriteLog writes) {
         Counts counts = new Counts();
         UiSchema schema = ontologyService.uiSchema(type);
         Map<String, UiProperty> published = indexProperties(schema);
@@ -529,10 +555,12 @@ public class ExtractService {
         try {
             String iri;
             if (alignment.existingIri != null) {
+                writes.rememberExisting(alignment.existingIri, archiveService.captureSubjectState(alignment.existingIri));
                 archiveService.ingestExisting(alignment.existingIri, accepted, layer, user);
                 iri = alignment.existingIri;
             } else {
                 iri = archiveService.ingestNew(type, accepted, layer, user);
+                writes.createdIris.add(iri);
             }
             iris.put(index, iri);
             counts.success++;
@@ -1042,6 +1070,10 @@ public class ExtractService {
     }
 
     private synchronized void persist() {
+        persistMeta();
+    }
+
+    private synchronized void persistMeta() {
         if (storeFile == null) {
             return;
         }
@@ -1051,15 +1083,86 @@ public class ExtractService {
             snapshot.batches = new ArrayList<>(batches.values());
             snapshot.tasks = new ArrayList<>(tasks.values());
             snapshot.reviews = new ArrayList<>(reviews.values());
-            snapshot.items = new ArrayList<>();
-            for (List<ItemRecord> batchItems : items.values()) {
-                snapshot.items.addAll(batchItems);
-            }
             Path temp = storeFile.resolveSibling(storeFile.getFileName() + ".tmp");
             mapper.writeValue(temp.toFile(), snapshot);
             atomicReplace(temp, storeFile);
         } catch (IOException ex) {
             throw new IllegalStateException("failed to persist extract store: " + ex.getMessage(), ex);
+        }
+    }
+
+    private synchronized void persistItem(ItemRecord item) {
+        if (storeFile == null || item == null) {
+            return;
+        }
+        try {
+            Path dir = itemDir();
+            Files.createDirectories(dir);
+            Path target = dir.resolve(item.id + ".json");
+            Path temp = dir.resolve(item.id + ".json.tmp");
+            mapper.writeValue(temp.toFile(), item);
+            atomicReplace(temp, target);
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to persist extract item: " + ex.getMessage(), ex);
+        }
+    }
+
+    private Path itemDir() {
+        return storeFile.getParent().resolve("extract-items");
+    }
+
+    private byte[] loadItemContent(ItemRecord item) {
+        if (item.content != null) {
+            return item.content;
+        }
+        if (uploadDir == null || item.filename == null) {
+            return new byte[0];
+        }
+        Path target = uploadDir.resolve(item.batchId + "-" + item.filename.replace('/', '_'));
+        try {
+            return Files.exists(target) ? Files.readAllBytes(target) : new byte[0];
+        } catch (IOException ex) {
+            throw new ExtractExpertException("failed to read upload: " + ex.getMessage(), ex);
+        }
+    }
+
+    private int openCount(String batchId) {
+        int open = 0;
+        for (ItemRecord item : items.getOrDefault(batchId, List.of())) {
+            if (!itemTerminal(item.status)) {
+                open++;
+            }
+        }
+        return open;
+    }
+
+    private static boolean itemTerminal(String status) {
+        return "success".equals(status) || "failed".equals(status) || "pending_review".equals(status);
+    }
+
+    private void requeueOpenItems() {
+        for (List<ItemRecord> batchItems : items.values()) {
+            for (ItemRecord item : batchItems) {
+                if (itemTerminal(item.status)) {
+                    continue;
+                }
+                item.status = "queued";
+                CurrentUser owner = new CurrentUser(
+                    item.ownerUserId, "resume", "resume", 0, List.of(),
+                    Set.of("archive:import", "archive:write", "archive:read"));
+                enqueue(item, owner);
+            }
+        }
+        for (BatchRecord batch : batches.values()) {
+            if (!isTerminal(batch.status)) {
+                batch.remaining = openCount(batch.id);
+                if (batch.remaining == 0) {
+                    finishBatch(batch.id, batch.success, batch.failed, batch.pendingReview);
+                } else {
+                    batch.status = "queued";
+                    persistMeta();
+                }
+            }
         }
     }
 
@@ -1093,8 +1196,30 @@ public class ExtractService {
                     items.computeIfAbsent(item.batchId, key -> new ArrayList<>()).add(item);
                 }
             }
+            loadItemFiles();
+            requeueOpenItems();
         } catch (IOException ex) {
             throw new IllegalStateException("failed to load extract store: " + ex.getMessage(), ex);
+        }
+    }
+
+    private void loadItemFiles() throws IOException {
+        if (storeFile == null) {
+            return;
+        }
+        Path dir = itemDir();
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        try (var stream = Files.list(dir)) {
+            for (Path file : stream.filter(path -> path.getFileName().toString().endsWith(".json")).toList()) {
+                ItemRecord item = mapper.readValue(file.toFile(), ItemRecord.class);
+                List<ItemRecord> batchItems = items.computeIfAbsent(item.batchId, key -> new ArrayList<>());
+                boolean exists = batchItems.stream().anyMatch(existing -> item.id.equals(existing.id));
+                if (!exists) {
+                    batchItems.add(item);
+                }
+            }
         }
     }
 
@@ -1206,6 +1331,18 @@ public class ExtractService {
         }
     }
 
+    private static final class ItemWriteLog {
+        private final Set<String> createdIris = new LinkedHashSet<>();
+        private final Map<String, Object> previousStates = new LinkedHashMap<>();
+
+        private void rememberExisting(String iri, Object snapshot) {
+            if (iri == null || snapshot == null || createdIris.contains(iri) || previousStates.containsKey(iri)) {
+                return;
+            }
+            previousStates.put(iri, snapshot);
+        }
+    }
+
     private static final class Counts {
         private int success;
         private int failed;
@@ -1253,6 +1390,7 @@ public class ExtractService {
         public int attempts;
         public Map<String, Object> record;
         public String filename;
+        @JsonIgnore
         public byte[] content;
 
         public ItemRecord() {

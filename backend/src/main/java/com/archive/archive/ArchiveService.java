@@ -219,6 +219,32 @@ public class ArchiveService {
         persist();
     }
 
+    public synchronized Object captureSubjectState(String iri) {
+        if (iri == null || !subjects.containsKey(iri)) {
+            return null;
+        }
+        return new SubjectState(subjects.get(iri), new ArrayList<>(factsByIri.getOrDefault(iri, List.of())));
+    }
+
+    public synchronized void rollbackExtractItem(java.util.Collection<String> createdIris, Map<String, Object> previousStates) {
+        if (createdIris != null) {
+            for (String iri : createdIris) {
+                subjects.remove(iri);
+                factsByIri.remove(iri);
+            }
+        }
+        if (previousStates != null) {
+            for (Map.Entry<String, Object> entry : previousStates.entrySet()) {
+                if (!(entry.getValue() instanceof SubjectState state)) {
+                    continue;
+                }
+                subjects.put(entry.getKey(), state.subject());
+                factsByIri.put(entry.getKey(), new ArrayList<>(state.facts()));
+            }
+        }
+        persist();
+    }
+
     public synchronized boolean hasSubject(String iri) {
         return iri != null && subjects.containsKey(iri);
     }
@@ -764,6 +790,9 @@ public class ArchiveService {
         Map<String, List<ArchiveFact>> facts,
         List<ArchiveAuditRecord> audits
     ) {
+    }
+
+    private record SubjectState(Subject subject, List<ArchiveFact> facts) {
     }
 
     private static final class StoreSnapshot {
