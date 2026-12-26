@@ -12,6 +12,9 @@
         <a-menu-item v-if="canManageOntology" key="ontology">
           <router-link to="/ontology">本体管理</router-link>
         </a-menu-item>
+        <a-menu-item key="tags">
+          <router-link to="/tags">标签</router-link>
+        </a-menu-item>
       </a-menu>
       <div class="session">
         <span>{{ currentUser?.trueName || session.loginName }}</span>
@@ -37,6 +40,7 @@ const currentUser = ref<CurrentUser | null>(null)
 const selectedKeys = computed(() => {
   if (route.path.startsWith('/orgs')) return ['orgs']
   if (route.path.startsWith('/ontology')) return ['ontology']
+  if (route.path.startsWith('/tags')) return ['tags']
   return ['persons']
 })
 

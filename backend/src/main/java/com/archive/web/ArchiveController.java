@@ -62,6 +62,7 @@ public class ArchiveController {
     }
 
     @GetMapping("/api/archives/**")
+    @PathSuffix(value = "/tags", negate = true)
     @RequirePermission("archive:read")
     public Map<String, Object> getArchive(HttpServletRequest request) {
         String iri = extractIri(request, false);
@@ -70,6 +71,7 @@ public class ArchiveController {
     }
 
     @PutMapping("/api/archives/**")
+    @PathSuffix(value = "/tags", negate = true)
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
     public Map<String, Object> putArchive(
             @RequestBody(required = false) Map<String, Object> values,

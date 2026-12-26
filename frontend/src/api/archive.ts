@@ -46,6 +46,13 @@ export type CurrentUser = {
   departmentId: number
   roles: string[]
   permissions: string[]
+  userGroups?: string[]
+}
+
+export type ArchiveTag = {
+  id: string
+  name: string
+  ownerUserId: number
 }
 
 export type Session = {
@@ -212,5 +219,38 @@ export function deprecateOntologyProperty(iri: string): Promise<{ iri: string; d
   return request<{ iri: string; deprecated: boolean }>('/api/ontology/properties/deprecate', {
     method: 'POST',
     body: JSON.stringify({ iri })
+  })
+}
+
+export function listTags(): Promise<ArchiveTag[]> {
+  return request<ArchiveTag[]>('/api/tags')
+}
+
+export function createTag(name: string): Promise<ArchiveTag> {
+  return request<ArchiveTag>('/api/tags', {
+    method: 'POST',
+    body: JSON.stringify({ name })
+  })
+}
+
+export function grantTag(
+  tagId: string,
+  subjectType: string,
+  subjectId: string
+): Promise<{ tagId: string }> {
+  return request<{ tagId: string }>(`/api/tags/${encodeURIComponent(tagId)}/grants`, {
+    method: 'POST',
+    body: JSON.stringify({ subjectType, subjectId })
+  })
+}
+
+export function fetchArchiveTags(iri: string): Promise<ArchiveTag[]> {
+  return request<ArchiveTag[]>(`/api/archives/${encodeArchiveIri(iri)}/tags`)
+}
+
+export function tagArchive(iri: string, tagId: string, layer: 'public' | 'private'): Promise<{ tagged: boolean }> {
+  return request<{ tagged: boolean }>(`/api/archives/${encodeArchiveIri(iri)}/tags`, {
+    method: 'POST',
+    body: JSON.stringify({ tagId, layer })
   })
 }

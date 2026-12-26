@@ -5,6 +5,7 @@ import LoginPage from './pages/LoginPage.vue'
 import ArchiveListPage from './pages/ArchiveListPage.vue'
 import ArchiveDetailPage from './pages/ArchiveDetailPage.vue'
 import OntologyAdminPage from './pages/OntologyAdminPage.vue'
+import TagAdminPage from './pages/TagAdminPage.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -14,7 +15,8 @@ const router = createRouter({
     { path: '/persons', name: 'persons', component: ArchiveListPage, props: { type: 'Person' } },
     { path: '/orgs', name: 'orgs', component: ArchiveListPage, props: { type: 'Organization' } },
     { path: '/archives/:iri(.*)', name: 'archive-detail', component: ArchiveDetailPage, props: true },
-    { path: '/ontology', name: 'ontology', component: OntologyAdminPage }
+    { path: '/ontology', name: 'ontology', component: OntologyAdminPage },
+    { path: '/tags', name: 'tags', component: TagAdminPage }
   ]
 })
 

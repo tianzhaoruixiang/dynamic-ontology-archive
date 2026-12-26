@@ -18,6 +18,25 @@ export function canWriteArchives(user: CurrentUser | null | undefined): boolean 
     || user.permissions.includes('archive:write')
 }
 
+export function canManageTags(user: CurrentUser | null | undefined): boolean {
+  if (!user) {
+    return false
+  }
+  return user.roles.includes('ADMIN')
+    || user.permissions.includes('*')
+    || user.permissions.includes('tag:manage')
+}
+
+export function canGrantTag(
+  user: CurrentUser | null | undefined,
+  tag: { ownerUserId: number } | null | undefined
+): boolean {
+  if (!user || !tag) {
+    return false
+  }
+  return canManageTags(user) || tag.ownerUserId === user.userId
+}
+
 export function resolveOntologyNavigation(
   to: { name?: string | symbol | null; fullPath?: string },
   user: CurrentUser | null | undefined

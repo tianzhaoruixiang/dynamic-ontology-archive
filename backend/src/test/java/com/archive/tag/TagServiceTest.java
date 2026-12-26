@@ -1,0 +1,147 @@
+package com.archive.tag;
+
+import com.archive.archive.ArchiveService;
+import com.archive.platform.CurrentUser;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class TagServiceTest {
+    private final CurrentUser zhangsan = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:read"));
+    private final CurrentUser lisi = new CurrentUser(3, "lisi", "李四", 10002, List.of("PM"), Set.of("archive:read"));
+    private final CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+    private final CurrentUser tagManager = new CurrentUser(4, "wangwu", "王五", 10003, List.of("QA"), Set.of("archive:read", "tag:manage"));
+
+    @Test
+    void newTagIsOwnerOnlyUntilGranted() {
+        TagService tags = TagService.inMemory();
+        CurrentUser zhangsan = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:read"));
+        CurrentUser lisi = new CurrentUser(3, "lisi", "李四", 10002, List.of("PM"), Set.of("archive:read"));
+        Tag tag = tags.create("重点关注", zhangsan);
+        assertTrue(tags.canSee(tag.id(), zhangsan));
+        assertFalse(tags.canSee(tag.id(), lisi));
+        tags.grant(tag.id(), "user", "3", zhangsan);
+        assertTrue(tags.canSee(tag.id(), lisi));
+    }
+
+    @Test
+    void adminSeesUnauthorizedTags() {
+        TagService tags = TagService.inMemory();
+        Tag tag = tags.create("内部观察", zhangsan);
+        assertTrue(tags.canSee(tag.id(), admin));
+        assertFalse(tags.canSee(tag.id(), lisi));
+    }
+
+    @Test
+    void grantsToDepartmentRoleAndUserGroupMakeTagVisible() {
+        TagService tags = TagService.inMemory();
+        CurrentUser sameDept = new CurrentUser(5, "deptpeer", "同部门", 10001, List.of("QA"), Set.of("archive:read"));
+        CurrentUser sameRole = new CurrentUser(6, "devpeer", "同角色", 10009, List.of("DEV"), Set.of("archive:read"));
+        CurrentUser grouped = new CurrentUser(
+            7, "grouped", "用户组员", 10008, List.of("QA"), Set.of("archive:read"), List.of("g-risk"));
+
+        Tag deptTag = tags.create("部门可见", zhangsan);
+        tags.grant(deptTag.id(), "department", "10001", zhangsan);
+        assertTrue(tags.canSee(deptTag.id(), sameDept));
+        assertFalse(tags.canSee(deptTag.id(), lisi));
+
+        Tag roleTag = tags.create("角色可见", zhangsan);
+        tags.grant(roleTag.id(), "role", "DEV", zhangsan);
+        assertTrue(tags.canSee(roleTag.id(), sameRole));
+        assertFalse(tags.canSee(roleTag.id(), lisi));
+
+        Tag groupTag = tags.create("用户组可见", zhangsan);
+        tags.grant(groupTag.id(), "userGroup", "g-risk", zhangsan);
+        assertTrue(tags.canSee(groupTag.id(), grouped));
+        assertFalse(tags.canSee(groupTag.id(), lisi));
+    }
+
+    @Test
+    void tagManageCanGrantAnyTag() {
+        TagService tags = TagService.inMemory();
+        Tag tag = tags.create("待授权", zhangsan);
+        tags.grant(tag.id(), "user", "3", tagManager);
+        assertTrue(tags.canSee(tag.id(), lisi));
+    }
+
+    @Test
+    void nonOwnerWithoutTagManageCannotGrant() {
+        TagService tags = TagService.inMemory();
+        Tag tag = tags.create("私有标签", zhangsan);
+        assertThrows(TagForbiddenException.class, () -> tags.grant(tag.id(), "user", "3", lisi));
+        assertFalse(tags.canSee(tag.id(), lisi));
+    }
+
+    @Test
+    void tagListHidesUnauthorizedTags() {
+        TagService tags = TagService.inMemory();
+        Tag owned = tags.create("仅张三", zhangsan);
+        tags.create("仅李四", lisi);
+        List<Tag> zhangsanList = tags.listVisible(zhangsan);
+        assertEquals(1, zhangsanList.size());
+        assertEquals(owned.id(), zhangsanList.get(0).id());
+        assertEquals(2, tags.listVisible(admin).size());
+        assertEquals(2, tags.listVisible(tagManager).size());
+    }
+
+    @Test
+    void archiveDetailTagsRequireTagAndLayerVisibility() {
+        ArchiveService archives = ArchiveService.inMemory();
+        TagService tags = TagService.inMemory(archives);
+        String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
+        archives.putPrivate(iri, java.util.Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
+
+        Tag publicTag = tags.create("公开层标签", zhangsan);
+        tags.tagArchive(iri, publicTag.id(), "public", zhangsan);
+        Tag privateTag = tags.create("私有层标签", zhangsan);
+        tags.tagArchive(iri, privateTag.id(), "private", zhangsan);
+
+        assertEquals(2, tags.visibleTags(iri, zhangsan).size());
+        assertTrue(tags.visibleTags(iri, lisi).isEmpty());
+        assertEquals(2, tags.visibleTags(iri, admin).size());
+
+        tags.grant(publicTag.id(), "user", "3", zhangsan);
+        tags.grant(privateTag.id(), "user", "3", zhangsan);
+        List<Tag> lisiTags = tags.visibleTags(iri, lisi);
+        assertEquals(1, lisiTags.size());
+        assertEquals(publicTag.id(), lisiTags.get(0).id());
+    }
+
+    @Test
+    void cannotTagInvisibleArchiveOrUnauthorizedTag() {
+        ArchiveService archives = ArchiveService.inMemory();
+        TagService tags = TagService.inMemory(archives);
+        String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
+        Tag ownerTag = tags.create("张三标签", zhangsan);
+        assertThrows(RuntimeException.class, () -> tags.tagArchive(iri, ownerTag.id(), "public", lisi));
+        Tag lisiTag = tags.create("李四标签", lisi);
+        assertThrows(RuntimeException.class,
+            () -> tags.tagArchive("https://archive.local/id/person/missing", lisiTag.id(), "public", lisi));
+    }
+
+    @Test
+    void persistedTagsSurviveReload() throws Exception {
+        Path dir = Files.createTempDirectory("archive-tags");
+        ArchiveService archives = ArchiveService.persistent(
+            com.archive.ontology.OntologyService.persistent(dir), dir);
+        TagService first = TagService.persistent(archives, dir);
+        String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
+        Tag tag = first.create("落盘标签", zhangsan);
+        first.grant(tag.id(), "user", "3", zhangsan);
+        first.tagArchive(iri, tag.id(), "public", zhangsan);
+
+        TagService second = TagService.persistent(
+            ArchiveService.persistent(com.archive.ontology.OntologyService.persistent(dir), dir), dir);
+        assertTrue(second.canSee(tag.id(), lisi));
+        assertEquals(1, second.visibleTags(iri, lisi).size());
+        assertEquals("落盘标签", second.visibleTags(iri, lisi).get(0).name());
+    }
+}

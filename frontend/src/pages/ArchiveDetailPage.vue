@@ -36,6 +36,34 @@
           <SchemaForm :schema="schema" :values="entry.values" :readonly="true" :options="options" />
         </div>
       </section>
+      <section v-if="archive">
+        <h3>标签</h3>
+        <a-space wrap style="margin-bottom: 12px">
+          <a-tag v-for="tag in archiveTags" :key="tag.id">{{ tag.name }}</a-tag>
+          <span v-if="!archiveTags.length">当前没有可见标签</span>
+        </a-space>
+        <a-space wrap style="margin-bottom: 12px">
+          <a-select
+            v-model:value="selectedTagId"
+            :options="tagOptions"
+            placeholder="选择可见标签"
+            style="width: 220px"
+            allow-clear
+          />
+          <a-select v-model:value="tagLayer" :options="layerOptions" style="width: 140px" />
+          <a-button type="primary" :loading="tagging" @click="applyTag">打标</a-button>
+        </a-space>
+        <a-space wrap style="margin-bottom: 12px">
+          <a-input v-model:value="newTagName" placeholder="新建标签" style="width: 220px" />
+          <a-button :loading="creatingTag" @click="createAndMaybeApply">创建标签</a-button>
+        </a-space>
+        <div v-for="tag in grantableTags" :key="tag.id" class="tag-grant">
+          <span>{{ tag.name }} 授权：</span>
+          <a-select v-model:value="grantType[tag.id]" :options="subjectTypeOptions" style="width: 120px" />
+          <a-input v-model:value="grantSubjectId[tag.id]" placeholder="对象 ID" style="width: 140px" />
+          <a-button size="small" :loading="grantingId === tag.id" @click="grant(tag)">授权</a-button>
+        </div>
+      </section>
     </a-spin>
   </div>
 </template>
@@ -43,18 +71,25 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SchemaForm from '../components/SchemaForm.vue'
-import { canWriteArchives } from '../auth/access'
+import { canGrantTag, canWriteArchives } from '../auth/access'
 import { writableValues } from '../api/writePayload'
 import {
   ApiError,
+  createTag,
   fetchArchive,
+  fetchArchiveTags,
   fetchMe,
   fetchOptions,
   fetchSchema,
+  grantTag,
+  listTags,
   loadSession,
   putPrivate,
   putPublic,
+  tagArchive,
+  type ArchiveTag,
   type ArchiveView,
+  type CurrentUser,
   type SchemaOption,
   type UiSchema
 } from '../api/archive'
@@ -72,6 +107,27 @@ const savingPublic = ref(false)
 const savingPrivate = ref(false)
 const canWrite = ref(false)
 const error = ref('')
+const currentUser = ref<CurrentUser | null>(null)
+const archiveTags = ref<ArchiveTag[]>([])
+const availableTags = ref<ArchiveTag[]>([])
+const selectedTagId = ref<string | undefined>(undefined)
+const tagLayer = ref<'public' | 'private'>('public')
+const tagging = ref(false)
+const newTagName = ref('')
+const creatingTag = ref(false)
+const grantingId = ref('')
+const grantType = ref<Record<string, string>>({})
+const grantSubjectId = ref<Record<string, string>>({})
+const layerOptions = [
+  { value: 'public', label: '公开层' },
+  { value: 'private', label: '私有补充层' }
+]
+const subjectTypeOptions = [
+  { value: 'user', label: '用户' },
+  { value: 'department', label: '部门' },
+  { value: 'role', label: '角色' },
+  { value: 'userGroup', label: '用户组' }
+]
 
 const decodedIri = computed(() => decodeURIComponent(props.iri || String(route.params.iri || '')))
 
@@ -79,6 +135,14 @@ const title = computed(() => {
   const name = archive.value?.publicValues?.['https://schema.org/name']
   return name ? String(name) : '档案详情'
 })
+
+const tagOptions = computed(() =>
+  availableTags.value.map((tag) => ({ value: tag.id, label: tag.name }))
+)
+
+const grantableTags = computed(() =>
+  archiveTags.value.filter((tag) => canGrantTag(currentUser.value, tag))
+)
 
 const adminEntries = computed(() => {
   const map = archive.value?.adminPrivateByUser || {}
@@ -114,13 +178,27 @@ async function load() {
       schema.value = await fetchSchema(type)
     }
     try {
-      canWrite.value = canWriteArchives(await fetchMe())
+      currentUser.value = await fetchMe()
+      canWrite.value = canWriteArchives(currentUser.value)
     } catch {
+      currentUser.value = null
       canWrite.value = false
+    }
+    archiveTags.value = await fetchArchiveTags(iri)
+    availableTags.value = await listTags()
+    for (const tag of archiveTags.value) {
+      if (!grantType.value[tag.id]) {
+        grantType.value[tag.id] = 'user'
+      }
+      if (grantSubjectId.value[tag.id] == null) {
+        grantSubjectId.value[tag.id] = ''
+      }
     }
   } catch (ex) {
     schema.value = null
     archive.value = null
+    archiveTags.value = []
+    availableTags.value = []
     if (ex instanceof ApiError && ex.status === 401) {
       await router.replace('/login')
       return
@@ -163,6 +241,50 @@ async function savePrivate() {
     error.value = ex instanceof Error ? ex.message : '保存失败'
   } finally {
     savingPrivate.value = false
+  }
+}
+
+async function applyTag() {
+  if (!archive.value || !selectedTagId.value) return
+  tagging.value = true
+  error.value = ''
+  try {
+    await tagArchive(archive.value.iri, selectedTagId.value, tagLayer.value)
+    await load()
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '打标失败'
+  } finally {
+    tagging.value = false
+  }
+}
+
+async function createAndMaybeApply() {
+  if (!archive.value || !newTagName.value.trim()) return
+  creatingTag.value = true
+  error.value = ''
+  try {
+    const tag = await createTag(newTagName.value.trim())
+    newTagName.value = ''
+    selectedTagId.value = tag.id
+    await tagArchive(archive.value.iri, tag.id, tagLayer.value)
+    await load()
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '创建标签失败'
+  } finally {
+    creatingTag.value = false
+  }
+}
+
+async function grant(tag: ArchiveTag) {
+  grantingId.value = tag.id
+  error.value = ''
+  try {
+    await grantTag(tag.id, grantType.value[tag.id] || 'user', grantSubjectId.value[tag.id] || '')
+    grantSubjectId.value[tag.id] = ''
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '授权失败'
+  } finally {
+    grantingId.value = ''
   }
 }
 

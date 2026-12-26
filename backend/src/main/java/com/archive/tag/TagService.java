@@ -1,0 +1,442 @@
+package com.archive.tag;
+
+import com.archive.archive.ArchiveService;
+import com.archive.platform.CurrentUser;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+public class TagService {
+    private final ArchiveService archiveService;
+    private final Map<String, Tag> tags = new ConcurrentHashMap<>();
+    private final Map<String, List<Grant>> grantsByTag = new ConcurrentHashMap<>();
+    private final List<Assignment> assignments = new CopyOnWriteArrayList<>();
+    private final Path storeFile;
+    private final ObjectMapper mapper;
+
+    public TagService(ArchiveService archiveService) {
+        this(archiveService, null);
+    }
+
+    private TagService(ArchiveService archiveService, Path storeFile) {
+        this.archiveService = archiveService;
+        this.storeFile = storeFile;
+        this.mapper = new ObjectMapper()
+            .setSerializationInclusion(JsonInclude.Include.NON_NULL)
+            .enable(SerializationFeature.INDENT_OUTPUT);
+    }
+
+    public static TagService inMemory() {
+        return inMemory(ArchiveService.inMemory());
+    }
+
+    public static TagService inMemory(ArchiveService archiveService) {
+        return new TagService(archiveService);
+    }
+
+    public static TagService persistent(ArchiveService archiveService, Path dataDir) {
+        if (dataDir == null) {
+            throw new IllegalArgumentException("data directory is required");
+        }
+        TagService service = new TagService(archiveService, dataDir.resolve("tags.json"));
+        service.load();
+        return service;
+    }
+
+    public Tag create(String name, CurrentUser user) {
+        requireUser(user);
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("tag name is required");
+        }
+        synchronized (this) {
+            Tag tag = new Tag(UUID.randomUUID().toString(), name.trim(), user.userId());
+            mutateAndPersist(() -> {
+                tags.put(tag.id(), tag);
+                grantsByTag.put(tag.id(), new ArrayList<>());
+            });
+            return tag;
+        }
+    }
+
+    public void grant(String tagId, String subjectType, String subjectId, CurrentUser user) {
+        requireUser(user);
+        String type = normalizeSubjectType(subjectType);
+        if (subjectId == null || subjectId.isBlank()) {
+            throw new IllegalArgumentException("subjectId is required");
+        }
+        synchronized (this) {
+            Tag tag = requireTag(tagId);
+            requireManage(tag, user);
+            mutateAndPersist(() -> {
+                List<Grant> grants = grantsByTag.computeIfAbsent(tag.id(), key -> new ArrayList<>());
+                boolean exists = grants.stream().anyMatch(grant ->
+                    type.equals(grant.subjectType()) && subjectId.equals(grant.subjectId()));
+                if (!exists) {
+                    grants.add(new Grant(tag.id(), type, subjectId));
+                }
+            });
+        }
+    }
+
+    public void tagArchive(String archiveIri, String tagId, String layer, CurrentUser user) {
+        requireUser(user);
+        String normalizedLayer = normalizeLayer(layer);
+        archiveService.getVisible(archiveIri, user);
+        synchronized (this) {
+            Tag tag = requireVisibleTag(tagId, user);
+            mutateAndPersist(() -> {
+                Long ownerUserId = "private".equals(normalizedLayer) ? user.userId() : null;
+                boolean exists = assignments.stream().anyMatch(assignment ->
+                    archiveIri.equals(assignment.archiveIri())
+                        && tag.id().equals(assignment.tagId())
+                        && normalizedLayer.equals(assignment.layer())
+                        && ((ownerUserId == null && assignment.ownerUserId() == null)
+                            || (ownerUserId != null && ownerUserId.equals(assignment.ownerUserId()))));
+                if (!exists) {
+                    assignments.add(new Assignment(archiveIri, tag.id(), normalizedLayer, ownerUserId));
+                }
+            });
+        }
+    }
+
+    public List<Tag> visibleTags(String archiveIri, CurrentUser user) {
+        requireUser(user);
+        archiveService.getVisible(archiveIri, user);
+        synchronized (this) {
+            LinkedHashSet<String> ids = new LinkedHashSet<>();
+            List<Tag> visible = new ArrayList<>();
+            for (Assignment assignment : assignments) {
+                if (!archiveIri.equals(assignment.archiveIri())) {
+                    continue;
+                }
+                if (!layerVisible(assignment, user)) {
+                    continue;
+                }
+                if (!canSeeUnlocked(assignment.tagId(), user)) {
+                    continue;
+                }
+                if (ids.add(assignment.tagId())) {
+                    Tag tag = tags.get(assignment.tagId());
+                    if (tag != null) {
+                        visible.add(tag);
+                    }
+                }
+            }
+            return List.copyOf(visible);
+        }
+    }
+
+    public boolean canSee(String tagId, CurrentUser user) {
+        synchronized (this) {
+            return canSeeUnlocked(tagId, user);
+        }
+    }
+
+    public List<Tag> listVisible(CurrentUser user) {
+        requireUser(user);
+        synchronized (this) {
+            List<Tag> visible = new ArrayList<>();
+            for (Tag tag : tags.values()) {
+                if (canManageAll(user) || canSeeUnlocked(tag.id(), user)) {
+                    visible.add(tag);
+                }
+            }
+            visible.sort((left, right) -> left.name().compareTo(right.name()));
+            return List.copyOf(visible);
+        }
+    }
+
+    public List<Grant> grants(String tagId, CurrentUser user) {
+        requireUser(user);
+        synchronized (this) {
+            Tag tag = requireTag(tagId);
+            requireManage(tag, user);
+            return List.copyOf(grantsByTag.getOrDefault(tag.id(), List.of()));
+        }
+    }
+
+    private boolean canSeeUnlocked(String tagId, CurrentUser user) {
+        Tag tag = tags.get(tagId);
+        if (tag == null || user == null) {
+            return false;
+        }
+        if (user.isAdmin() || tag.ownerUserId() == user.userId()) {
+            return true;
+        }
+        for (Grant grant : grantsByTag.getOrDefault(tagId, List.of())) {
+            if (matches(grant, user)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matches(Grant grant, CurrentUser user) {
+        return switch (grant.subjectType()) {
+            case "user" -> grant.subjectId().equals(Long.toString(user.userId()));
+            case "department" -> grant.subjectId().equals(Long.toString(user.departmentId()));
+            case "role" -> user.roles().contains(grant.subjectId());
+            case "userGroup" -> user.userGroups().contains(grant.subjectId());
+            default -> false;
+        };
+    }
+
+    private static boolean layerVisible(Assignment assignment, CurrentUser user) {
+        if ("public".equals(assignment.layer())) {
+            return true;
+        }
+        if (!"private".equals(assignment.layer()) || assignment.ownerUserId() == null) {
+            return false;
+        }
+        return user.isAdmin() || assignment.ownerUserId() == user.userId();
+    }
+
+    private Tag requireTag(String tagId) {
+        Tag tag = tagId == null ? null : tags.get(tagId);
+        if (tag == null) {
+            throw new TagNotFoundException("tag not found");
+        }
+        return tag;
+    }
+
+    private Tag requireVisibleTag(String tagId, CurrentUser user) {
+        Tag tag = requireTag(tagId);
+        if (!canSeeUnlocked(tag.id(), user)) {
+            throw new TagNotFoundException("tag not found");
+        }
+        return tag;
+    }
+
+    private void requireManage(Tag tag, CurrentUser user) {
+        if (canManageAll(user) || tag.ownerUserId() == user.userId()) {
+            return;
+        }
+        throw new TagForbiddenException("permission denied");
+    }
+
+    private static boolean canManageAll(CurrentUser user) {
+        if (user == null) {
+            return false;
+        }
+        if (user.isAdmin()) {
+            return true;
+        }
+        Set<String> permissions = user.permissions();
+        return permissions != null && (permissions.contains("*") || permissions.contains("tag:manage"));
+    }
+
+    private static void requireUser(CurrentUser user) {
+        if (user == null) {
+            throw new TagForbiddenException("permission denied");
+        }
+    }
+
+    private static String normalizeSubjectType(String subjectType) {
+        if (subjectType == null || subjectType.isBlank()) {
+            throw new IllegalArgumentException("subjectType is required");
+        }
+        String normalized = subjectType.trim();
+        if ("usergroup".equalsIgnoreCase(normalized) || "user_group".equalsIgnoreCase(normalized)) {
+            return "userGroup";
+        }
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        if (Set.of("user", "department", "role").contains(lower)) {
+            return lower;
+        }
+        if ("userGroup".equals(normalized)) {
+            return "userGroup";
+        }
+        throw new IllegalArgumentException("subjectType must be user, department, role, or userGroup");
+    }
+
+    private static String normalizeLayer(String layer) {
+        if (layer == null || layer.isBlank() || "public".equalsIgnoreCase(layer)) {
+            return "public";
+        }
+        if ("private".equalsIgnoreCase(layer)) {
+            return "private";
+        }
+        throw new IllegalArgumentException("layer must be public or private");
+    }
+
+    private void mutateAndPersist(Runnable mutation) {
+        MemoryState backup = capture();
+        try {
+            mutation.run();
+            persist();
+        } catch (RuntimeException ex) {
+            restore(backup);
+            throw ex;
+        }
+    }
+
+    private MemoryState capture() {
+        Map<String, Tag> tagCopy = new LinkedHashMap<>(tags);
+        Map<String, List<Grant>> grantCopy = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Grant>> entry : grantsByTag.entrySet()) {
+            grantCopy.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+        }
+        return new MemoryState(tagCopy, grantCopy, new ArrayList<>(assignments));
+    }
+
+    private void restore(MemoryState state) {
+        tags.clear();
+        tags.putAll(state.tags());
+        grantsByTag.clear();
+        grantsByTag.putAll(state.grants());
+        assignments.clear();
+        assignments.addAll(state.assignments());
+    }
+
+    private void persist() {
+        if (storeFile == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(storeFile.getParent());
+            StoreSnapshot snapshot = new StoreSnapshot();
+            snapshot.tags = new ArrayList<>();
+            for (Tag tag : tags.values()) {
+                snapshot.tags.add(new TagSnapshot(tag.id(), tag.name(), tag.ownerUserId()));
+            }
+            snapshot.grants = new ArrayList<>();
+            for (List<Grant> grants : grantsByTag.values()) {
+                for (Grant grant : grants) {
+                    snapshot.grants.add(new GrantSnapshot(grant.tagId(), grant.subjectType(), grant.subjectId()));
+                }
+            }
+            snapshot.assignments = new ArrayList<>();
+            for (Assignment assignment : assignments) {
+                snapshot.assignments.add(new AssignmentSnapshot(
+                    assignment.archiveIri(), assignment.tagId(), assignment.layer(), assignment.ownerUserId()));
+            }
+            Path temp = storeFile.resolveSibling(storeFile.getFileName() + ".tmp");
+            mapper.writeValue(temp.toFile(), snapshot);
+            atomicReplace(temp, storeFile);
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to persist tags: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static void atomicReplace(Path temp, Path target) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private void load() {
+        if (storeFile == null || !Files.exists(storeFile)) {
+            return;
+        }
+        try {
+            StoreSnapshot snapshot = mapper.readValue(storeFile.toFile(), StoreSnapshot.class);
+            tags.clear();
+            grantsByTag.clear();
+            assignments.clear();
+            if (snapshot.tags != null) {
+                for (TagSnapshot tag : snapshot.tags) {
+                    tags.put(tag.id, new Tag(tag.id, tag.name, tag.ownerUserId));
+                    grantsByTag.putIfAbsent(tag.id, new ArrayList<>());
+                }
+            }
+            if (snapshot.grants != null) {
+                for (GrantSnapshot grant : snapshot.grants) {
+                    grantsByTag.computeIfAbsent(grant.tagId, key -> new ArrayList<>())
+                        .add(new Grant(grant.tagId, grant.subjectType, grant.subjectId));
+                }
+            }
+            if (snapshot.assignments != null) {
+                for (AssignmentSnapshot assignment : snapshot.assignments) {
+                    assignments.add(new Assignment(
+                        assignment.archiveIri, assignment.tagId, assignment.layer, assignment.ownerUserId));
+                }
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to load tags: " + ex.getMessage(), ex);
+        }
+    }
+
+    public record Grant(String tagId, String subjectType, String subjectId) {
+    }
+
+    private record Assignment(String archiveIri, String tagId, String layer, Long ownerUserId) {
+    }
+
+    private record MemoryState(
+        Map<String, Tag> tags,
+        Map<String, List<Grant>> grants,
+        List<Assignment> assignments
+    ) {
+    }
+
+    private static final class StoreSnapshot {
+        public List<TagSnapshot> tags;
+        public List<GrantSnapshot> grants;
+        public List<AssignmentSnapshot> assignments;
+    }
+
+    private static final class TagSnapshot {
+        public String id;
+        public String name;
+        public long ownerUserId;
+
+        public TagSnapshot() {
+        }
+
+        public TagSnapshot(String id, String name, long ownerUserId) {
+            this.id = id;
+            this.name = name;
+            this.ownerUserId = ownerUserId;
+        }
+    }
+
+    private static final class GrantSnapshot {
+        public String tagId;
+        public String subjectType;
+        public String subjectId;
+
+        public GrantSnapshot() {
+        }
+
+        public GrantSnapshot(String tagId, String subjectType, String subjectId) {
+            this.tagId = tagId;
+            this.subjectType = subjectType;
+            this.subjectId = subjectId;
+        }
+    }
+
+    private static final class AssignmentSnapshot {
+        public String archiveIri;
+        public String tagId;
+        public String layer;
+        public Long ownerUserId;
+
+        public AssignmentSnapshot() {
+        }
+
+        public AssignmentSnapshot(String archiveIri, String tagId, String layer, Long ownerUserId) {
+            this.archiveIri = archiveIri;
+            this.tagId = tagId;
+            this.layer = layer;
+            this.ownerUserId = ownerUserId;
+        }
+    }
+}
