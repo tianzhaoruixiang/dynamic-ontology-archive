@@ -114,6 +114,55 @@ class ArchiveControllerTest {
     }
 
     @Test
+    void invisiblePrivateArchivePutReturnsNotFound() throws Exception {
+        MvcResult created = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String iri = objectMapper.readTree(created.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        mvc.perform(put("/api/archives/" + iri + "/private")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/telephone":"13800000009"}
+                    """))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/archives/" + iri)
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value(404));
+
+        mvc.perform(put("/api/archives/" + iri + "/private")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/telephone":"13900000000"}
+                    """))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value(404));
+
+        mvc.perform(get("/api/archives/" + iri)
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value(404));
+    }
+
+    @Test
     void archiveEndpointsRequireLogin() throws Exception {
         mvc.perform(get("/api/archives/https://archive.local/id/person/missing"))
             .andExpect(status().isUnauthorized())

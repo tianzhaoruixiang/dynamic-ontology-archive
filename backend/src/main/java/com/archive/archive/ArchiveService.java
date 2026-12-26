@@ -5,6 +5,7 @@ import com.archive.ontology.UiProperty;
 import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class ArchiveService {
     static final String PERSON_IRI_PREFIX = "https://archive.local/id/person/";
@@ -29,6 +31,7 @@ public class ArchiveService {
     private final OntologyService ontologyService;
     private final Map<String, Subject> subjects = new ConcurrentHashMap<>();
     private final Map<String, List<ArchiveFact>> factsByIri = new ConcurrentHashMap<>();
+    private final List<ArchiveAuditRecord> audits = new CopyOnWriteArrayList<>();
 
     public ArchiveService(OntologyService ontologyService) {
         this.ontologyService = ontologyService;
@@ -51,35 +54,75 @@ public class ArchiveService {
     }
 
     public synchronized void putPrivate(String iri, Map<String, Object> values, CurrentUser user) {
-        Subject subject = subjects.get(iri);
-        if (subject == null) {
-            throw new ArchiveNotFoundException("archive not found");
-        }
+        Subject subject = requireWritable(iri, user);
         Map<String, Object> incoming = values == null ? Map.of() : values;
         validateWritable(subject.type(), incoming);
         List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
-        replaceLayerValues(facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
+        replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
         writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
     }
 
+    public synchronized List<ArchiveAuditRecord> auditRecords() {
+        return List.copyOf(audits);
+    }
+
     public synchronized ArchiveView getVisible(String iri, CurrentUser user) {
+        Subject subject = requireVisible(iri, user);
+        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
+        ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
+        recordAdminPrivateViews(iri, user, view);
+        return view;
+    }
+
+    private Subject requireVisible(String iri, CurrentUser user) {
         Subject subject = subjects.get(iri);
         if (subject == null) {
             throw new ArchiveNotFoundException("archive not found");
         }
-        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
-        ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
-        if (!VisibilityFilter.hasVisibleContent(view, user)) {
+        if (!isVisible(iri, subject, user)) {
             throw new ArchiveNotFoundException("archive not found");
         }
-        return view;
+        return subject;
     }
 
-    private static void replaceLayerValues(
+    private Subject requireWritable(String iri, CurrentUser user) {
+        Subject subject = subjects.get(iri);
+        if (subject == null) {
+            throw new ArchiveNotFoundException("archive not found");
+        }
+        if (isVisible(iri, subject, user) || subject.createdBy() == user.userId()) {
+            return subject;
+        }
+        throw new ArchiveNotFoundException("archive not found");
+    }
+
+    private boolean isVisible(String iri, Subject subject, CurrentUser user) {
+        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
+        ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
+        return VisibilityFilter.hasVisibleContent(view, user);
+    }
+
+    private void recordAdminPrivateViews(String iri, CurrentUser user, ArchiveView view) {
+        if (!user.isAdmin()) {
+            return;
+        }
+        Instant now = Instant.now();
+        for (String ownerKey : view.adminPrivateByUser().keySet()) {
+            long targetUserId = Long.parseLong(ownerKey);
+            if (targetUserId == user.userId()) {
+                continue;
+            }
+            audits.add(new ArchiveAuditRecord(user.userId(), targetUserId, iri, now));
+        }
+    }
+
+    private void replaceLayerValues(
+            String subjectIri,
             List<ArchiveFact> facts,
             Iterable<String> propertyIris,
             String layer,
             Long ownerUserId) {
+        List<ArchiveFact> removed = new ArrayList<>();
         facts.removeIf(fact -> {
             boolean sameLayer = layer.equals(fact.layer());
             boolean sameOwner = ownerUserId == null
@@ -92,8 +135,15 @@ public class ArchiveService {
                     break;
                 }
             }
-            return sameLayer && sameOwner && sameProperty;
+            boolean match = sameLayer && sameOwner && sameProperty;
+            if (match) {
+                removed.add(fact);
+            }
+            return match;
         });
+        for (ArchiveFact fact : removed) {
+            removeReverse(subjectIri, fact.propertyIri(), fact.value(), fact.layer(), fact.ownerUserId());
+        }
     }
 
     private void writeValues(
@@ -155,6 +205,28 @@ public class ArchiveService {
         targetFacts.add(ArchiveFact.PUBLIC.equals(layer)
             ? ArchiveFact.publicValue(reverseIri, sourceIri)
             : ArchiveFact.privateValue(reverseIri, sourceIri, ownerUserId));
+    }
+
+    private void removeReverse(
+            String sourceIri,
+            String propertyIri,
+            Object value,
+            String layer,
+            Long ownerUserId) {
+        String reverseIri = REVERSE_PROPERTIES.get(propertyIri);
+        if (reverseIri == null || !(value instanceof String targetIri)) {
+            return;
+        }
+        List<ArchiveFact> targetFacts = factsByIri.get(targetIri);
+        if (targetFacts == null) {
+            return;
+        }
+        targetFacts.removeIf(fact ->
+            reverseIri.equals(fact.propertyIri())
+                && sourceIri.equals(fact.value())
+                && layer.equals(fact.layer())
+                && ((ownerUserId == null && fact.ownerUserId() == null)
+                    || (ownerUserId != null && ownerUserId.equals(fact.ownerUserId()))));
     }
 
     private void validateWritable(String type, Map<String, Object> values) {

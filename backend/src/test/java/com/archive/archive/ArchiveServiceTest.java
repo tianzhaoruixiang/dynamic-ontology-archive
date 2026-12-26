@@ -92,4 +92,81 @@ class ArchiveServiceTest {
         assertEquals(orgIri, person.publicValues().get("https://schema.org/worksFor"));
         assertEquals(personIri, org.publicValues().get("https://schema.org/employee"));
     }
+
+    @Test
+    void adminViewingOthersPrivateLayerWritesAudit() {
+        ArchiveService service = ArchiveService.inMemory();
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
+
+        service.getVisible(iri, zhangsan);
+        assertTrue(service.auditRecords().isEmpty());
+
+        service.getVisible(iri, admin);
+        assertEquals(1, service.auditRecords().size());
+        ArchiveAuditRecord audit = service.auditRecords().get(0);
+        assertEquals(1L, audit.operatorUserId());
+        assertEquals(2L, audit.targetUserId());
+        assertEquals(iri, audit.subjectIri());
+        assertNotNull(audit.time());
+    }
+
+    @Test
+    void invisibleArchiveRejectsPrivateWriteAndStaysHidden() {
+        ArchiveService service = ArchiveService.inMemory();
+        String iri = service.create("Person", Map.of(), zhangsan);
+        service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
+
+        assertThrows(ArchiveNotFoundException.class, () -> service.getVisible(iri, lisi));
+        assertThrows(ArchiveNotFoundException.class, () ->
+            service.putPrivate(iri, Map.of("https://schema.org/telephone", "13900000000"), lisi));
+        assertThrows(ArchiveNotFoundException.class, () -> service.getVisible(iri, lisi));
+        ArchiveView owner = service.getVisible(iri, zhangsan);
+        assertEquals("13800000009", owner.privateValues().get("https://schema.org/telephone"));
+        assertFalse(owner.privateValues().containsValue("13900000000"));
+    }
+
+    @Test
+    void replacingPrivateWorksForMovesReverseEmployeeFact() {
+        ArchiveService service = ArchiveService.inMemory();
+        String orgA = service.create("Organization", Map.of("https://schema.org/name", "机构A"), zhangsan);
+        String orgB = service.create("Organization", Map.of("https://schema.org/name", "机构B"), zhangsan);
+        String personIri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+
+        service.putPrivate(personIri, Map.of("https://schema.org/worksFor", orgA), zhangsan);
+        ArchiveView orgABefore = service.getVisible(orgA, zhangsan);
+        assertEquals(personIri, orgABefore.privateValues().get("https://schema.org/employee"));
+
+        service.putPrivate(personIri, Map.of("https://schema.org/worksFor", orgB), zhangsan);
+
+        ArchiveView person = service.getVisible(personIri, zhangsan);
+        ArchiveView orgAAfter = service.getVisible(orgA, zhangsan);
+        ArchiveView orgBAfter = service.getVisible(orgB, zhangsan);
+        ArchiveView orgAOther = service.getVisible(orgA, lisi);
+        ArchiveView orgBOther = service.getVisible(orgB, lisi);
+
+        assertEquals(orgB, person.privateValues().get("https://schema.org/worksFor"));
+        assertFalse(orgAAfter.privateValues().containsKey("https://schema.org/employee"));
+        assertEquals(personIri, orgBAfter.privateValues().get("https://schema.org/employee"));
+        assertFalse(orgAOther.privateValues().containsKey("https://schema.org/employee"));
+        assertFalse(orgBOther.privateValues().containsKey("https://schema.org/employee"));
+        assertFalse(orgAAfter.publicValues().containsKey("https://schema.org/employee"));
+        assertFalse(orgBAfter.publicValues().containsKey("https://schema.org/employee"));
+    }
+
+    @Test
+    void samePropertyKeepsPublicAndPrivateValuesSeparate() {
+        ArchiveService service = ArchiveService.inMemory();
+        String iri = service.create("Person", Map.of(
+            "https://schema.org/name", "赵六",
+            "https://schema.org/telephone", "010-00000000"), zhangsan);
+        service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
+
+        ArchiveView self = service.getVisible(iri, zhangsan);
+        ArchiveView other = service.getVisible(iri, lisi);
+        assertEquals("010-00000000", self.publicValues().get("https://schema.org/telephone"));
+        assertEquals("13800000009", self.privateValues().get("https://schema.org/telephone"));
+        assertEquals("010-00000000", other.publicValues().get("https://schema.org/telephone"));
+        assertFalse(other.privateValues().containsKey("https://schema.org/telephone"));
+    }
 }
