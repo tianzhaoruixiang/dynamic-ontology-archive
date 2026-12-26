@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEFAULT_JAVA_HOME="/Users/zhaotianxiang/Library/Java/JavaVirtualMachines/ms-21.0.8/Contents/Home"
+if [[ -z "${JAVA_HOME:-}" ]]; then
+  JAVA_HOME="$DEFAULT_JAVA_HOME"
+fi
+export JAVA_HOME
+export PATH="$JAVA_HOME/bin:$PATH"
+
+if [[ ! -x "$JAVA_HOME/bin/java" ]]; then
+  echo "Java 21 is required. JAVA_HOME=$JAVA_HOME is not usable." >&2
+  exit 1
+fi
+
+JAVA_VERSION="$("$JAVA_HOME/bin/java" -version 2>&1 | head -n 1)"
+if [[ "$JAVA_VERSION" != *"21."* ]]; then
+  echo "Java 21 is required, found: $JAVA_VERSION" >&2
+  exit 1
+fi
+
+LOG_DIR="${TMPDIR:-/tmp}/dynamic-ontology-archive"
+mkdir -p "$LOG_DIR"
+PIDS=()
+
+port_taken() {
+  local port="$1"
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1
+    return $?
+  fi
+  nc -z 127.0.0.1 "$port" >/dev/null 2>&1
+}
+
+wait_http() {
+  local url="$1"
+  local name="$2"
+  local i
+  for i in $(seq 1 60); do
+    if curl -fsS "$url" >/dev/null 2>&1; then
+      echo "$name is ready: $url"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "$name did not become ready: $url" >&2
+  return 1
+}
+
+cleanup() {
+  local pid
+  for pid in "${PIDS[@]:-}"; do
+    if kill -0 "$pid" >/dev/null 2>&1; then
+      kill "$pid" >/dev/null 2>&1 || true
+    fi
+  done
+}
+
+trap cleanup EXIT INT TERM
+
+start_platform_mocks() {
+  if port_taken 11010; then
+    echo "platform-mocks already listening on 11010; skip starting a second instance"
+    return 0
+  fi
+  echo "starting platform-mocks on 11010"
+  mkdir -p "$ROOT/platform-mocks/out"
+  (
+    cd "$ROOT/platform-mocks"
+    javac -encoding UTF-8 -d out src/mock/PlatformMockServer.java
+    java -cp out mock.PlatformMockServer 11010 data/users.json
+  ) >"$LOG_DIR/platform-mocks.log" 2>&1 &
+  PIDS+=("$!")
+  wait_http "http://127.0.0.1:11010/qianxun/login" "platform-mocks"
+}
+
+start_qianxun_mocks() {
+  if port_taken 18080; then
+    echo "qianxun-mocks already listening on 18080; skip starting a second instance"
+    return 0
+  fi
+  echo "starting qianxun-mocks on 18080"
+  if [[ ! -d "$ROOT/qianxun-mocks/node_modules" ]]; then
+    (cd "$ROOT/qianxun-mocks" && npm install)
+  fi
+  (cd "$ROOT/qianxun-mocks" && npm start) >"$LOG_DIR/qianxun-mocks.log" 2>&1 &
+  PIDS+=("$!")
+  wait_http "http://127.0.0.1:18080/QianXunService/v1/models" "qianxun-mocks"
+}
+
+start_backend() {
+  if port_taken 8080; then
+    echo "backend already listening on 8080; skip starting a second instance"
+    return 0
+  fi
+  echo "starting backend on 8080 with Java 21"
+  (cd "$ROOT/backend" && mvn -q spring-boot:run) >"$LOG_DIR/backend.log" 2>&1 &
+  PIDS+=("$!")
+  wait_http "http://127.0.0.1:8080/api/health" "backend"
+}
+
+start_frontend() {
+  if port_taken 5173; then
+    echo "frontend already listening on 5173; skip starting a second instance"
+    return 0
+  fi
+  echo "starting frontend on 5173"
+  if [[ ! -d "$ROOT/frontend/node_modules" ]]; then
+    (cd "$ROOT/frontend" && npm install)
+  fi
+  (cd "$ROOT/frontend" && npm run dev -- --host 127.0.0.1 --port 5173) >"$LOG_DIR/frontend.log" 2>&1 &
+  PIDS+=("$!")
+  wait_http "http://127.0.0.1:5173/" "frontend"
+}
+
+start_platform_mocks
+start_qianxun_mocks
+start_backend
+start_frontend
+
+cat <<EOF
+
+Local stack is up.
+  Frontend:        http://127.0.0.1:5173
+  Backend:         http://127.0.0.1:8080
+  platform-mocks:  http://127.0.0.1:11010
+  qianxun-mocks:   http://127.0.0.1:18080
+  Logs:            $LOG_DIR
+
+Test accounts: admin / zhangsan / lisi
+Press Ctrl+C to stop processes started by this script.
+EOF
+
+if [[ ${#PIDS[@]} -eq 0 ]]; then
+  echo "All services were already running."
+  trap - EXIT INT TERM
+  exit 0
+fi
+
+wait

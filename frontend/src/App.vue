@@ -9,6 +9,9 @@
         <a-menu-item key="orgs">
           <router-link to="/orgs">机构档案</router-link>
         </a-menu-item>
+        <a-menu-item key="search">
+          <router-link to="/search">检索</router-link>
+        </a-menu-item>
         <a-menu-item v-if="canManageOntology" key="ontology">
           <router-link to="/ontology">本体管理</router-link>
         </a-menu-item>
@@ -45,6 +48,7 @@ const currentUser = ref<CurrentUser | null>(null)
 
 const selectedKeys = computed(() => {
   if (route.path.startsWith('/orgs')) return ['orgs']
+  if (route.path.startsWith('/search')) return ['search']
   if (route.path.startsWith('/ontology')) return ['ontology']
   if (route.path.startsWith('/tags')) return ['tags']
   if (route.path.startsWith('/import')) return ['import']

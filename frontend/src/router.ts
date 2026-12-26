@@ -20,7 +20,15 @@ const router = createRouter({
     { path: '/ontology', name: 'ontology', component: OntologyAdminPage },
     { path: '/tags', name: 'tags', component: TagAdminPage },
     { path: '/import', name: 'import', component: ImportPage },
-    { path: '/reviews', name: 'reviews', component: ReviewPage }
+    { path: '/reviews', name: 'reviews', component: ReviewPage },
+    {
+      path: '/search',
+      name: 'search',
+      component: ArchiveListPage,
+      props: (route) => ({
+        type: route.query.type === 'Organization' ? 'Organization' : 'Person'
+      })
+    }
   ]
 })
 
