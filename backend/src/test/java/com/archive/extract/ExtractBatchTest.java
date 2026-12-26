@@ -274,6 +274,32 @@ class ExtractBatchTest {
     }
 
     @Test
+    void concurrencyOneDoesNotCreateUnboundedWorkerThreads() throws Exception {
+        int before = countExtractWorkers();
+        ExtractQueue queue = new ExtractQueue(1, 10_000);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch hold = new CountDownLatch(1);
+        queue.submit(() -> {
+            started.countDown();
+            try {
+                hold.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        for (int i = 0; i < 40; i++) {
+            queue.submit(() -> {
+            });
+        }
+        Thread.sleep(200);
+        int created = countExtractWorkers() - before;
+        assertTrue(created <= 2, "concurrency=1 created unbounded extract-worker threads: " + created);
+        hold.countDown();
+        queue.shutdown();
+    }
+
+    @Test
     void workerInterruptFailsQueuedItem() throws Exception {
         CountDownLatch firstStarted = new CountDownLatch(1);
         CountDownLatch releaseFirst = new CountDownLatch(1);
@@ -302,12 +328,23 @@ class ExtractBatchTest {
                 thread.interrupt();
             }
         }
+        extract.shutdown();
         extract.await(second);
         BatchProgress progress = extract.progress(second);
         assertTrue(isTerminal(progress.status()), "interrupted queued item left batch " + progress.status());
         assertEquals(1, progress.failed());
         releaseFirst.countDown();
         extract.await(first);
+    }
+
+    private static int countExtractWorkers() {
+        int count = 0;
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if ("extract-worker".equals(thread.getName()) && thread.isAlive()) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private void waitUntilFailed(ExtractService extract, String batchId, int failed) throws InterruptedException {

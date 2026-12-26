@@ -134,6 +134,10 @@ public class ExtractService {
         return archiveService;
     }
 
+    public void shutdown() {
+        queue.shutdown();
+    }
+
     public ExtractResult importStructured(List<Map<String, Object>> records, String layer, CurrentUser user) {
         String batchId = submitStructured(records, layer, user);
         await(batchId);
