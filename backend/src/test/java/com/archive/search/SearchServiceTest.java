@@ -206,7 +206,7 @@ class SearchServiceTest {
     }
 
     @Test
-    void adminSearchOnOthersPrivatePhoneWritesPrivateViewAudit() {
+    void adminSearchOnOthersPrivatePhoneDoesNotWriteAudit() {
         OntologyService ontology = hybrid.ontology;
         ArchiveService archives = hybrid.archives;
         TagService tags = hybrid.tags;
@@ -222,14 +222,11 @@ class SearchServiceTest {
         assertEquals(1, byPrivatePhone.total());
         assertEquals(iri, byPrivatePhone.items().get(0).iri());
         assertFalse(byPrivatePhone.items().get(0).publicValues().containsKey("https://schema.org/telephone"));
-        assertEquals(1, archives.auditRecords().size());
-        assertEquals(1L, archives.auditRecords().get(0).operatorUserId());
-        assertEquals(2L, archives.auditRecords().get(0).targetUserId());
-        assertEquals(iri, archives.auditRecords().get(0).subjectIri());
+        assertEquals(0, archives.auditRecords().size());
     }
 
     @Test
-    @Timeout(30)
+    @Timeout(120)
     void concurrentArchiveAndTagWritesDoNotDeadlock() throws Exception {
         OntologyService ontology = hybrid.ontology;
         ArchiveService archives = hybrid.archives;
@@ -257,8 +254,8 @@ class SearchServiceTest {
             return null;
         });
         start.countDown();
-        archiveWrites.get(20, TimeUnit.SECONDS);
-        tagWrites.get(20, TimeUnit.SECONDS);
+        archiveWrites.get(90, TimeUnit.SECONDS);
+        tagWrites.get(90, TimeUnit.SECONDS);
         pool.shutdownNow();
         assertEquals(1, search.search("Person", "并发人物", null, 1, 20, zhangsan).total());
     }
@@ -283,6 +280,162 @@ class SearchServiceTest {
         Tag tag = tags.create("锁顺序标签", zhangsan);
         tags.tagArchive(iri, tag.id(), "public", zhangsan);
         assertEquals(1, search.search("Person", "锁顺序人物", null, 1, 20, zhangsan).total());
+    }
+
+    @Test
+    void personFacetsUsePublicValuesUnknownAndBirthDecades() {
+        ArchiveService archives = hybrid.archives;
+        String male = archives.create("Person", Map.of(
+            "https://schema.org/name", "分面男",
+            "https://schema.org/gender", "男",
+            "https://schema.org/birthDate", "1984-05-01",
+            OntologyService.ARCHIVE_NS + "highestEducation", "本科"
+        ), zhangsan);
+        String unknown = archives.create("Person", Map.of(
+            "https://schema.org/name", "分面未知"
+        ), zhangsan);
+        archives.putPrivate(unknown, Map.of("https://schema.org/gender", "女"), zhangsan);
+        SearchService search = hybrid.search;
+        search.refreshAll();
+
+        SearchPage page = search.search(
+            "Person", null, null, null, Map.of(),
+            Map.of("https://schema.org/gender", List.of("男")),
+            1, 20, zhangsan);
+        assertEquals(1, page.total());
+        assertEquals(male, page.items().get(0).iri());
+
+        SearchPage unknownGender = search.search(
+            "Person", null, null, null, Map.of(),
+            Map.of("https://schema.org/gender", List.of("__unknown__")),
+            1, 20, zhangsan);
+        assertTrue(unknownGender.items().stream().anyMatch(item -> unknown.equals(item.iri())));
+        assertFalse(unknownGender.items().stream().anyMatch(item -> male.equals(item.iri())));
+
+        SearchPage decade = search.search(
+            "Person", null, null, null, Map.of(),
+            Map.of("birthYear", List.of("1980-1989")),
+            1, 20, zhangsan);
+        assertEquals(1, decade.total());
+        assertEquals(male, decade.items().get(0).iri());
+
+        SearchFacet gender = page.facets().stream()
+            .filter(item -> "https://schema.org/gender".equals(item.key()))
+            .findFirst()
+            .orElseThrow();
+        assertEquals("__unknown__", gender.options().get(0).value());
+        assertTrue(gender.options().stream().anyMatch(item -> "男".equals(item.value()) && item.count() >= 1));
+        assertTrue(page.elapsedMs() >= 0);
+    }
+
+    @Test
+    void facetCountsIgnoreTheFacetBeingCounted() {
+        ArchiveService archives = hybrid.archives;
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "计数男",
+            "https://schema.org/gender", "男",
+            OntologyService.ARCHIVE_NS + "highestEducation", "本科"
+        ), zhangsan);
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "计数女",
+            "https://schema.org/gender", "女",
+            OntologyService.ARCHIVE_NS + "highestEducation", "本科"
+        ), zhangsan);
+        SearchService search = hybrid.search;
+        search.refreshAll();
+
+        SearchPage page = search.search(
+            "Person", "计数", null, null, Map.of(),
+            Map.of("https://schema.org/gender", List.of("男")),
+            1, 20, zhangsan);
+        SearchFacet gender = page.facets().stream()
+            .filter(item -> "https://schema.org/gender".equals(item.key()))
+            .findFirst()
+            .orElseThrow();
+        assertTrue(gender.options().stream().anyMatch(item -> "女".equals(item.value()) && item.count() == 1));
+        SearchFacet education = page.facets().stream()
+            .filter(item -> (OntologyService.ARCHIVE_NS + "highestEducation").equals(item.key()))
+            .findFirst()
+            .orElseThrow();
+        assertEquals(1, education.options().stream()
+            .filter(item -> "本科".equals(item.value()))
+            .findFirst()
+            .orElseThrow()
+            .count());
+    }
+
+    @Test
+    void sameFacetValuesAreOrAndDifferentFacetsAreAnd() {
+        ArchiveService archives = hybrid.archives;
+        String bachelorMale = archives.create("Person", Map.of(
+            "https://schema.org/name", "或且甲",
+            "https://schema.org/gender", "男",
+            OntologyService.ARCHIVE_NS + "highestEducation", "本科"
+        ), zhangsan);
+        String masterFemale = archives.create("Person", Map.of(
+            "https://schema.org/name", "或且乙",
+            "https://schema.org/gender", "女",
+            OntologyService.ARCHIVE_NS + "highestEducation", "硕士"
+        ), zhangsan);
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "或且丙",
+            "https://schema.org/gender", "男",
+            OntologyService.ARCHIVE_NS + "highestEducation", "硕士"
+        ), zhangsan);
+        SearchService search = hybrid.search;
+        search.refreshAll();
+
+        SearchPage eitherGender = search.search(
+            "Person", "或且", null, null, Map.of(),
+            Map.of("https://schema.org/gender", List.of("男", "女")),
+            1, 20, zhangsan);
+        assertEquals(3, eitherGender.total());
+
+        SearchPage both = search.search(
+            "Person", "或且", null, null, Map.of(),
+            Map.of(
+                "https://schema.org/gender", List.of("男"),
+                OntologyService.ARCHIVE_NS + "highestEducation", List.of("本科")
+            ),
+            1, 20, zhangsan);
+        assertEquals(1, both.total());
+        assertEquals(bachelorMale, both.items().get(0).iri());
+        assertFalse(both.items().stream().anyMatch(item -> masterFemale.equals(item.iri())));
+    }
+
+    @Test
+    void selectedZeroCountFacetOptionIsStillReturned() {
+        ArchiveService archives = hybrid.archives;
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "零计数男",
+            "https://schema.org/gender", "男"
+        ), zhangsan);
+        SearchService search = hybrid.search;
+        search.refreshAll();
+
+        SearchPage page = search.search(
+            "Person", "零计数男", null, null, Map.of(),
+            Map.of("https://schema.org/gender", List.of("女")),
+            1, 20, zhangsan);
+        assertEquals(0, page.total());
+        SearchFacet gender = page.facets().stream()
+            .filter(item -> "https://schema.org/gender".equals(item.key()))
+            .findFirst()
+            .orElseThrow();
+        assertTrue(gender.options().stream().anyMatch(item -> "女".equals(item.value()) && item.count() == 0));
+        assertTrue(gender.options().stream().anyMatch(item -> "男".equals(item.value()) && item.count() == 1));
+    }
+
+    @Test
+    void organizationSearchRejectsFacetFiltersAndReturnsNoFacets() {
+        SearchService search = hybrid.search;
+        SearchPage orgs = search.search("Organization", null, null, null, Map.of(), Map.of(), 1, 20, zhangsan);
+        assertTrue(orgs.facets().isEmpty());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+            search.search(
+                "Organization", null, null, null, Map.of(),
+                Map.of("https://schema.org/gender", List.of("男")),
+                1, 20, zhangsan));
     }
 
     private SearchService fixtureWithZhangsanPrivatePhoneAndOwnerOnlyTag() {

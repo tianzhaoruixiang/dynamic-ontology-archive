@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>动态本体档案设计思想汇报 · 图文技术版</title>
+  <style>
+    :root {
+      --ink: #1c2430;
+      --muted: #5b6573;
+      --line: #d7dde6;
+      --paper: #f4f1ea;
+      --card: #fffcf7;
+      --navy: #1e3a5f;
+      --navy-2: #2c5282;
+      --accent: #b45309;
+      --ok: #1f6b4a;
+      --warn: #9a3412;
+      --chip: #e8eef6;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.7;
+    }
+    a { color: var(--navy-2); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.92em;
+      background: #eef2f7;
+      padding: 0 4px;
+    }
+    .wrap {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    nav {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow: auto;
+      padding: 28px 20px;
+      background: #17283d;
+      color: #d7e2ef;
+    }
+    nav h1 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+    nav p { margin: 0 0 18px; font-size: 12px; color: #9bb0c7; }
+    nav a {
+      display: block;
+      color: #d7e2ef;
+      text-decoration: none;
+      font-size: 13px;
+      padding: 5px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    nav a:hover { color: #fff; }
+    main { padding: 40px 48px 80px; max-width: 1120px; }
+    .cover {
+      background: var(--navy);
+      color: #f7f3ea;
+      padding: 36px 40px;
+      margin: 0 0 28px;
+    }
+    .cover .kicker {
+      font-size: 12px;
+      letter-spacing: 0.18em;
+      color: #c9d7ea;
+    }
+    .cover h2 { margin: 10px 0 12px; font-size: 32px; line-height: 1.25; }
+    .cover p { margin: 0; max-width: 52em; color: #dbe6f3; }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      margin-top: 18px;
+      font-size: 13px;
+      color: #c9d7ea;
+    }
+    section { margin: 0 0 40px; }
+    h3 {
+      margin: 0 0 12px;
+      font-size: 22px;
+      color: var(--navy);
+      border-bottom: 2px solid var(--navy);
+      padding-bottom: 6px;
+    }
+    h4 { margin: 18px 0 8px; font-size: 16px; color: var(--navy-2); }
+    p { margin: 0 0 12px; }
+    .lead { font-size: 16px; }
+    .grid-2, .grid-3, .grid-4 { display: grid; gap: 14px; }
+    .grid-2 { grid-template-columns: 1fr 1fr; }
+    .grid-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .grid-4 { grid-template-columns: repeat(4, 1fr); }
+    .card, .q, .figure {
+      background: var(--card);
+      border: 1px solid var(--line);
+    }
+    .card { padding: 16px 18px; }
+    .card h4 { margin-top: 0; }
+    .q {
+      border-left: 4px solid var(--accent);
+      padding: 18px 20px 10px;
+      margin: 0 0 16px;
+    }
+    .q .qid {
+      display: inline-block;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .q h4 { margin: 4px 0 10px; font-size: 18px; color: var(--ink); }
+    .label {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--navy);
+      margin: 10px 0 4px;
+    }
+    .figure { padding: 16px; margin: 12px 0 18px; }
+    .figure figcaption, .caption {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .shot img, .figure img.ui {
+      display: block;
+      width: 100%;
+      border: 1px solid var(--line);
+      background: #111;
+    }
+    svg.diagram { display: block; width: 100%; height: auto; }
+    .table-wrap { overflow-x: auto; margin: 8px 0 16px; }
+    table {
+      width: 100%;
+      min-width: 640px;
+      border-collapse: collapse;
+      background: var(--card);
+      font-size: 14px;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #e8eef6; color: var(--navy); font-weight: 650; }
+    ul, ol { margin: 0 0 12px; padding-left: 1.3em; }
+    li { margin: 0 0 4px; }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 8px 0 16px;
+    }
+    .flow span {
+      background: var(--chip);
+      border: 1px solid #c9d5e6;
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+    .flow b { color: var(--navy); }
+    .note {
+      background: #fff7ed;
+      border: 1px solid #f0d3b0;
+      padding: 12px 14px;
+      font-size: 14px;
+      margin: 8px 0 16px;
+    }
+    .toggle { display: flex; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
+    .toggle button {
+      border: 1px solid var(--line);
+      background: #fff;
+      padding: 6px 12px;
+      cursor: pointer;
+      font: inherit;
+    }
+    .toggle button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .hidden { display: none; }
+    .layer-box { padding: 12px 14px; margin: 8px 0; }
+    .layer-box.public { background: #e7eef7; }
+    .layer-box.private { background: #f8ead8; }
+    footer {
+      margin-top: 40px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
+    @media (max-width: 960px) {
+      .wrap { grid-template-columns: minmax(0, 1fr); }
+      nav, main { min-width: 0; max-width: 100%; }
+      nav { position: relative; height: auto; }
+      main { padding: 24px 18px 48px; }
+      .table-wrap { max-width: 100%; }
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+      .cover { padding: 28px 22px; }
+      .cover h2 { font-size: 26px; }
+      nav a { display: inline-block; margin: 0 10px 6px 0; border-bottom: 0; }
+    }
+    @media print {
+      nav { display: none; }
+      .wrap { display: block; }
+      body { background: #fff; }
+      main { padding: 0; max-width: none; }
+      .q, .card, .figure, table { break-inside: avoid; }
+      .cover { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <h1>动态本体档案</h1>
+      <p>设计思想汇报 · 图文技术版 · 2026-12-28</p>
+      <a href="#summary">一、汇报摘要</a>
+      <a href="#static">二、与静态档案的根本差别</a>
+      <a href="#principles">三、设计总原则与系统边界</a>
+      <a href="#q-person">四、如何判定是一个人</a>
+      <a href="#q-same">五、如何判定是同一个人</a>
+      <a href="#q-org">六、人物与组织机构如何分开</a>
+      <a href="#q-expand">七、如何保证属性动态扩展</a>
+      <a href="#q-evolve">八、属性修改、停用与历史兼容</a>
+      <a href="#q-ui">九、页面如何跟着本体变</a>
+      <a href="#q-extract">十、档案内容如何抽取</a>
+      <a href="#q-ingest">十一、抽取结果如何入库</a>
+      <a href="#q-layer">十二、公开层与私有补充层</a>
+      <a href="#q-view">十三、为何每人看到的档案不同</a>
+      <a href="#q-tag-see">十四、如何保证标签授权可见</a>
+      <a href="#q-tag-extract">十五、如何抽取标签</a>
+      <a href="#q-auth">十六、功能权限与数据可见性</a>
+      <a href="#q-store">十七、存储、检索与规模</a>
+      <a href="#q-reason">十八、推理、一致性与溯源</a>
+      <a href="#q-ai">十九、智能体边界</a>
+      <a href="#q-analysis">二十、关系人与通联分析</a>
+      <a href="#q-source">二十一、多源导入如何统一</a>
+      <a href="#matrix">二十二、问题总表</a>
+      <a href="#status">二十三、落地状态与边界</a>
+    </nav>
+
+    <main>
+      <header class="cover">
+        <div class="kicker">组织级人物 / 组织机构情报档案 · 设计思想汇报</div>
+        <h2>动态本体档案：主体、本体、分层与可见性如何同时成立</h2>
+        <p>本材料对照原汇报的 26 个设计问题，说明动态本体档案相对静态档案必须单独回答的技术结论：主体如何判定与对齐，属性如何发布与演进，抽取如何校验入库，事实如何分层，标签如何授权，以及存储、检索、推理和智能体边界。图用于把判定顺序、权威划分和可见性过滤画清楚，结论仍以规格为准。</p>
+        <div class="meta">
+          <span>依据：doc/动态本体档案设计思想汇报.html</span>
+          <span>范围：第一期已确认规格 + 后续已确认扩展</span>
+          <span>规模目标：≥ 10 万份简历抽取，≥ 1000 万人物档案</span>
+        </div>
+      </header>
+
+      <section id="summary">
+        <h3>一、汇报摘要</h3>
+        <p class="lead">静态档案把「人是什么、有哪些字段、谁能看见、标签从哪来」预先写死。动态本体档案把这四件事拆开：主体用稳定 IRI 标识，属性由已发布本体定义，事实按公开层 / 私有层存放，标签作为可授权资源单独判定可见性。</p>
+        <div class="grid-3">
+          <div class="card">
+            <h4>本体可演进</h4>
+            <p>人物和组织机构属性不固定。管理员发布新属性后，详情、编辑、列表、检索和抽取清单一起跟随，不改表结构，不改前端代码。</p>
+          </div>
+          <div class="card">
+            <h4>事实可对齐</h4>
+            <p>简历、结构化记录、百科存档都先变成带置信度和来源的候选断言。身份键唯一才自动挂档；姓名相同不自动合并。</p>
+          </div>
+          <div class="card">
+            <h4>授权不能漏</h4>
+            <p>平台管「你是谁、能进哪些功能」。档案系统管「这个人、这条事实、这个标签你能不能看见」。列表、详情、检索、导出使用同一套过滤。</p>
+          </div>
+        </div>
+        <p>第一期同时覆盖人物与组织机构。动态扩展不能只解决「字段能加」，还必须同时解决身份对齐、按用户视图、标签泄漏、增量打标和千万级读取。缺任何一环，系统都会退回静态档案，只是换了一种存储形式。</p>
+        <figure class="figure">
+          <svg class="diagram" viewBox="0 0 980 220" role="img" aria-label="动态本体档案四条主线">
+            <rect x="10" y="20" width="220" height="180" fill="#e8eef6" stroke="#1e3a5f"/>
+            <text x="120" y="52" text-anchor="middle" font-size="16" fill="#1e3a5f" font-weight="700">主体</text>
+            <text x="120" y="86" text-anchor="middle" font-size="13" fill="#1c2430">稳定 IRI</text>
+            <text x="120" y="110" text-anchor="middle" font-size="13" fill="#1c2430">Person / Organization</text>
+            <text x="120" y="134" text-anchor="middle" font-size="13" fill="#1c2430">对齐键唯一才挂档</text>
+            <text x="120" y="158" text-anchor="middle" font-size="13" fill="#1c2430">姓名不作为合并依据</text>
+            <rect x="250" y="20" width="220" height="180" fill="#e8eef6" stroke="#1e3a5f"/>
+            <text x="360" y="52" text-anchor="middle" font-size="16" fill="#1e3a5f" font-weight="700">本体</text>
+            <text x="360" y="86" text-anchor="middle" font-size="13" fill="#1c2430">Schema.org + archive:</text>
+            <text x="360" y="110" text-anchor="middle" font-size="13" fill="#1c2430">草稿 → TBox 检查 → 发布</text>
+            <text x="360" y="134" text-anchor="middle" font-size="13" fill="#1c2430">页面模式由本体生成</text>
+            <text x="360" y="158" text-anchor="middle" font-size="13" fill="#1c2430">IRI 发布后保持稳定</text>
+            <rect x="490" y="20" width="220" height="180" fill="#e8eef6" stroke="#1e3a5f"/>
+            <text x="600" y="52" text-anchor="middle" font-size="16" fill="#1e3a5f" font-weight="700">事实</text>
+            <text x="600" y="86" text-anchor="middle" font-size="13" fill="#1c2430">候选断言先校验</text>
+            <text x="600" y="110" text-anchor="middle" font-size="13" fill="#1c2430">layer=public / private</text>
+            <text x="600" y="134" text-anchor="middle" font-size="13" fill="#1c2430">私有值不写回公开层</text>
+            <text x="600" y="158" text-anchor="middle" font-size="13" fill="#1c2430">每条断言带溯源</text>
+            <rect x="730" y="20" width="240" height="180" fill="#e8eef6" stroke="#1e3a5f"/>
+            <text x="850" y="52" text-anchor="middle" font-size="16" fill="#1e3a5f" font-weight="700">可见性</text>
+            <text x="850" y="86" text-anchor="middle" font-size="13" fill="#1c2430">TGT + archive:read</text>
+            <text x="850" y="110" text-anchor="middle" font-size="13" fill="#1c2430">公开层 / 本人私有层</text>
+            <text x="850" y="134" text-anchor="middle" font-size="13" fill="#1c2430">再过滤标签 ACL</text>
+            <text x="850" y="158" text-anchor="middle" font-size="13" fill="#1c2430">所有出口同一套过滤</text>
+          </svg>
+          <figcaption>四条主线必须同时成立。只做「属性可加」而不做对齐、分层和出口过滤，仍然是静态档案。</figcaption>
+        </figure>
+      </section>
+
+      <section id="static">
+        <h3>二、与静态档案的根本差别</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>问题</th><th>静态档案的默认做法</th><th>动态本体档案的做法</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>人是什么</td><td>一张固定人员表，字段即身份</td><td>稳定人物 IRI；姓名只用于显示，不作为自动合并依据</td></tr>
+              <tr><td>属性从哪来</td><td>建表时写死列</td><td>Schema.org 核心属性 + 本地可发布扩展属性</td></tr>
+              <tr><td>页面怎么做</td><td>按「邮箱」「电话」写死表单</td><td>前端只认识页面模式和属性 IRI</td></tr>
+              <tr><td>内容怎么进库</td><td>人工填表或固定模板导入</td><td>抽取专家按当前本体清单输出，校验后自动入库或审核</td></tr>
+              <tr><td>同一人多份材料</td><td>覆盖或另建一条记录</td><td>同一主体；公开层共享，导入内容进入导入者私有补充层</td></tr>
+              <tr><td>谁能看见</td><td>能进系统就能看全表</td><td>公开层、本人私有层、标签 ACL、ADMIN 超管策略分层判定</td></tr>
+              <tr><td>标签</td><td>公开分类，全员可见</td><td>一等资源；默认仅创建者可见，再授权给用户 / 部门 / 角色 / 用户组</td></tr>
+              <tr><td>标签从哪来</td><td>人工勾选固定词表</td><td>人工打标 + 标签专家增量提取；高置信度自动生效，其余审核</td></tr>
+              <tr><td>改模型的代价</td><td>改库、改接口、改页面、改导入模板</td><td>改本体并发布；旧 IRI 继续可读</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="principles">
+        <h3>三、设计总原则与系统边界</h3>
+        <ol>
+          <li><b>平台管身份和功能，档案管事实和标签可见性。</b>不自建登录、用户、角色体系。平台部门树只用于授权，不入库为情报组织机构。</li>
+          <li><b>主体稳定，属性可变。</b>人物 IRI、机构 IRI、属性 IRI 一经发布保持稳定。显示名、分组、排序可以改，身份不跟着改。</li>
+          <li><b>先复用公开词汇，再补本地业务。</b>人物用 Schema.org Person，机构用 Schema.org Organization。禁止再定义与 Schema.org 同义的本地属性。</li>
+          <li><b>每条事实都是带溯源的断言，并且只属于一层。</b>公开层或某一用户的私有补充层。私有值不自动写回公开层。</li>
+          <li><b>抽取结果先是候选，不是档案。</b>属性在本体中、类型通过、置信度达标、对齐唯一，才自动入库；否则审核。</li>
+          <li><b>所有出口同一套可见性。</b>详情、列表、检索、按标签过滤、导出、关系图和通联统计，都不能成为旁路。</li>
+          <li><b>智能体只出建议和候选，不直接改权威数据。</b>本体建议不发布本体，审核辅助不代替人工终审。</li>
+          <li><b>规模决定读取路径。</b>详情按 IRI 读事实；列表检索分页；禁止用全库 SPARQL 或全库推理承担千万级查询。</li>
+        </ol>
+        <h4>系统边界</h4>
+        <figure class="figure">
+          <svg class="diagram" viewBox="0 0 980 280" role="img" aria-label="系统边界与权威划分">
+            <rect x="20" y="20" width="180" height="70" fill="#fff" stroke="#1e3a5f"/>
+            <text x="110" y="50" text-anchor="middle" font-size="14" fill="#1e3a5f">浏览器</text>
+            <text x="110" y="72" text-anchor="middle" font-size="12" fill="#5b6573">tgt / userId</text>
+            <rect x="240" y="20" width="220" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+            <text x="350" y="48" text-anchor="middle" font-size="14" fill="#1e3a5f">现有用户平台</text>
+            <text x="350" y="70" text-anchor="middle" font-size="12" fill="#5b6573">认证 / 功能权限 / 部门树</text>
+            <rect x="500" y="20" width="220" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+            <text x="610" y="48" text-anchor="middle" font-size="14" fill="#1e3a5f">千寻智能体</text>
+            <text x="610" y="70" text-anchor="middle" font-size="12" fill="#5b6573">抽取 / 打标 / 建议 / 审核辅助</text>
+            <rect x="760" y="20" width="200" height="70" fill="#1e3a5f"/>
+            <text x="860" y="48" text-anchor="middle" font-size="14" fill="#fff">档案服务</text>
+            <text x="860" y="70" text-anchor="middle" font-size="12" fill="#dbe6f3">本体 / 分层 / 对齐 / ACL</text>
+            <rect x="40" y="140" width="200" height="110" fill="#fff" stroke="#1e3a5f"/>
+            <text x="140" y="172" text-anchor="middle" font-size="14" fill="#1e3a5f">用户平台</text>
+            <text x="140" y="196" text-anchor="middle" font-size="12" fill="#5b6573">用户、角色、TGT</text>
+            <text x="140" y="218" text-anchor="middle" font-size="12" fill="#5b6573">功能权限码</text>
+            <rect x="270" y="140" width="200" height="110" fill="#fff" stroke="#1e3a5f"/>
+            <text x="370" y="172" text-anchor="middle" font-size="14" fill="#1e3a5f">PostgreSQL</text>
+            <text x="370" y="196" text-anchor="middle" font-size="12" fill="#5b6573">对齐键、ACL、任务</text>
+            <text x="370" y="218" text-anchor="middle" font-size="12" fill="#5b6573">审核、审计、原文索引</text>
+            <rect x="500" y="140" width="200" height="110" fill="#fff" stroke="#1e3a5f"/>
+            <text x="600" y="172" text-anchor="middle" font-size="14" fill="#1e3a5f">Jena TDB2</text>
+            <text x="600" y="196" text-anchor="middle" font-size="12" fill="#5b6573">本体版本、事实、关系边</text>
+            <text x="600" y="218" text-anchor="middle" font-size="12" fill="#5b6573">当前由 Fuseki 提供数据集</text>
+            <rect x="730" y="140" width="210" height="110" fill="#fff" stroke="#1e3a5f"/>
+            <text x="835" y="172" text-anchor="middle" font-size="14" fill="#1e3a5f">对象存储 / 检索投影</text>
+            <text x="835" y="196" text-anchor="middle" font-size="12" fill="#5b6573">头像、导入原文</text>
+            <text x="835" y="218" text-anchor="middle" font-size="12" fill="#5b6573">ES 为规格目标，当前 PG 分页</text>
+          </svg>
+          <figcaption>权威划分：平台不管事实可见性；RDF 不管 ACL 和任务；普通用户不直接访问 SPARQL。</figcaption>
+        </figure>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>权威归属</th><th>内容</th></tr></thead>
+            <tbody>
+              <tr><td>用户平台</td><td>用户、部门、角色、功能权限、TGT</td></tr>
+              <tr><td>PostgreSQL</td><td>主体 IRI、对齐键、私有层归属、标签定义与 ACL、任务、审核、审计、原文索引</td></tr>
+              <tr><td>Jena TDB2</td><td>本体版本、人物 / 机构事实、标签断言、关系边、溯源</td></tr>
+              <tr><td>对象存储 / 文件</td><td>头像、导入原文</td></tr>
+              <tr><td>检索投影</td><td>规格目标为 Elasticsearch 千万级投影；当前实现先用 PostgreSQL 过滤分页</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="q-person">
+        <h3>四、如何判定是一个人</h3>
+        <div class="q">
+          <div class="qid">问题 01</div>
+          <h4>抽出一段文字后，系统凭什么认定它是人物，而不是机构、地点或无法对齐的原文？</h4>
+          <p class="label">静态档案为何不够</p>
+          <p>静态系统通常要求导入模板已经按「人员表」填好。动态档案面对简历、百科页和混合材料，同一份文档里会同时出现人物、任职机构、毕业院校和无法归类的句子。</p>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>主体类型由抽取结果和本体类共同约束：人物进入 <code>schema:Person</code>，机构进入 <code>schema:Organization</code>，学校使用 <code>schema:EducationalOrganization</code>，仍按机构档案管理。</li>
+            <li>抽取专家优先按当前已发布的人物 / 机构属性清单输出已知属性；清单覆盖不了的业务属性，可以自造属性名并提出新属性建议。</li>
+            <li>档案服务校验 JSON 结构、已知属性是否属于已发布本体、值类型是否匹配。对不上的原文进入 <code>unaligned</code>，不硬塞进人物字段。清单外属性进入本体草稿和待发布事实，不直接写入已发布字段。</li>
+            <li>人物必须有显示名 <code>schema:name</code>。没有可用姓名的候选不能自动建成人物档案。</li>
+            <li><code>schema:Place</code> 只作为地址、地点类对象属性的取值类型，不单独建成情报主体。</li>
+          </ul>
+          <p class="label">判定顺序</p>
+          <div class="flow">
+            <span>专家区分人物 / 机构 / 未对齐片段</span>
+            <span>属性落入已发布本体</span>
+            <span>类型与必填校验</span>
+            <span>有显示名</span>
+            <span><b>才进入人物对齐</b></span>
+          </div>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 250" role="img" aria-label="抽取结果分型">
+              <rect x="20" y="90" width="180" height="70" fill="#1e3a5f"/>
+              <text x="110" y="120" text-anchor="middle" font-size="14" fill="#fff">一份混合材料</text>
+              <text x="110" y="142" text-anchor="middle" font-size="12" fill="#dbe6f3">简历 / 表格 / 百科页</text>
+              <path d="M200 125 H250" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="250" y="20" width="220" height="60" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="360" y="45" text-anchor="middle" font-size="14" fill="#1e3a5f">schema:Person</text>
+              <text x="360" y="65" text-anchor="middle" font-size="12" fill="#5b6573">必须有 schema:name</text>
+              <rect x="250" y="95" width="220" height="60" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="360" y="120" text-anchor="middle" font-size="14" fill="#1e3a5f">schema:Organization</text>
+              <text x="360" y="140" text-anchor="middle" font-size="12" fill="#5b6573">学校仍按机构档案管理</text>
+              <rect x="250" y="170" width="220" height="60" fill="#fff7ed" stroke="#b45309"/>
+              <text x="360" y="195" text-anchor="middle" font-size="14" fill="#9a3412">unaligned 原文</text>
+              <text x="360" y="215" text-anchor="middle" font-size="12" fill="#5b6573">不硬塞进人物字段</text>
+              <rect x="530" y="95" width="200" height="60" fill="#fff" stroke="#1e3a5f"/>
+              <text x="630" y="120" text-anchor="middle" font-size="14" fill="#1e3a5f">schema:Place</text>
+              <text x="630" y="140" text-anchor="middle" font-size="12" fill="#5b6573">只作地址取值，不建档</text>
+              <rect x="760" y="70" width="200" height="110" fill="#fff" stroke="#1e3a5f"/>
+              <text x="860" y="105" text-anchor="middle" font-size="14" fill="#1e3a5f">清单外属性</text>
+              <text x="860" y="128" text-anchor="middle" font-size="12" fill="#5b6573">进入本体草稿</text>
+              <text x="860" y="150" text-anchor="middle" font-size="12" fill="#5b6573">待发布事实，发布前不可见</text>
+            </svg>
+            <figcaption>分型发生在对齐之前。没有显示名、对不上本体、或只是地点取值的内容，都不能直接变成人物档案。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-same">
+        <h3>五、如何判定是同一个人</h3>
+        <div class="q">
+          <div class="qid">问题 02</div>
+          <h4>两份材料都写「张三」，系统如何决定是挂到已有档案，还是新建人物？</h4>
+          <p class="label">静态档案为何不够</p>
+          <p>静态库常用姓名或工号做唯一键。情报材料里同名很多，姓名相同就合并会把不同的人合成一份档案；完全不合并又会把同一人拆成多份。</p>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>人物对齐键按稳定身份属性，顺序为 <code>schema:identifier</code>、<code>schema:email</code>、<code>schema:telephone</code>。</li>
+            <li>仅 <code>schema:name</code> 或 <code>schema:alternateName</code> 相同，不自动合并。</li>
+            <li>唯一命中：挂到已有人物 IRI。</li>
+            <li>无命中且身份属性足以新建：创建新人物 IRI。公开导入写入公开层；用户私有导入写入该用户私有层，同时创建或复用主体。</li>
+            <li>多个候选、身份键互相冲突、或缺少可用身份属性：进入人工确认，不自动合并。</li>
+            <li>对齐查找走 PostgreSQL 对齐键索引，不扫描 TDB2 全库。对齐时还要确认当前用户看得到该主体，避免借对齐探测他人私有人物。</li>
+          </ul>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 280" role="img" aria-label="人物对齐决策顺序">
+              <rect x="20" y="110" width="150" height="60" fill="#1e3a5f"/>
+              <text x="95" y="145" text-anchor="middle" font-size="14" fill="#fff">候选人物</text>
+              <path d="M170 140 H210" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="210" y="20" width="180" height="50" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="300" y="50" text-anchor="middle" font-size="13" fill="#1e3a5f">1. schema:identifier</text>
+              <rect x="210" y="85" width="180" height="50" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="300" y="115" text-anchor="middle" font-size="13" fill="#1e3a5f">2. schema:email</text>
+              <rect x="210" y="150" width="180" height="50" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="300" y="180" text-anchor="middle" font-size="13" fill="#1e3a5f">3. schema:telephone</text>
+              <rect x="210" y="215" width="180" height="50" fill="#fff7ed" stroke="#b45309"/>
+              <text x="300" y="245" text-anchor="middle" font-size="13" fill="#9a3412">仅姓名相同：不合并</text>
+              <path d="M390 140 H430" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="430" y="20" width="240" height="70" fill="#fff" stroke="#1f6b4a"/>
+              <text x="550" y="50" text-anchor="middle" font-size="14" fill="#1f6b4a">唯一命中</text>
+              <text x="550" y="72" text-anchor="middle" font-size="12" fill="#5b6573">挂到已有人物 IRI</text>
+              <rect x="430" y="105" width="240" height="70" fill="#fff" stroke="#1e3a5f"/>
+              <text x="550" y="135" text-anchor="middle" font-size="14" fill="#1e3a5f">无命中且身份足够</text>
+              <text x="550" y="157" text-anchor="middle" font-size="12" fill="#5b6573">创建新 IRI，再按导入层写入</text>
+              <rect x="430" y="190" width="240" height="70" fill="#fff7ed" stroke="#b45309"/>
+              <text x="550" y="220" text-anchor="middle" font-size="14" fill="#9a3412">多候选 / 冲突 / 缺键</text>
+              <text x="550" y="242" text-anchor="middle" font-size="12" fill="#5b6573">进入人工确认</text>
+              <rect x="710" y="85" width="250" height="110" fill="#fff" stroke="#1e3a5f"/>
+              <text x="835" y="120" text-anchor="middle" font-size="14" fill="#1e3a5f">查找路径</text>
+              <text x="835" y="145" text-anchor="middle" font-size="12" fill="#5b6573">PostgreSQL 对齐键索引</text>
+              <text x="835" y="167" text-anchor="middle" font-size="12" fill="#5b6573">同时校验当前用户可见性</text>
+            </svg>
+            <figcaption>对齐是身份判定，不是字符串相似度。机构对齐键顺序为 leiCode、taxID、duns、identifier，名称相同同样不自动合并。</figcaption>
+          </figure>
+          <p class="label">机构对齐</p>
+          <p>组织机构对齐键顺序为 <code>schema:leiCode</code>、<code>schema:taxID</code>、<code>schema:duns</code>、<code>schema:identifier</code>。仅名称、法定名称或别名相同，不自动合并。</p>
+          <div class="note">关系人和通联对端更严：只挂已建档人物。对不上的进审核，不因关系或通联自动新建人物，避免图谱里出现未确认主体。</div>
+        </div>
+      </section>
+
+      <section id="q-org">
+        <h3>六、人物与组织机构如何分开</h3>
+        <div class="q">
+          <div class="qid">问题 03</div>
+          <h4>任职机构、平台部门、学校，分别算什么？</h4>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>人物档案与组织机构档案同构：动态属性、公开 / 私有分层、标签授权、智能体抽取、模式驱动页面。</li>
+            <li>简历中的职务、任职机构、毕业院校分别落入 <code>schema:jobTitle</code>、<code>schema:worksFor</code>、<code>schema:alumniOf</code>，并关联到机构档案 IRI。</li>
+            <li>写入一侧时补齐可推导的反向事实，例如 <code>worksFor</code> 对应 <code>employee</code>，并带同一溯源。</li>
+            <li>平台部门树只用于登录用户、授权对象和标签可见范围，不作为情报组织机构档案。</li>
+          </ul>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 220" role="img" aria-label="人物、情报机构与平台部门的边界">
+              <rect x="30" y="30" width="280" height="160" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="170" y="65" text-anchor="middle" font-size="16" fill="#1e3a5f">人物档案</text>
+              <text x="170" y="100" text-anchor="middle" font-size="13" fill="#1c2430">schema:Person</text>
+              <text x="170" y="124" text-anchor="middle" font-size="13" fill="#1c2430">jobTitle / worksFor / alumniOf</text>
+              <text x="170" y="148" text-anchor="middle" font-size="13" fill="#1c2430">对象属性指向机构 IRI</text>
+              <rect x="350" y="30" width="280" height="160" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="490" y="65" text-anchor="middle" font-size="16" fill="#1e3a5f">情报机构档案</text>
+              <text x="490" y="100" text-anchor="middle" font-size="13" fill="#1c2430">Organization / EducationalOrganization</text>
+              <text x="490" y="124" text-anchor="middle" font-size="13" fill="#1c2430">与人物同构：分层、标签、模式</text>
+              <text x="490" y="148" text-anchor="middle" font-size="13" fill="#1c2430">写入时补反向事实</text>
+              <rect x="670" y="30" width="280" height="160" fill="#fff7ed" stroke="#b45309"/>
+              <text x="810" y="65" text-anchor="middle" font-size="16" fill="#9a3412">平台部门树</text>
+              <text x="810" y="100" text-anchor="middle" font-size="13" fill="#1c2430">只用于登录与授权</text>
+              <text x="810" y="124" text-anchor="middle" font-size="13" fill="#1c2430">标签可见范围</text>
+              <text x="810" y="148" text-anchor="middle" font-size="13" fill="#1c2430">不入库为情报机构</text>
+            </svg>
+            <figcaption>三类对象不能混用。部门树解决「谁能授权」，机构档案解决「材料里的组织是谁」。</figcaption>
+          </figure>
+          <div class="grid-2">
+            <figure class="figure shot">
+              <img class="ui" src="report-assets/report-persons.png" alt="人物档案列表，按已发布模式展示卡片" />
+              <figcaption>人物列表。卡片字段来自已发布模式，不是写死的人员表列。</figcaption>
+            </figure>
+            <figure class="figure shot">
+              <img class="ui" src="report-assets/report-orgs.png" alt="机构档案列表" />
+              <figcaption>机构列表与人物同构。平台部门不会出现在这张情报机构列表里。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="q-expand">
+        <h3>七、如何保证属性动态扩展</h3>
+        <div class="q">
+          <div class="qid">问题 04</div>
+          <h4>人物属性事先不知道会有哪些，如何在不改库表、不改页面代码的前提下增加属性？</h4>
+          <p class="label">静态档案为何不够</p>
+          <p>静态档案每加一个字段，就要改表、改 DTO、改表单、改导入映射、改检索条件。属性一旦增多，系统会停在「等开发排期」。</p>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>采用 OWL / RDF。新增属性是发布本体，不是改关系表结构。</li>
+            <li>第一期核心属性直接复用 Schema.org，不另起同义本地属性。本地只补档案业务概念，例如来源、标签、关系类型。</li>
+            <li>Schema.org 与 Wikidata 都未覆盖的业务属性，才在 <code>archive:</code> 命名空间新增。</li>
+            <li>新增属性必须声明类型：文本、数值、日期、布尔、URL，或指向受控个体的对象属性。</li>
+            <li>禁止定义 <code>archive:personName</code>、<code>archive:email</code> 这类与 Schema.org 同义的属性。</li>
+            <li>具备 <code>ontology:manage</code> 的管理员可在草稿中新增属性。抽取专家和本体建议专家也可提出新属性建议，由档案服务写入草稿。</li>
+            <li>专家不能直接发布本体。管理员确认并通过一致性检查后，新属性才进入已发布模型。</li>
+            <li>发布成功后同时发生四件事：新属性进入抽取专家清单；后端重生成人物 / 机构页面模式；前端刷新后按新模式展示；对应待发布事实自动转正。</li>
+          </ul>
+          <p class="label">扩展闭环</p>
+          <div class="flow">
+            <span>抽取专家或管理员提出新属性</span>
+            <span>写入本体草稿</span>
+            <span>Openllet 做 TBox 一致性检查</span>
+            <span>管理员发布新版本</span>
+            <span>待发布事实转正</span>
+            <span><b>详情 / 编辑自动出现新字段</b></span>
+          </div>
+          <figure class="figure shot">
+            <img class="ui" src="report-assets/report-ontology.png" alt="本体管理页：新增本地属性并维护草稿" />
+            <figcaption>本体管理页。本地属性写入草稿；专家建议不能直接变成已发布模型。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-evolve">
+        <h3>八、属性修改、停用与历史兼容</h3>
+        <div class="q">
+          <div class="qid">问题 05</div>
+          <h4>属性已经有档案数据后，改名、改类型、停用分别怎么处理？</h4>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>Schema.org 核心属性的 IRI 和语义保持不变，只允许调整显示名、分组、排序和是否展示。</li>
+            <li>本地扩展属性可改显示名、说明、分组、排序、是否详情展示、是否列表列、是否检索条件。</li>
+            <li>属性 IRI 一经发布保持稳定。修改显示名不更换 IRI。</li>
+            <li>已有档案数据的属性不允许直接改类型。需要变更类型时，停用旧属性并新增新属性。</li>
+            <li>停用后旧 IRI 标记为废弃，历史事实保留。详情只读展示已有值，编辑页不再提供写入。</li>
+            <li>提交模式中不存在或已停用的属性，拒绝写入。</li>
+          </ul>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>变更</th><th>允许条件</th><th>对已有事实的影响</th></tr></thead>
+              <tbody>
+                <tr><td>改显示名 / 分组 / 排序</td><td>已发布后仍可改</td><td>IRI 不变，历史值继续可读</td></tr>
+                <tr><td>改值类型</td><td>该属性尚无档案数据</td><td>已有数据则禁止；应停用旧属性并发布新属性</td></tr>
+                <tr><td>停用</td><td>管理员操作</td><td>历史只读保留；编辑页不再写入；提交停用属性被拒绝</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="q">
+          <div class="qid">问题 06</div>
+          <h4>Wikidata 人物属性要不要第一期就铺进来？</h4>
+          <p>第一期以 Schema.org 为主词汇。人物、机构实例可预留 <code>schema:sameAs</code> 或本地对齐字段，指向 Wikidata Q 号。具体 Wikidata 属性放到后续，再与 Schema.org 属性做等价映射。这样先保证核心语义稳定，避免两套词汇同时膨胀。</p>
+        </div>
+      </section>
+
+      <section id="q-ui">
+        <h3>九、页面如何跟着本体变</h3>
+        <div class="q">
+          <div class="qid">问题 07</div>
+          <h4>前端如果写死「邮箱」「电话」，动态本体就名存实亡。页面如何做到不认识具体业务属性名？</h4>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>后端根据当前已发布本体，分别为人物和机构生成页面模式。</li>
+            <li>模式至少包含：IRI、名称、显示名、说明、值类型、是否多值、是否必填、是否停用、分组、排序、详情 / 列表 / 检索开关，以及对象属性的选项来源。</li>
+            <li>详情接口按属性 IRI 返回值，不返回写死字段的固定档案 DTO。</li>
+            <li>前端渲染器遍历模式，按类型选择控件。人物页和机构页共用同一套渲染器。</li>
+            <li>公开层与私有补充层共用同一套模式。同一属性两层都有值时，按层分组展示，不把私有值填进公开字段。</li>
+            <li>模式拉取失败时提示失败，不回退到写死字段的旧页面。</li>
+            <li>第一期不要求已打开页面热更新。重新进入或手动刷新后必须拿到新模式。若模式版本落后于详情数据中的本体版本，前端重新拉取模式后再渲染。</li>
+          </ul>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 180" role="img" aria-label="页面模式驱动渲染">
+              <rect x="20" y="50" width="180" height="80" fill="#1e3a5f"/>
+              <text x="110" y="85" text-anchor="middle" font-size="14" fill="#fff">已发布本体</text>
+              <text x="110" y="107" text-anchor="middle" font-size="12" fill="#dbe6f3">属性 IRI / 类型 / 分组</text>
+              <path d="M200 90 H250" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="250" y="50" width="200" height="80" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="350" y="85" text-anchor="middle" font-size="14" fill="#1e3a5f">页面模式</text>
+              <text x="350" y="107" text-anchor="middle" font-size="12" fill="#5b6573">详情 / 列表 / 检索开关</text>
+              <path d="M450 90 H500" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="500" y="50" width="200" height="80" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="600" y="85" text-anchor="middle" font-size="14" fill="#1e3a5f">详情按 IRI 返回值</text>
+              <text x="600" y="107" text-anchor="middle" font-size="12" fill="#5b6573">不返回固定 DTO</text>
+              <path d="M700 90 H750" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="750" y="50" width="210" height="80" fill="#fff" stroke="#1e3a5f"/>
+              <text x="855" y="85" text-anchor="middle" font-size="14" fill="#1e3a5f">通用渲染器</text>
+              <text x="855" y="107" text-anchor="middle" font-size="12" fill="#5b6573">人物页 / 机构页共用</text>
+            </svg>
+            <figcaption>前端不出现业务字段名分支。模式失败就报错，避免悄悄退回静态表单。</figcaption>
+          </figure>
+          <figure class="figure shot">
+            <img class="ui" src="report-assets/report-dossier.png" alt="人物卷宗按已发布分组和属性面板展示" />
+            <figcaption>人物卷宗按模式分组渲染。公开层与私有补充共用模式，按层展示，不把私有值填进公开字段。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-extract">
+        <h3>十、档案内容如何抽取</h3>
+        <div class="q">
+          <div class="qid">问题 08</div>
+          <h4>结构化记录、简历、百科页如何变成当前本体下的人物属性？</h4>
+          <p class="label">静态档案为何不够</p>
+          <p>静态导入依赖固定列映射。动态本体的属性清单会变，固定映射会立刻过期；非结构化材料也无法靠列名对齐。</p>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>人物和机构抽取全部由千寻抽取专家完成。档案服务不内置字段映射抽取。</li>
+            <li>每次调用同时提交当前已发布的人物和机构属性清单，包括 IRI、名称、类型和是否多值。</li>
+            <li>结构化 / 半结构化记录序列化后写入提示；非结构化文档先上传到该用户的千寻云盘，再由专家读取原文。</li>
+            <li>专家返回人物列表、机构列表、属性名 / 值 / 置信度 / 原文依据、人物与机构关联、无法对齐到当前本体的原文片段，以及清单外属性建议。</li>
+            <li>清单外属性建议写入本体草稿；对齐唯一、类型可判定、置信度达标的值写入待发布事实。发布前档案页不可见。</li>
+            <li>专家标识可配置。更换专家只改配置，不改编排逻辑。</li>
+            <li>规格要求：专家未配置、未启用、超时或返回不合格 JSON 时任务失败，不改走本地规则。当前运行实现里，抽取专家留空或不可用时，结构化抽取可回退到配置的大模型；汇报时需把「规格边界」和「当前运行回退」分开看。</li>
+          </ul>
+          <p class="label">抽取链路</p>
+          <div class="flow">
+            <span>导入文件或记录</span>
+            <span>创建批次，立即返回批次号</span>
+            <span>异步限流调用专家</span>
+            <span>校验 JSON 与本体</span>
+            <span>对齐主体</span>
+            <span><b>自动入库或审核</b></span>
+          </div>
+          <figure class="figure shot">
+            <img class="ui" src="report-assets/report-import.png" alt="导入抽取页：结构化记录与非结构化文件入口" />
+            <figcaption>导入页只负责收材料。结构化记录和非结构化文件进入同一后续链路。</figcaption>
+          </figure>
+        </div>
+        <div class="q">
+          <div class="qid">问题 09</div>
+          <h4>10 万份简历如何抽取，而不把导入接口拖死？</h4>
+          <ul>
+            <li>导入接口只接收文件或记录并创建批次任务，立即返回批次编号。</li>
+            <li>上传、入队、限流调用专家、校验、对齐、入库、刷新检索全部异步。</li>
+            <li>并发数、每分钟调用上限可配置。单份失败不影响同批其他文件。</li>
+            <li>前端通过批次进度查询成功、失败、待审核数量。</li>
+          </ul>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 150" role="img" aria-label="导入与抽取解耦">
+              <rect x="20" y="40" width="160" height="70" fill="#1e3a5f"/>
+              <text x="100" y="70" text-anchor="middle" font-size="14" fill="#fff">导入接口</text>
+              <text x="100" y="92" text-anchor="middle" font-size="12" fill="#dbe6f3">只收文件，返回批次号</text>
+              <path d="M180 75 H220" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="220" y="40" width="140" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="290" y="80" text-anchor="middle" font-size="14" fill="#1e3a5f">入队</text>
+              <path d="M360 75 H400" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="400" y="40" width="160" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="480" y="70" text-anchor="middle" font-size="14" fill="#1e3a5f">限流调用专家</text>
+              <text x="480" y="92" text-anchor="middle" font-size="12" fill="#5b6573">并发 / 每分钟上限</text>
+              <path d="M560 75 H600" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="600" y="40" width="160" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="680" y="80" text-anchor="middle" font-size="14" fill="#1e3a5f">校验 / 对齐 / 入库</text>
+              <path d="M760 75 H800" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="800" y="40" width="160" height="70" fill="#fff" stroke="#1e3a5f"/>
+              <text x="880" y="70" text-anchor="middle" font-size="14" fill="#1e3a5f">批次进度</text>
+              <text x="880" y="92" text-anchor="middle" font-size="12" fill="#5b6573">成功 / 失败 / 待审核</text>
+            </svg>
+            <figcaption>同步路径在导入接口结束。专家调用、校验和入库都在异步任务里完成，单份失败不拖垮整批。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-ingest">
+        <h3>十一、抽取结果如何入库</h3>
+        <div class="q">
+          <div class="qid">问题 10</div>
+          <h4>专家给出的属性，什么情况下可以直接进档案，什么情况下必须人工看？</h4>
+          <p class="label">设计结论</p>
+          <p>抽取结果先成为候选断言，带目标属性、值、置信度、来源片段和目标层。自动入库须同时满足：</p>
+          <ol>
+            <li>属性属于当前已发布本体。</li>
+            <li>值类型校验通过。</li>
+            <li>置信度达到阈值，第一期默认 0.90，可配置。</li>
+            <li>人物或机构对齐结果唯一，或已确认新建。</li>
+            <li>写入断言满足当前本体的类型和约束校验。</li>
+          </ol>
+          <p>任一条件不满足，进入审核队列。审核通过后写入对应层；驳回则保留原文和原因。专家给出的清单外属性不直接写入已发布字段：建议进入本体草稿，达标值写入待发布事实；对齐、类型或置信度不满足时进入审核。</p>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 170" role="img" aria-label="自动入库五条件">
+              <rect x="15" y="40" width="170" height="90" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="100" y="78" text-anchor="middle" font-size="13" fill="#1e3a5f">1 已发布属性</text>
+              <rect x="205" y="40" width="170" height="90" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="290" y="78" text-anchor="middle" font-size="13" fill="#1e3a5f">2 值类型通过</text>
+              <rect x="395" y="40" width="170" height="90" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="480" y="70" text-anchor="middle" font-size="13" fill="#1e3a5f">3 置信度 ≥ 0.90</text>
+              <text x="480" y="92" text-anchor="middle" font-size="12" fill="#5b6573">阈值可配置</text>
+              <rect x="585" y="40" width="170" height="90" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="670" y="78" text-anchor="middle" font-size="13" fill="#1e3a5f">4 对齐唯一</text>
+              <rect x="775" y="40" width="190" height="90" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="870" y="78" text-anchor="middle" font-size="13" fill="#1e3a5f">5 约束校验通过</text>
+            </svg>
+            <figcaption>五条件是合取关系。缺一项就进审核，不把候选直接写成档案事实。</figcaption>
+          </figure>
+        </div>
+        <div class="q">
+          <div class="qid">问题 11</div>
+          <h4>对不上本体的原文怎么办？新属性从哪里被发现？</h4>
+          <ul>
+            <li>无法对齐的原文片段进入审核或未对齐集合，不丢弃。</li>
+            <li>抽取专家可在抽取过程中提出清单外新属性；本体建议专家继续根据未对齐原文建议新增或调整属性。</li>
+            <li>两类建议都只进入本体草稿，不直接发布。管理员确认后，仍走本体发布和一致性检查。</li>
+            <li>待发布事实在发布前仅审核和本体管理侧可见。发布后自动转正，不再复审这些值，并按公开层 / 私有层展示。</li>
+            <li>与 Schema.org 同义的建议映射回已有属性，不新建本地属性。</li>
+          </ul>
+          <figure class="figure shot">
+            <img class="ui" src="report-assets/report-reviews.png" alt="审核中心：未达到自动入库条件的候选进入人工确认" />
+            <figcaption>审核中心承接未过关候选。例如缺少身份键时，系统不自动建档，留给人工确认。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-layer">
+        <h3>十二、公开层与私有补充层</h3>
+        <div class="q">
+          <div class="qid">问题 12</div>
+          <h4>同一人物既有公开档案，又有某用户导入的私有简历，这两份材料是什么关系？</h4>
+          <p class="label">静态档案为何不够</p>
+          <p>若做成两份独立档案，同一人会被拆开；若把用户导入直接写进公开档案，又会把未审核、未授权的材料暴露给全员。</p>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>同一人物主体，公开层与私有补充层都挂在同一人物 IRI 上。</li>
+            <li>每条事实属于且仅属于一层：公开层 <code>layer=public</code> 且无所属用户；私有层 <code>layer=private</code> 且所属用户为导入者平台 userId。</li>
+            <li>写入公开层需要 <code>archive:write</code>；用户导入并形成私有补充层需要 <code>archive:import</code>。</li>
+            <li>同一属性两层同时有值时，普通用户看到「公开值 + 自己的补充值」。</li>
+            <li>系统不把私有值写回公开层。发布到公开层需要 <code>archive:write</code>，并形成新的公开断言，保留来源。</li>
+            <li>不为每个用户创建独立全库命名图，避免千万档案下图数量膨胀。事实按主体 IRI 分区存放，事实本身携带 layer 与 ownerUserId。</li>
+          </ul>
+          <figure class="figure">
+            <div class="layer-box public"><b>同一人物 IRI</b>　<code>https://archive.local/id/person/...</code></div>
+            <div class="layer-box public"><b>公开层</b>　<code>layer=public</code>，无 ownerUserId。已授权用户可见。</div>
+            <div class="layer-box private"><b>用户 A 私有补充层</b>　<code>layer=private</code>，<code>ownerUserId=A</code>。仅 A 与 ADMIN 可见。</div>
+            <div class="layer-box private"><b>用户 B 私有补充层</b>　<code>layer=private</code>，<code>ownerUserId=B</code>。仅 B 与 ADMIN 可见。</div>
+            <figcaption>分层挂在同一主体上，不拆成两份档案，也不按用户复制全库命名图。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-view">
+        <h3>十三、为何每人看到的档案不同</h3>
+        <div class="q">
+          <div class="qid">问题 13</div>
+          <h4>两个用户打开同一人物，为什么详情、检索结果可以不一样？</h4>
+          <p class="label">设计结论</p>
+          <p>已登录且具备 <code>archive:read</code> 的用户：</p>
+          <ol>
+            <li>能检索和打开公开层人物、机构。</li>
+            <li>能看到自己导入形成的私有补充。</li>
+            <li>看不到其他用户的私有补充。</li>
+            <li>检索、列表、详情、导出使用同一套过滤，避免从检索命中反推他人私有内容。</li>
+          </ol>
+          <p><code>ADMIN</code> 可查看所有用户的私有补充层，打开详情时按来源 userId 分组；查看他人私有层必须写审计：操作者、目标 userId、主体 IRI、时间。列表和检索不展开全部私有事实。</p>
+          <div class="toggle" role="tablist" aria-label="按用户查看同一人物">
+            <button class="on" type="button" data-view="a">用户 A</button>
+            <button type="button" data-view="b">用户 B</button>
+            <button type="button" data-view="admin">ADMIN</button>
+          </div>
+          <div class="card view" data-view="a">
+            <h4>用户 A 的视图</h4>
+            <p>公开层 + A 的私有补充。检索命中不能带出 B 的私有句子。导出列跟随当前模式，内容仍按 A 的可见范围裁剪。</p>
+          </div>
+          <div class="card view hidden" data-view="b">
+            <h4>用户 B 的视图</h4>
+            <p>公开层 + B 的私有补充。同一人物 IRI，详情字段集合可以与 A 不同。</p>
+          </div>
+          <div class="card view hidden" data-view="admin">
+            <h4>ADMIN 的视图</h4>
+            <p>可看全部私有补充，并按来源 userId 分组。该能力走超管策略，必须写审计。列表和检索仍不展开全部私有事实。</p>
+          </div>
+        </div>
+        <div class="q">
+          <div class="qid">问题 14</div>
+          <h4>如何避免「这个人存不存在」本身泄露隐私？</h4>
+          <p>人物或机构不存在，或当前用户对公开层和自己的私有层都无可见内容时，返回 404。这样不会通过「有记录 / 无记录」暴露他人私有主体是否存在。未登录或 TGT 失效返回 401，不返回档案数据。</p>
+          <div class="flow">
+            <span>无 TGT / 失效 → 401</span>
+            <span>主体不存在 → 404</span>
+            <span>对当前用户完全不可见 → 404</span>
+            <span><b>不返回“存在但无权”的旁路信号</b></span>
+          </div>
+        </div>
+      </section>
+
+      <section id="q-tag-see">
+        <h3>十四、如何保证标签授权可见</h3>
+        <div class="q">
+          <div class="qid">问题 15</div>
+          <h4>标签支持用户授权，具体授权的是什么？未授权用户会从哪些出口漏看？</h4>
+          <p class="label">静态档案为何不够</p>
+          <p>静态标签通常是公开分类。一旦标签本身带有研判含义，未授权用户只要在详情、检索或导出里看到标签名，授权就失效。</p>
+          <p class="label">已确认的授权含义</p>
+          <p>第一期授权只控制「谁能看见该标签」。打标权限没有单独做成第二套 ACL：具备 <code>archive:read</code> 的用户可给自己当前可见的档案层打标。</p>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>标签是一等资源，定义和 ACL 存在业务库。RDF 中以 <code>archive:taggedWith</code> 表达打标事实。</li>
+            <li>具备 <code>archive:read</code> 的用户可以创建标签。新建标签默认仅创建者可见。</li>
+            <li>创建者可将自己的标签授权给指定用户、部门、角色、用户组。具备 <code>tag:manage</code> 的用户可管理全部标签定义与授权。</li>
+            <li>未授权用户在标签列表、人物详情、按标签检索、导出中都看不到该标签。</li>
+            <li>按某标签检索时，只返回当前用户可见该标签、且其可见档案层中确实打了该标签的人物。</li>
+            <li>标签可见性不做成平台功能码。功能码适合「能不能用标签模块」，不适合「能不能看见某一个标签」。</li>
+          </ul>
+          <figure class="figure shot">
+            <img class="ui" src="report-assets/report-tags.png" alt="标签授权页：按用户、部门、角色或用户组授权可见范围" />
+            <figcaption>标签授权页。新建默认收紧，再授权给用户、部门、角色或用户组。</figcaption>
+          </figure>
+        </div>
+        <div class="q">
+          <div class="qid">问题 16</div>
+          <h4>标签可见性和档案分层如何叠加？</h4>
+          <ul>
+            <li>打在公开层上的标签，仍受标签可见性约束。档案公开，不等于标签公开。</li>
+            <li>打在私有补充层上的标签，先满足私有层可见，再满足标签可见。</li>
+            <li>用户看不见某私有层时，该层上的标签一并不可见。</li>
+            <li><code>ADMIN</code> 可见全部标签，包括他人尚未对外授权的标签。该能力走超管策略，不要求创建者逐条授权，并记审计。</li>
+          </ul>
+          <p class="label">读取判定顺序</p>
+          <div class="flow">
+            <span>校验 TGT</span>
+            <span>检查 archive:read</span>
+            <span>过滤公开层 / 本人私有层</span>
+            <span>再按标签 ACL 过滤</span>
+            <span><b>返回当前用户视图</b></span>
+          </div>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 160" role="img" aria-label="分层与标签 ACL 叠加">
+              <rect x="20" y="40" width="200" height="80" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="120" y="75" text-anchor="middle" font-size="14" fill="#1e3a5f">先判定档案层</text>
+              <text x="120" y="98" text-anchor="middle" font-size="12" fill="#5b6573">看不见层，层上标签也不可见</text>
+              <path d="M220 80 H270" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="270" y="40" width="220" height="80" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="380" y="75" text-anchor="middle" font-size="14" fill="#1e3a5f">再判定标签 ACL</text>
+              <text x="380" y="98" text-anchor="middle" font-size="12" fill="#5b6573">公开档案上的标签仍可能隐藏</text>
+              <path d="M490 80 H540" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="540" y="40" width="200" height="80" fill="#fff" stroke="#1e3a5f"/>
+              <text x="640" y="75" text-anchor="middle" font-size="14" fill="#1e3a5f">所有出口复用</text>
+              <text x="640" y="98" text-anchor="middle" font-size="12" fill="#5b6573">详情 / 检索 / 导出</text>
+              <rect x="770" y="40" width="190" height="80" fill="#fff7ed" stroke="#b45309"/>
+              <text x="865" y="75" text-anchor="middle" font-size="14" fill="#9a3412">禁止旁路</text>
+              <text x="865" y="98" text-anchor="middle" font-size="12" fill="#5b6573">不能靠标签名反查</text>
+            </svg>
+            <figcaption>标签过滤发生在分层过滤之后。只做其中一层，都会留下泄漏口。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-tag-extract">
+        <h3>十五、如何抽取标签</h3>
+        <div class="q">
+          <div class="qid">问题 17</div>
+          <h4>标签从哪里来？自动提取会不会把不该看见的内容做成全员标签？</h4>
+          <p class="label">设计结论</p>
+          <ul>
+            <li>标签有两个来源：人工打标，以及千寻标签专家定期自动提取。周期可配置，默认每天一次；具备 <code>agent:run</code> 的用户也可立即触发。</li>
+            <li>大规模档案下，定期任务只处理上次成功打标后有变更的主体，按批次限流调用，不对全库主体逐一调用。</li>
+            <li>标签专家按主体类型接收人物或机构的可见属性、已有可见标签和来源摘要，返回标签名、是否新标签、置信度、依据。</li>
+            <li>公开层任务只读取公开档案，生成的打标写在公开层。</li>
+            <li>私有补充层任务只读取该用户可见的公开层及其本人私有层，生成的打标写在该用户私有层。</li>
+            <li>公开层定时任务使用配置中的系统 userId，身份视为系统管理员；私有层任务按目标用户分别执行。</li>
+          </ul>
+        </div>
+        <div class="q">
+          <div class="qid">问题 18</div>
+          <h4>自动打标何时生效？新标签默认谁能看见？人工否定后还会不会被打回来？</h4>
+          <ol>
+            <li>置信度达到阈值且标签名合法时，自动打标。默认阈值 0.90。</li>
+            <li>其余结果进入审核队列，具备 <code>tag:review</code> 的用户确认后才写入。</li>
+            <li>自动产生的新标签默认仅任务身份可见；公开层定时任务的新标签默认仅系统管理员可见。之后可由创建者或 <code>tag:manage</code> 再授权。</li>
+            <li>自动打标不覆盖人工已否定的同一人物同一标签。人工删除的自动标签记入抑制名单，后续定期任务不再自动打回，除非人工重新打上。</li>
+            <li>普通用户只能看见已对本人授权、且其所在档案层可见的自动标签。<code>ADMIN</code> 仍可见全部自动标签。</li>
+            <li>标签专家失败时，本轮任务失败，保留上次已生效标签，不改走本地打标。</li>
+          </ol>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 170" role="img" aria-label="自动打标生效与抑制">
+              <rect x="20" y="40" width="200" height="90" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="120" y="78" text-anchor="middle" font-size="14" fill="#1e3a5f">增量主体</text>
+              <text x="120" y="100" text-anchor="middle" font-size="12" fill="#5b6573">只处理变更后的档案</text>
+              <path d="M220 85 H260" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="260" y="40" width="200" height="90" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="360" y="78" text-anchor="middle" font-size="14" fill="#1e3a5f">按可见层提取</text>
+              <text x="360" y="100" text-anchor="middle" font-size="12" fill="#5b6573">公开任务不读私有层</text>
+              <path d="M460 85 H500" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="500" y="40" width="200" height="90" fill="#fff" stroke="#1e3a5f"/>
+              <text x="600" y="78" text-anchor="middle" font-size="14" fill="#1e3a5f">≥ 0.90 自动打标</text>
+              <text x="600" y="100" text-anchor="middle" font-size="12" fill="#5b6573">否则 tag:review</text>
+              <path d="M700 85 H740" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="740" y="40" width="220" height="90" fill="#fff7ed" stroke="#b45309"/>
+              <text x="850" y="78" text-anchor="middle" font-size="14" fill="#9a3412">抑制名单</text>
+              <text x="850" y="100" text-anchor="middle" font-size="12" fill="#5b6573">人工否定后不再自动打回</text>
+            </svg>
+            <figcaption>自动打标同时受分层、置信度、默认收紧和抑制名单约束，避免把私有内容做成全员标签，也避免否定结果被周期任务覆盖。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-auth">
+        <h3>十六、功能权限与数据可见性</h3>
+        <div class="q">
+          <div class="qid">问题 19</div>
+          <h4>能进入档案模块，是否等于能看见全部档案和全部标签？</h4>
+          <p>不能。平台功能权限和档案数据可见性是两层。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>权限码</th><th>控制什么</th></tr></thead>
+              <tbody>
+                <tr><td><code>archive:read</code></td><td>查看人物 / 机构档案</td></tr>
+                <tr><td><code>archive:write</code></td><td>维护公开档案，发布私有事实到公开层</td></tr>
+                <tr><td><code>archive:import</code></td><td>导入并形成私有补充层</td></tr>
+                <tr><td><code>ontology:manage</code></td><td>扩展和发布本体</td></tr>
+                <tr><td><code>extract:review</code></td><td>审核抽取结果</td></tr>
+                <tr><td><code>tag:manage</code></td><td>维护标签及其可见范围</td></tr>
+                <tr><td><code>tag:review</code></td><td>审核自动打标结果</td></tr>
+                <tr><td><code>agent:run</code></td><td>手动触发本体建议、审核辅助或立即打标</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><code>ADMIN</code> 的平台权限 <code>*</code> 放开上述功能权限。标签全可见、私有补充层全可见，由档案系统内的显式超管策略执行，并记审计。平台接口超时则本次请求失败，不使用过期权限做放行。</p>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 180" role="img" aria-label="功能权限与数据可见性两层">
+              <rect x="40" y="30" width="420" height="120" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="250" y="70" text-anchor="middle" font-size="16" fill="#1e3a5f">平台功能权限</text>
+              <text x="250" y="100" text-anchor="middle" font-size="13" fill="#1c2430">能不能进模块、能不能导入、能不能审</text>
+              <text x="250" y="124" text-anchor="middle" font-size="13" fill="#1c2430">权限码由现有平台判定</text>
+              <rect x="520" y="30" width="420" height="120" fill="#fff7ed" stroke="#b45309"/>
+              <text x="730" y="70" text-anchor="middle" font-size="16" fill="#9a3412">档案数据可见性</text>
+              <text x="730" y="100" text-anchor="middle" font-size="13" fill="#1c2430">这条事实、这个标签能不能看见</text>
+              <text x="730" y="124" text-anchor="middle" font-size="13" fill="#1c2430">由分层 + 标签 ACL + 超管策略判定</text>
+            </svg>
+            <figcaption>两层判定串联。有 archive:read 只说明可以进入查看流程，不说明可以看到全部事实和全部标签。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-store">
+        <h3>十七、存储、检索与规模</h3>
+        <div class="q">
+          <div class="qid">问题 20</div>
+          <h4>动态属性适合 RDF，授权和任务适合关系库。权威数据到底放哪？</h4>
+          <p>单一存储很难同时做好「本体可演进、授权不能漏、千万级检索」。因此采用混合架构，并明确权威划分。</p>
+          <ul>
+            <li>不把纯 RDF、纯 Neo4j、纯 PostgreSQL JSONB、MongoDB 作为本体主模型。</li>
+            <li>详情按主体 IRI 读取 TDB2。</li>
+            <li>对齐按 PostgreSQL 索引查找。</li>
+            <li>普通用户不直接访问 SPARQL。</li>
+            <li>禁止用全库 SPARQL 承担千万级检索。</li>
+          </ul>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 200" role="img" aria-label="按读取路径选择存储">
+              <rect x="20" y="30" width="220" height="140" fill="#fff" stroke="#1e3a5f"/>
+              <text x="130" y="70" text-anchor="middle" font-size="15" fill="#1e3a5f">打开一份卷宗</text>
+              <text x="130" y="100" text-anchor="middle" font-size="13" fill="#1c2430">按主体 IRI 读 TDB2</text>
+              <text x="130" y="124" text-anchor="middle" font-size="13" fill="#1c2430">再叠加可见性过滤</text>
+              <rect x="260" y="30" width="220" height="140" fill="#fff" stroke="#1e3a5f"/>
+              <text x="370" y="70" text-anchor="middle" font-size="15" fill="#1e3a5f">对齐一份材料</text>
+              <text x="370" y="100" text-anchor="middle" font-size="13" fill="#1c2430">查 PostgreSQL 对齐键</text>
+              <text x="370" y="124" text-anchor="middle" font-size="13" fill="#1c2430">不扫 TDB2 全库</text>
+              <rect x="500" y="30" width="220" height="140" fill="#fff" stroke="#1e3a5f"/>
+              <text x="610" y="70" text-anchor="middle" font-size="15" fill="#1e3a5f">列表 / 检索</text>
+              <text x="610" y="100" text-anchor="middle" font-size="13" fill="#1c2430">分页 + 可见性过滤</text>
+              <text x="610" y="124" text-anchor="middle" font-size="13" fill="#1c2430">禁止全库 SPARQL</text>
+              <rect x="740" y="30" width="220" height="140" fill="#fff" stroke="#1e3a5f"/>
+              <text x="850" y="70" text-anchor="middle" font-size="15" fill="#1e3a5f">发布本体</text>
+              <text x="850" y="100" text-anchor="middle" font-size="13" fill="#1c2430">Openllet 查 TBox</text>
+              <text x="850" y="124" text-anchor="middle" font-size="13" fill="#1c2430">失败则版本不生效</text>
+            </svg>
+            <figcaption>读取路径按问题选择存储。把所有查询都丢给 SPARQL，无法同时满足规模和可见性。</figcaption>
+          </figure>
+        </div>
+        <div class="q">
+          <div class="qid">问题 21</div>
+          <h4>1000 万人物档案如何检索，同时不漏出他人私有内容和未授权标签？</h4>
+          <ul>
+            <li>规格目标：Elasticsearch 保存人物检索投影，含公开字段、按用户隔离的私有补充摘要、可见标签标识；查询时叠加可见性过滤。</li>
+            <li>当前实现：列表和检索先在 PostgreSQL 按类型、名称 / 对齐键、可见标签过滤并分页，再按 IRI 补公开列表字段。全文和可检索属性的千万级投影留给下一轮。</li>
+            <li>列表和检索必须分页，默认每页 20 条，最大 100 条。</li>
+            <li>导出改为异步任务，结果与页面可见范围一致，导出列跟随当前已发布模式。</li>
+            <li>检索投影落后于档案写入时，详情以 TDB2 为准；列表允许短暂延迟，写入后异步追平。</li>
+          </ul>
+          <div class="note">汇报时必须分开说：规格目标是 Elasticsearch 千万级投影；当前权威检索路径仍是 PostgreSQL 过滤分页。详情读取以 TDB2 中的主体 IRI 为准。</div>
+        </div>
+      </section>
+
+      <section id="q-reason">
+        <h3>十八、推理、一致性与溯源</h3>
+        <div class="q">
+          <div class="qid">问题 22</div>
+          <h4>既然用了 OWL，为什么不对 1000 万人物做全库推理？</h4>
+          <ul>
+            <li>本体发布时做 TBox 一致性检查，使用 Openllet。检查失败则版本不生效，页面继续使用上一份已发布模式。</li>
+            <li>档案入库不对千万实例做全库推理，只校验本批断言的类型、必填和取值约束。</li>
+            <li>检查失败则撤销该批写入 TDB2 的三元组，任务标记失败。业务库中的任务状态在事实写入结果确定后更新。</li>
+            <li>跨库写入任一步失败，不留下半生效数据。</li>
+          </ul>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>时机</th><th>检查对象</th><th>失败后果</th></tr></thead>
+              <tbody>
+                <tr><td>本体发布</td><td>TBox：类、属性、约束是否一致</td><td>新版本不生效，继续使用上一份已发布模式</td></tr>
+                <tr><td>档案入库</td><td>本批 ABox 断言的类型、必填、取值</td><td>撤销该批三元组，任务失败，不留半生效数据</td></tr>
+                <tr><td>明确不做</td><td>对 1000 万人物实例做全库 OWL 推理</td><td>规模和时延都不可接受，也不能替代可见性过滤</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="q">
+          <div class="qid">问题 23</div>
+          <h4>一条动态属性值，事后如何知道从哪来、属于哪一层、谁审过？</h4>
+          <p>每条事实都是带溯源的断言，至少包含主体 IRI、属性 IRI、值、layer、私有层 ownerUserId，以及来源批次或写入者。规格要求用 W3C PROV-O 思路保留事实来源、抽取批次、审核人和所属层。标签断言带同样的分层信息；标签名称和授权仍以 PostgreSQL 为准。</p>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 150" role="img" aria-label="一条事实的最小溯源字段">
+              <rect x="20" y="40" width="140" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="90" y="80" text-anchor="middle" font-size="13" fill="#1e3a5f">主体 IRI</text>
+              <rect x="175" y="40" width="140" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="245" y="80" text-anchor="middle" font-size="13" fill="#1e3a5f">属性 IRI</text>
+              <rect x="330" y="40" width="120" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="390" y="80" text-anchor="middle" font-size="13" fill="#1e3a5f">值</text>
+              <rect x="465" y="40" width="140" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="535" y="80" text-anchor="middle" font-size="13" fill="#1e3a5f">layer</text>
+              <rect x="620" y="40" width="160" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="700" y="80" text-anchor="middle" font-size="13" fill="#1e3a5f">ownerUserId</text>
+              <rect x="795" y="40" width="165" height="70" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="877" y="72" text-anchor="middle" font-size="13" fill="#1e3a5f">批次 / 写入者</text>
+              <text x="877" y="94" text-anchor="middle" font-size="12" fill="#5b6573">审核人</text>
+            </svg>
+            <figcaption>没有这些字段，动态属性值事后无法回答来源、层次和审核责任。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-ai">
+        <h3>十九、智能体边界</h3>
+        <div class="q">
+          <div class="qid">问题 24</div>
+          <h4>抽取、打标、扩本体、审档案都用了模型，模型能不能直接改权威数据？</h4>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>专家</th><th>用途</th><th>能否直接生效</th></tr></thead>
+              <tbody>
+                <tr><td>抽取专家</td><td>从结构化和非结构化来源抽取人物、机构、关联，并可提出清单外属性建议</td><td>已知属性经校验后可能自动入库；新属性只进草稿，待发布事实在发布后转正</td></tr>
+                <tr><td>标签专家</td><td>根据可见档案提取标签</td><td>高置信度可自动打标；新标签默认不对外可见</td></tr>
+                <tr><td>本体建议专家</td><td>根据未对齐原文建议新增或调整属性</td><td>只出建议，不发布本体</td></tr>
+                <tr><td>审核辅助专家</td><td>对抽取或打标审核项给出是否采纳建议</td><td>不代替 extract:review 或 tag:review 做终审</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>四个专家的标识均可配置。调用走 OpenAI 兼容接口，请求头带任务用户 userId，不传 spaceId。第一期不做对话式查档和开放域智能问答。</p>
+          <div class="note">模型输出先是候选或建议。权威写入仍由档案服务按本体、对齐、分层和审核规则执行。</div>
+        </div>
+      </section>
+
+      <section id="q-analysis">
+        <h3>二十、关系人与通联分析</h3>
+        <div class="q">
+          <div class="qid">问题 25</div>
+          <h4>人物之间的关系和通话记录，如何进入动态档案，同时不破坏可见性？</h4>
+          <p>这是第一期之后已确认的扩展。分析入口只放在人物详情。</p>
+          <ul>
+            <li>关系类型固定为亲属、同事、同学、上下级、其他关联。通联渠道固定为通话、短信、邮件、即时通讯。本轮不开放管理员增删这些类型。</li>
+            <li>关系边进 Jena，写入一侧时补反向边。通联事件进 PostgreSQL。</li>
+            <li>两端都必须落到已有人物。对齐顺序：本批次已对齐下标，然后证件号、邮箱、电话。对不上的进审核，不自动新建。</li>
+            <li>人物详情展示关系人、1 跳关系图、通联列表，以及频次、时段、主要对端统计。</li>
+            <li>对端人物对当前用户不可见时，该条关系、通联、图节点和统计都不出现。普通用户不能通过次数或排名看到他人私有内容。</li>
+            <li><code>ADMIN</code> 查看他人私有关系和通联时记审计。</li>
+          </ul>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 220" role="img" aria-label="关系与通联的存储和可见性">
+              <rect x="40" y="30" width="280" height="160" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="180" y="70" text-anchor="middle" font-size="15" fill="#1e3a5f">关系边</text>
+              <text x="180" y="100" text-anchor="middle" font-size="13" fill="#1c2430">写入 Jena</text>
+              <text x="180" y="124" text-anchor="middle" font-size="13" fill="#1c2430">补反向边</text>
+              <text x="180" y="148" text-anchor="middle" font-size="13" fill="#1c2430">详情展示 1 跳图</text>
+              <rect x="350" y="30" width="280" height="160" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="490" y="70" text-anchor="middle" font-size="15" fill="#1e3a5f">通联事件</text>
+              <text x="490" y="100" text-anchor="middle" font-size="13" fill="#1c2430">写入 PostgreSQL</text>
+              <text x="490" y="124" text-anchor="middle" font-size="13" fill="#1c2430">列表 + 频次 / 时段 / 对端</text>
+              <text x="490" y="148" text-anchor="middle" font-size="13" fill="#1c2430">渠道类型本轮固定</text>
+              <rect x="660" y="30" width="280" height="160" fill="#fff7ed" stroke="#b45309"/>
+              <text x="800" y="70" text-anchor="middle" font-size="15" fill="#9a3412">可见性约束</text>
+              <text x="800" y="100" text-anchor="middle" font-size="13" fill="#1c2430">两端必须已建档</text>
+              <text x="800" y="124" text-anchor="middle" font-size="13" fill="#1c2430">对端不可见则整条隐藏</text>
+              <text x="800" y="148" text-anchor="middle" font-size="13" fill="#1c2430">统计也不能泄漏对端</text>
+            </svg>
+            <figcaption>关系和通联是分析扩展，不是新的主体类型。对端不可见时，边、事件、节点和统计一起消失。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="q-source">
+        <h3>二十一、多源导入如何统一</h3>
+        <div class="q">
+          <div class="qid">问题 26</div>
+          <h4>简历、结构化表、百科 mhtml，要不要各做一套入库规则？</h4>
+          <p>不要。来源可以预处理，入库规则必须同一套：抽取、对齐、置信度、审核、分层、可见性。</p>
+          <ul>
+            <li>结构化记录和普通非结构化文件走现有导入入口。</li>
+            <li>百度百科 mhtml 的设计是：后端先把网页存档转成可读 HTML，再交给抽取专家，随后复用现有对齐、自动入库和审核。该规格目前待审阅，信息栏到本体属性的专项映射本轮不做。</li>
+            <li>扫描件和图片由抽取专家按其自身文档能力处理。专家无法读出内容时任务失败，档案服务不另接 OCR。</li>
+          </ul>
+          <figure class="figure">
+            <svg class="diagram" viewBox="0 0 980 200" role="img" aria-label="多源预处理后进入同一入库规则">
+              <rect x="20" y="20" width="170" height="46" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="105" y="48" text-anchor="middle" font-size="13" fill="#1e3a5f">结构化表</text>
+              <rect x="20" y="77" width="170" height="46" fill="#e8eef6" stroke="#1e3a5f"/>
+              <text x="105" y="105" text-anchor="middle" font-size="13" fill="#1e3a5f">简历 / 普通文件</text>
+              <rect x="20" y="134" width="170" height="46" fill="#fff7ed" stroke="#b45309"/>
+              <text x="105" y="162" text-anchor="middle" font-size="13" fill="#9a3412">百科 mhtml</text>
+              <path d="M190 43 H250 V100" stroke="#1e3a5f" stroke-width="2" fill="none"/>
+              <path d="M190 100 H250" stroke="#1e3a5f" stroke-width="2"/>
+              <path d="M190 157 H250 V100" stroke="#1e3a5f" stroke-width="2" fill="none"/>
+              <rect x="250" y="70" width="150" height="60" fill="#fff7ed" stroke="#b45309"/>
+              <text x="325" y="95" text-anchor="middle" font-size="13" fill="#9a3412">来源预处理</text>
+              <text x="325" y="115" text-anchor="middle" font-size="12" fill="#5b6573">百科先转 HTML</text>
+              <path d="M400 100 H450" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="450" y="60" width="200" height="80" fill="#1e3a5f"/>
+              <text x="550" y="95" text-anchor="middle" font-size="14" fill="#fff">抽取专家</text>
+              <text x="550" y="117" text-anchor="middle" font-size="12" fill="#dbe6f3">按当前本体清单输出</text>
+              <path d="M650 100 H700" stroke="#1e3a5f" stroke-width="2"/>
+              <rect x="700" y="50" width="250" height="100" fill="#fff" stroke="#1e3a5f"/>
+              <text x="825" y="85" text-anchor="middle" font-size="14" fill="#1e3a5f">同一套入库规则</text>
+              <text x="825" y="108" text-anchor="middle" font-size="12" fill="#5b6573">对齐 / 置信度 / 审核</text>
+              <text x="825" y="128" text-anchor="middle" font-size="12" fill="#5b6573">分层 / 可见性</text>
+            </svg>
+            <figcaption>来源差异停在预处理。一旦进入抽取结果，就不再按来源分叉入库规则。</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="matrix">
+        <h3>二十二、问题总表</h3>
+        <p>下表把动态本体档案必须单独回答的问题收成一张汇报清单。每一项都对应前文的设计结论。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>编号</th><th>问题</th><th>结论摘要</th></tr></thead>
+            <tbody>
+              <tr><td>01</td><td>如何判定是一个人</td><td>专家分型 + 本体校验 + 必有显示名；对不上的原文不硬塞进人物</td></tr>
+              <tr><td>02</td><td>如何判定是同一个人</td><td>证件号 / 邮箱 / 电话唯一命中才合并；姓名相同不自动合并</td></tr>
+              <tr><td>03</td><td>人物与机构如何分开</td><td>两类主体同构管理；平台部门树不入库为情报机构</td></tr>
+              <tr><td>04</td><td>属性如何动态扩展</td><td>抽取专家可提出清单外属性；管理员发布本体后，页面和抽取清单跟随</td></tr>
+              <tr><td>05</td><td>属性如何修改和停用</td><td>IRI 稳定；有数据后不改类型；停用保留历史、禁止再写入</td></tr>
+              <tr><td>06</td><td>公开词汇如何复用</td><td>Schema.org 为主；Wikidata 第一期只预留对齐</td></tr>
+              <tr><td>07</td><td>页面如何跟随本体</td><td>前端只消费页面模式和 IRI</td></tr>
+              <tr><td>08</td><td>档案内容如何抽取</td><td>全部来源走抽取专家；已知属性按清单输出，清单外属性可提案</td></tr>
+              <tr><td>09</td><td>大规模抽取如何不堵死</td><td>导入与抽取解耦，异步批次，限流调用</td></tr>
+              <tr><td>10</td><td>抽取结果如何入库</td><td>五项条件同时满足才自动入库，否则审核</td></tr>
+              <tr><td>11</td><td>未对齐原文如何变成新属性</td><td>抽取专家和本体建议专家都只提案；草稿经管理员发布后，待发布事实转正</td></tr>
+              <tr><td>12</td><td>同一人多份材料如何共存</td><td>同一 IRI；公开层共享，导入形成私有补充层</td></tr>
+              <tr><td>13</td><td>为何每人视图不同</td><td>公开层 + 本人私有层 + 标签 ACL；ADMIN 另策并审计</td></tr>
+              <tr><td>14</td><td>如何避免存在性泄漏</td><td>对当前用户完全不可见时返回 404</td></tr>
+              <tr><td>15</td><td>标签授权控制什么</td><td>第一期只控制可见性；默认仅创建者可见</td></tr>
+              <tr><td>16</td><td>标签如何与分层叠加</td><td>先看层，再看标签；公开档案上的标签仍可能不可见</td></tr>
+              <tr><td>17</td><td>标签如何抽取</td><td>标签专家按可见属性增量提取，遵守分层</td></tr>
+              <tr><td>18</td><td>自动标签如何生效和收敛</td><td>高置信度自动打标；新标签默认收紧；人工否定进入抑制名单</td></tr>
+              <tr><td>19</td><td>功能权限是否等于数据可见</td><td>不等于。平台管功能，档案管事实和标签</td></tr>
+              <tr><td>20</td><td>权威数据放哪</td><td>平台 / PostgreSQL / TDB2 / 对象存储分工</td></tr>
+              <tr><td>21</td><td>千万级检索如何不泄漏</td><td>分页投影 + 同一套可见性过滤；详情以 IRI 读取为准</td></tr>
+              <tr><td>22</td><td>推理用在哪里</td><td>发布时做 TBox 检查；入库只做单条约束校验</td></tr>
+              <tr><td>23</td><td>事实如何溯源</td><td>每条断言带来源、层次和所属用户</td></tr>
+              <tr><td>24</td><td>智能体能否直接改库</td><td>不能。只出候选或建议</td></tr>
+              <tr><td>25</td><td>关系和通联如何分析</td><td>只挂已建档人物；对端不可见则整条隐藏</td></tr>
+              <tr><td>26</td><td>多源导入是否各搞一套</td><td>预处理可以不同，对齐、审核、分层、可见性必须同一套</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="status">
+        <h3>二十三、落地状态与边界</h3>
+        <h4>已确认并作为本汇报依据的规格</h4>
+        <ul>
+          <li><code>docs/superpowers/specs/2026-12-26-person-dynamic-ontology-archive-design.md</code>：第一期总规格，已确认。</li>
+          <li><code>docs/superpowers/specs/2026-12-27-postgres-tdb2-storage-design.md</code>：权威存储切到 PostgreSQL + TDB2，已确认。</li>
+          <li><code>docs/superpowers/specs/2026-12-27-person-relation-communication-analysis-design.md</code>：关系人与通联分析，已确认。</li>
+          <li><code>docs/superpowers/specs/2026-12-27-baike-mhtml-import-design.md</code>：百科 mhtml 导入，待审阅。</li>
+          <li><code>docs/superpowers/specs/2026-12-27-extract-proposed-ontology-properties-design.md</code>：抽取专家提出清单外属性并维护本体草稿，已确认。</li>
+        </ul>
+        <h4>第一期明确不做</h4>
+        <ul>
+          <li>教育 / 工作经历明细类；第一期引入 Wikidata 属性清单。</li>
+          <li>档案服务自建 OCR 或字段映射抽取作为主路径。</li>
+          <li>普通用户直接 SPARQL；自建登录用户体系。</li>
+          <li>将私有补充自动合并进公开层。</li>
+          <li>为单个业务属性定制前端页面。</li>
+          <li>专家直接发布本体或代替人工终审。</li>
+          <li>对千万人物实例做全库 OWL 推理。</li>
+          <li>同步导入 10 万份简历，或每个周期对全库人物全量打标。</li>
+          <li>对话式查档、开放域智能问答。</li>
+        </ul>
+        <h4>汇报时需要分开说明的实现现状</h4>
+        <div class="note">
+          规格中的 Elasticsearch 千万级检索投影尚未作为当前权威检索路径，当前列表检索走 PostgreSQL 过滤分页。抽取规格要求专家失败不降级；当前运行配置允许在抽取专家留空或不可用时，结构化抽取回退到大模型。关系人 / 通联分析已有设计和部分本体目录，完整详情分析以对应实施计划为准。百科 mhtml 导入仍待规格确认。当前语义库通过 Jena Fuseki 提供 TDB2 数据集，权威划分仍按原汇报：详情按 IRI 读取，对齐和 ACL 走 PostgreSQL。
+        </div>
+        <p>动态本体档案要成立，关键不在「字段可以加」，而在下面这条闭环同时成立：<b>主体可判定、属性可发布、页面可跟随、抽取可校验、同一人可分层、标签可授权、所有出口同一套可见性。</b>缺任何一环，系统都会退回静态档案，只是换了一种存储形式。</p>
+      </section>
+
+      <footer>
+        动态本体档案设计思想汇报 · 图文技术版 · 对照 doc/动态本体档案设计思想汇报.html 与已确认规格整理 · 2026-12-28 · 可用浏览器打开后直接打印或另存为 PDF。
+      </footer>
+    </main>
+  </div>
+  <script>
+    document.querySelectorAll(".toggle button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".toggle button").forEach((b) => b.classList.remove("on"));
+        btn.classList.add("on");
+        document.querySelectorAll(".view").forEach((panel) => {
+          panel.classList.toggle("hidden", panel.dataset.view !== btn.dataset.view);
+        });
+      });
+    });
+  </script>
+</body>
+</html>

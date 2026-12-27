@@ -235,7 +235,7 @@ function textValue(value: unknown) {
   return text === 'null' ? '' : text
 }
 
-function confirmedBody(record: ExtractReview) {
+function confirmedBody(record: ExtractReview): Record<string, string> | undefined {
   const values = confirmedIris[record.id] ?? {}
   if (record.type === 'PersonRelation') {
     return { fromIri: values.fromIri || '', toIri: values.toIri || '' }

@@ -1,6 +1,5 @@
 package com.archive.analysis;
 
-import com.archive.archive.ArchiveAuditRecord;
 import com.archive.archive.ArchiveNotFoundException;
 import com.archive.communication.CommunicationEvent;
 import com.archive.communication.CommunicationService;
@@ -108,7 +107,7 @@ class PersonAnalysisServiceTest {
     }
 
     @Test
-    void adminSeesOthersPrivateRelationAndWritesAuditWhenDetailDidNotCoverOwner() {
+    void adminSeesOthersPrivateRelationWithoutWritingAudit() {
         String left = hybrid.archives.create("Person", Map.of("https://schema.org/name", "甲"), owner);
         String right = hybrid.archives.create("Person", Map.of("https://schema.org/name", "乙"), owner);
         relations.write(new PersonRelation(
@@ -118,16 +117,10 @@ class PersonAnalysisServiceTest {
             "outbound", null, 20, "private", 2L, 0.99, "b"));
 
         hybrid.archives.getVisible(left, admin);
-        int auditsAfterDetail = hybrid.archives.auditRecords().size();
-
         PersonAnalysis result = analysis.analyze(left, admin, 1, 20);
         assertEquals(1, result.relatedPersons().size());
         assertEquals(1, result.communications().total());
-        assertTrue(hybrid.archives.auditRecords().size() > auditsAfterDetail);
-        ArchiveAuditRecord audit = hybrid.archives.auditRecords().get(hybrid.archives.auditRecords().size() - 1);
-        assertEquals(1L, audit.operatorUserId());
-        assertEquals(2L, audit.targetUserId());
-        assertEquals(left, audit.subjectIri());
+        assertTrue(hybrid.archives.auditRecords().isEmpty());
     }
 
     @Test

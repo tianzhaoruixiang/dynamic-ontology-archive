@@ -47,6 +47,7 @@
 </template>
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
+import { appHref } from '../api/paths'
 
 export type UiProperty = {
   iri: string
@@ -114,7 +115,7 @@ watch(
 const visibleProperties = computed(() =>
   [...(props.schema.properties ?? [])]
     .filter((p) => {
-      if (!p.showInDetail) {
+      if (!p.showInDetail || p.valueType === 'record') {
         return false
       }
       if (p.deprecated) {
@@ -178,7 +179,7 @@ function isArchiveIri(value: unknown): boolean {
 }
 
 function archivePath(value: unknown): string {
-  return `/archives/${encodeURIComponent(String(value))}`
+  return appHref(`/archives/${encodeURIComponent(String(value))}`)
 }
 
 function formatValue(value: unknown, prop: UiProperty): string {

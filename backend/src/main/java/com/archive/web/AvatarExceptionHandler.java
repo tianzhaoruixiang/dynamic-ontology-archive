@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-@RestControllerAdvice(assignableTypes = AvatarController.class)
+@RestControllerAdvice(assignableTypes = {AvatarController.class, AttachmentController.class})
 public class AvatarExceptionHandler {
     @ExceptionHandler({AvatarNotFoundException.class, ArchiveNotFoundException.class})
     public ResponseEntity<Map<String, Object>> notFound(RuntimeException ex) {

@@ -16,6 +16,42 @@ function stubRouter() {
   })
 }
 
+test('record property shows its value type as text while other local types stay selectable', async () => {
+  const property = (name: string, label: string, valueType: string) => ({
+    iri: `https://archive.local/ontology/archive#${name}`,
+    label,
+    valueType,
+    group: '基本信息',
+    order: 1,
+    showInDetail: true,
+    showInList: false,
+    searchable: false,
+    multiValued: true,
+    required: false,
+    deprecated: false
+  })
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const data = String(input).includes('/api/ontology/schema')
+      ? {
+          type: 'Person',
+          version: '1',
+          properties: [property('researchReport', '研究报告', 'record'), property('riskLevel', '风险等级', 'string')]
+        }
+      : []
+    return new Response(JSON.stringify({ code: 0, data, message: 'success' }), { status: 200 })
+  }))
+
+  const router = stubRouter()
+  await router.push('/ontology')
+  await router.isReady()
+  const wrapper = mount(OntologyAdminPage, { global: { plugins: [router] } })
+  await flushPromises()
+  const row = (name: string) => wrapper.find(`tr[data-row-key="https://archive.local/ontology/archive#${name}"]`)
+  expect(row('researchReport').find('.ant-select').exists()).toBe(false)
+  expect(row('researchReport').text()).toContain('record')
+  expect(row('riskLevel').find('.ant-select').exists()).toBe(true)
+})
+
 test('ontology admin lists extract proposals and pending facts', async () => {
   localStorage.setItem('archive.session', JSON.stringify({
     userId: '1',

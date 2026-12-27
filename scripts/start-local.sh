@@ -102,6 +102,27 @@ start_postgres() {
   return 1
 }
 
+start_fuseki() {
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "docker is required to start Jena Fuseki" >&2
+    return 1
+  fi
+  local fuseki_port="${FUSEKI_PORT:-3030}"
+  if curl -fsS "http://127.0.0.1:${fuseki_port}/archive/sparql?query=ASK%20%7B%7D" >/dev/null 2>&1; then
+    echo "fuseki already listening on ${fuseki_port}; skip starting a second instance"
+    export ARCHIVE_FUSEKI_URL="http://127.0.0.1:${fuseki_port}/archive"
+    return 0
+  fi
+  if port_taken "$fuseki_port"; then
+    echo "port ${fuseki_port} is taken but Fuseki dataset ping failed" >&2
+    return 1
+  fi
+  echo "starting fuseki on ${fuseki_port}"
+  FUSEKI_PORT="$fuseki_port" docker compose -f "$ROOT/docker-compose.yaml" up -d fuseki
+  wait_http "http://127.0.0.1:${fuseki_port}/archive/sparql?query=ASK%20%7B%7D" "fuseki"
+  export ARCHIVE_FUSEKI_URL="http://127.0.0.1:${fuseki_port}/archive"
+}
+
 start_minio() {
   if ! command -v docker >/dev/null 2>&1; then
     echo "docker is required to start MinIO for avatar storage" >&2
@@ -177,11 +198,14 @@ start_backend() {
     if [[ -n "${ARCHIVE_MINIO_ENDPOINT:-}" ]]; then
       export ARCHIVE_MINIO_ENDPOINT
     fi
+    if [[ -n "${ARCHIVE_FUSEKI_URL:-}" ]]; then
+      export ARCHIVE_FUSEKI_URL
+    fi
     exec mvn -q spring-boot:run
   ) >"$LOG_DIR/backend.log" 2>&1 &
   PIDS+=("$!")
   set +m
-  wait_http "http://127.0.0.1:8080/api/health" "backend"
+  wait_http "http://127.0.0.1:8080/DynamicOntologyArchiveService/rest/api/health" "backend"
 }
 
 start_frontend() {
@@ -197,10 +221,11 @@ start_frontend() {
   (cd "$ROOT/frontend" && exec npm run dev -- --host 127.0.0.1 --port 5173) >"$LOG_DIR/frontend.log" 2>&1 &
   PIDS+=("$!")
   set +m
-  wait_http "http://127.0.0.1:5173/" "frontend"
+  wait_http "http://127.0.0.1:5173/dynamicontologyarchive/" "frontend"
 }
 
 start_postgres
+start_fuseki
 start_minio
 start_platform_mocks
 start_qianxun_mocks
@@ -210,11 +235,12 @@ start_frontend
 cat <<EOF
 
 Local stack is up.
-  Frontend:        http://127.0.0.1:5173
-  Backend:         http://127.0.0.1:8080
+  Frontend:        http://127.0.0.1:5173/dynamicontologyarchive/
+  Backend:         http://127.0.0.1:8080/DynamicOntologyArchiveService/rest
   platform-mocks:  http://127.0.0.1:11010
   qianxun-mocks:   http://127.0.0.1:18080
   PostgreSQL:      127.0.0.1:5432
+  Fuseki:          http://127.0.0.1:3030/archive
   MinIO:           http://127.0.0.1:9000
   MinIO console:   http://127.0.0.1:9001
   Logs:            $LOG_DIR

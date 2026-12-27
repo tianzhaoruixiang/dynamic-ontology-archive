@@ -126,27 +126,20 @@ class TagServiceTest {
     }
 
     @Test
-    void adminViewingUnauthorizedTagWritesAudit() {
+    void adminViewingUnauthorizedTagDoesNotWriteAudit() {
         ArchiveService archives = hybrid.archives;
         TagService tags = hybrid.tags;
         String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
         Tag tag = tags.create("仅张三", zhangsan);
         tags.tagArchive(iri, tag.id(), "public", zhangsan);
         assertTrue(tags.auditRecords().isEmpty());
-        tags.visibleTags(iri, admin);
-        assertEquals(1, tags.auditRecords().size());
-        TagAuditRecord audit = tags.auditRecords().get(0);
-        assertEquals(admin.userId(), audit.operatorUserId());
-        assertEquals(tag.id(), audit.tagId());
-        assertEquals(iri, audit.archiveIri());
-        assertTrue(audit.time() != null);
-        tags.canSee(tag.id(), admin);
-        assertTrue(tags.auditRecords().size() >= 2);
+        assertEquals(1, tags.visibleTags(iri, admin).size());
+        assertTrue(tags.canSee(tag.id(), admin));
+        assertTrue(tags.auditRecords().isEmpty());
         tags.visibleTags(iri, zhangsan);
-        int afterOwner = tags.auditRecords().size();
         tags.grant(tag.id(), "user", "1", zhangsan);
         tags.visibleTags(iri, admin);
-        assertEquals(afterOwner, tags.auditRecords().size());
+        assertTrue(tags.auditRecords().isEmpty());
     }
 
     @Test

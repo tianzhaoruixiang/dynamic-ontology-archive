@@ -21,6 +21,7 @@ test('avatar image fetches protected archive avatar with session headers', async
 
   expect(fetchMock).toHaveBeenCalled()
   const firstCall = fetchMock.mock.calls[0] as unknown as [RequestInfo, RequestInit]
+  expect(String(firstCall[0])).toBe('/DynamicOntologyArchiveService/rest/api/avatars/avatar-1')
   expect(firstCall[1]?.headers).toBeTruthy()
   expect(wrapper.find('img').attributes('src')).toBe('blob:avatar')
 })

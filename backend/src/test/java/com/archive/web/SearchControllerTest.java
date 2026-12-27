@@ -2,7 +2,6 @@ package com.archive.web;
 
 import com.archive.HybridSpringSupport;
 
-import com.archive.archive.ArchiveAuditRecord;
 import com.archive.archive.ArchiveService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -239,7 +238,7 @@ class SearchControllerTest extends HybridSpringSupport {
     }
 
     @Test
-    void adminSearchOnOthersPrivatePhoneWritesPrivateViewAudit() throws Exception {
+    void adminSearchOnOthersPrivatePhoneDoesNotWriteAudit() throws Exception {
         MvcResult created = mvc.perform(post("/api/persons")
                 .header("tgt", "mock-tgt-zhangsan")
                 .header("userId", "2")
@@ -284,13 +283,42 @@ class SearchControllerTest extends HybridSpringSupport {
             .andExpect(jsonPath("$.data.items[*].iri", hasItem(iri)))
             .andExpect(jsonPath("$.data.items[0].privateValues").doesNotExist());
 
-        boolean audited = false;
-        for (ArchiveAuditRecord audit : archiveService.auditRecords()) {
-            if (iri.equals(audit.subjectIri()) && audit.operatorUserId() == 1L && audit.targetUserId() == 2L) {
-                audited = true;
-                break;
-            }
-        }
-        org.junit.jupiter.api.Assertions.assertTrue(audited);
+        org.junit.jupiter.api.Assertions.assertEquals(before, archiveService.auditRecords().size());
+    }
+
+    @Test
+    void personSearchReturnsFacetsAndRejectsInvalidFacetFilters() throws Exception {
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.facets").isArray())
+            .andExpect(jsonPath("$.data.elapsedMs").isNumber());
+
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("facetFilters", "[]")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("facetFilters", "null")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/search")
+                .param("type", "Organization")
+                .param("facetFilters", "{\"https://schema.org/gender\":[\"男\"]}")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isBadRequest());
     }
 }

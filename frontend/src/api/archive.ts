@@ -1,3 +1,15 @@
+import { apiUrl } from './paths'
+
+export type Layer = 'public' | 'private'
+
+export type RecordField = {
+  name: string
+  label: string
+  valueType: string
+  required: boolean
+  order: number
+}
+
 export type UiProperty = {
   iri: string
   name: string
@@ -12,6 +24,7 @@ export type UiProperty = {
   showInDetail: boolean
   showInList: boolean
   searchable: boolean
+  recordFields?: RecordField[]
 }
 
 export type UiSchema = {
@@ -114,7 +127,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  const response = await fetch(path, { ...init, headers })
+  const response = await fetch(apiUrl(path), { ...init, headers })
   const payload = await response.json().catch(() => null)
   if (response.status === 401 || payload?.code === 401) {
     clearSession()
@@ -239,11 +252,25 @@ export function listOrgs(): Promise<ArchiveListItem[]> {
   return request<ArchiveListItem[]>('/api/orgs')
 }
 
+export type SearchFacetOption = {
+  value: string
+  label: string
+  count: number
+}
+
+export type SearchFacet = {
+  key: string
+  label: string
+  options: SearchFacetOption[]
+}
+
 export type SearchPage = {
   items: ArchiveListItem[]
   total: number
   page: number
   size: number
+  facets?: SearchFacet[]
+  elapsedMs?: number
 }
 
 export function searchArchives(params: {
@@ -253,6 +280,7 @@ export function searchArchives(params: {
   org?: string
   person?: string
   filters?: Record<string, string>
+  facetFilters?: Record<string, string[]>
   page?: number
   size?: number
 }): Promise<SearchPage> {
@@ -268,6 +296,9 @@ export function searchArchives(params: {
   if (params.person) query.set('person', params.person)
   if (params.filters && Object.keys(params.filters).length > 0) {
     query.set('filters', JSON.stringify(params.filters))
+  }
+  if (params.facetFilters && Object.keys(params.facetFilters).length > 0) {
+    query.set('facetFilters', JSON.stringify(params.facetFilters))
   }
   return request<SearchPage>(`/api/search?${query.toString()}`)
 }
@@ -469,17 +500,12 @@ export async function uploadAvatar(
   file: File,
   layer: 'private' | 'public'
 ): Promise<{ objectId: string; url: string; layer: string }> {
-  const session = loadSession()
-  const headers = new Headers()
-  if (session) {
-    headers.set('userId', session.userId)
-    headers.set('loginName', session.loginName)
-    headers.set('tgt', session.tgt)
-  }
   const body = new FormData()
   body.append('file', file)
   body.append('layer', layer)
-  const response = await fetch(`/api/archives/${encodeArchiveIri(iri)}/avatar`, { method: 'POST', headers, body })
+  const response = await fetch(apiUrl(`/api/archives/${encodeArchiveIri(iri)}/avatar`), {
+    method: 'POST', headers: sessionHeaders(), body
+  })
   const payload = await response.json().catch(() => null)
   if (response.status === 401 || payload?.code === 401) {
     clearSession()
@@ -518,7 +544,7 @@ async function submitExtractUpload(
   const body = new FormData()
   body.append('file', file)
   body.append('layer', layer)
-  const response = await fetch(url, { method: 'POST', headers, body })
+  const response = await fetch(apiUrl(url), { method: 'POST', headers, body })
   const payload = await response.json().catch(() => null)
   if (response.status === 401 || payload?.code === 401) {
     clearSession()
@@ -649,6 +675,7 @@ export function submitExport(body: {
   org?: string
   person?: string
   filters?: Record<string, string>
+  facetFilters?: Record<string, string[]>
 }): Promise<ExportJob> {
   const payload = {
     ...body,
@@ -672,7 +699,7 @@ export async function downloadExportFile(jobId: string): Promise<Blob> {
     headers.set('loginName', session.loginName)
     headers.set('tgt', session.tgt)
   }
-  const response = await fetch(`/api/exports/${encodeURIComponent(jobId)}/file`, { headers })
+  const response = await fetch(apiUrl(`/api/exports/${encodeURIComponent(jobId)}/file`), { headers })
   if (response.status === 401) {
     clearSession()
     throw new ApiError(401, 401, '未登录或登录已失效')
@@ -681,4 +708,73 @@ export async function downloadExportFile(jobId: string): Promise<Blob> {
     throw new ApiError(response.status, response.status, `导出下载失败 (${response.status})`)
   }
   return response.blob()
+}
+
+function sessionHeaders(): Headers {
+  const session = loadSession()
+  const headers = new Headers()
+  if (session) {
+    headers.set('userId', session.userId)
+    headers.set('loginName', session.loginName)
+    headers.set('tgt', session.tgt)
+  }
+  return headers
+}
+
+export async function uploadAttachment(iri: string, file: File): Promise<{ url: string }> {
+  const body = new FormData()
+  body.append('file', file)
+  const response = await fetch(apiUrl(`/api/archives/${encodeArchiveIri(iri)}/attachments`), {
+    method: 'POST', headers: sessionHeaders(), body
+  })
+  const payload = await response.json().catch(() => null)
+  if (response.status === 401 || payload?.code === 401) {
+    clearSession()
+    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
+  }
+  if (!response.ok || payload?.code !== 0) {
+    throw new ApiError(response.status, payload?.code ?? response.status, payload?.message || '附件上传失败')
+  }
+  return payload.data
+}
+
+export async function fetchAttachment(url: string): Promise<Blob> {
+  const response = await fetch(apiUrl(url), { headers: sessionHeaders() })
+  if (response.status === 401) {
+    const payload = await response.json().catch(() => null)
+    clearSession()
+    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, response.status, `附件读取失败 (${response.status})`)
+  }
+  return response.blob()
+}
+
+export function addRelation(
+  iri: string,
+  body: { peerIri: string; type: string; direction?: string; layer: Layer }
+): Promise<{ iri: string }> {
+  return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}/relations`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  })
+}
+
+export function addCommunication(
+  iri: string,
+  body: {
+    peerIri: string
+    channel: string
+    occurredAt: string
+    direction: string
+    durationSeconds?: number
+    size?: number
+    layer: Layer
+  }
+): Promise<{ id: string }> {
+  return request<{ id: string }>(`/api/archives/${encodeArchiveIri(iri)}/communications`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  })
 }

@@ -7,6 +7,7 @@ import com.archive.ontology.OntologyService;
 import com.archive.ontology.UiProperty;
 import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
+import com.archive.search.FacetFilters;
 import com.archive.search.SearchPage;
 import com.archive.search.SearchService;
 import com.archive.store.HybridStore;
@@ -124,6 +125,7 @@ public class ExportService {
         job.tag = request == null ? null : stringValue(request.get("tag"));
         job.related = relatedOf(type, request);
         job.filters = filtersOf(request);
+        job.facetFilters = facetFiltersOf(type, request);
         job.status = "queued";
         jobs.put(job.id, job);
         persistMeta();
@@ -177,7 +179,8 @@ public class ExportService {
         int page = 1;
         while (true) {
             SearchPage result = searchService.search(
-                job.type, job.q, job.tag, job.related, job.filters, page, SearchService.MAX_SIZE, job.user);
+                job.type, job.q, job.tag, job.related, job.filters, job.facetFilters,
+                page, SearchService.MAX_SIZE, job.user);
             items.addAll(result.items());
             if (items.size() >= result.total() || result.items().isEmpty()) {
                 break;
@@ -384,6 +387,24 @@ public class ExportService {
         return filters;
     }
 
+    private static Map<String, List<String>> facetFiltersOf(String type, Map<String, Object> request) {
+        if (request == null || request.get("facetFilters") == null) {
+            return Map.of();
+        }
+        if (!(request.get("facetFilters") instanceof Map<?, ?> raw)) {
+            throw new IllegalArgumentException("facetFilters must be a JSON object");
+        }
+        Map<String, Object> typed = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : raw.entrySet()) {
+            typed.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        Map<String, List<String>> parsed = FacetFilters.normalize(typed);
+        if (!"Person".equals(type) && !parsed.isEmpty()) {
+            throw new IllegalArgumentException("facetFilters is only supported for Person");
+        }
+        return parsed;
+    }
+
     private static String stringValue(Object value) {
         return value == null ? null : String.valueOf(value);
     }
@@ -395,9 +416,18 @@ public class ExportService {
         if (value instanceof List<?> list) {
             List<String> parts = new ArrayList<>();
             for (Object item : list) {
-                parts.add(String.valueOf(item));
+                parts.add(format(item));
             }
             return String.join("、", parts);
+        }
+        if (value instanceof Map<?, ?> record) {
+            List<String> parts = new ArrayList<>();
+            for (Object item : record.values()) {
+                if (item != null && !String.valueOf(item).isBlank()) {
+                    parts.add(String.valueOf(item));
+                }
+            }
+            return String.join(" / ", parts);
         }
         return String.valueOf(value);
     }
@@ -431,6 +461,7 @@ public class ExportService {
         public String tag;
         public String related;
         public Map<String, String> filters;
+        public Map<String, List<String>> facetFilters;
         public String status;
         public int total;
         public String error;

@@ -3,6 +3,7 @@ import { fetchMe, loadSession } from './api/archive'
 import { resolveOntologyNavigation } from './auth/access'
 import LoginPage from './pages/LoginPage.vue'
 import ArchiveListPage from './pages/ArchiveListPage.vue'
+import PersonListPage from './pages/PersonListPage.vue'
 import ArchiveDetailPage from './pages/ArchiveDetailPage.vue'
 import OntologyAdminPage from './pages/OntologyAdminPage.vue'
 import TagAdminPage from './pages/TagAdminPage.vue'
@@ -10,12 +11,12 @@ import ImportPage from './pages/ImportPage.vue'
 import ReviewPage from './pages/ReviewPage.vue'
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/login', name: 'login', component: LoginPage },
     { path: '/', redirect: '/persons' },
     { path: '/home', redirect: '/persons' },
-    { path: '/persons', name: 'persons', component: ArchiveListPage, props: { type: 'Person' } },
+    { path: '/persons', name: 'persons', component: PersonListPage },
     { path: '/orgs', name: 'orgs', component: ArchiveListPage, props: { type: 'Organization' } },
     { path: '/archives/:iri(.*)', name: 'archive-detail', component: ArchiveDetailPage, props: true },
     { path: '/ontology', name: 'ontology', component: OntologyAdminPage },

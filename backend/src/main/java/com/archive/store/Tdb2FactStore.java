@@ -15,6 +15,7 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -86,9 +87,7 @@ public class Tdb2FactStore {
                     return;
                 }
                 Model model = dataset.getNamedModel(name);
-                StmtIterator subjects = model.listStatements(null, RDF.type, model.createResource(ARCHIVE_NS + "Fact"));
-                while (subjects.hasNext()) {
-                    Resource fact = subjects.next().getSubject();
+                for (Resource fact : factNodes(model)) {
                     String iri = stringValue(fact, ARCHIVE_NS + "subject");
                     if (iri != null) {
                         all.computeIfAbsent(iri, key -> new ArrayList<>()).add(toFact(fact));
@@ -178,13 +177,25 @@ public class Tdb2FactStore {
     }
 
     private List<ArchiveFact> readFactsUnlocked(String iri) {
-        List<ArchiveFact> facts = new ArrayList<>();
-        Model model = dataset.getNamedModel(subjectGraph(iri));
-        StmtIterator statements = model.listStatements(null, RDF.type, model.createResource(ARCHIVE_NS + "Fact"));
-        while (statements.hasNext()) {
-            facts.add(toFact(statements.next().getSubject()));
+        return factNodes(dataset.getNamedModel(subjectGraph(iri))).stream().map(this::toFact).toList();
+    }
+
+    /** 图中的节点没有顺序，按写入时的序号还原，否则重启后多值和记录的先后会变 */
+    private static List<Resource> factNodes(Model model) {
+        List<Resource> nodes = new ArrayList<>();
+        model.listStatements(null, RDF.type, model.createResource(ARCHIVE_NS + "Fact"))
+            .forEachRemaining(statement -> nodes.add(statement.getSubject()));
+        nodes.sort(Comparator.comparingInt(Tdb2FactStore::factIndex));
+        return nodes;
+    }
+
+    private static int factIndex(Resource node) {
+        String uri = String.valueOf(node.getURI());
+        try {
+            return Integer.parseInt(uri.substring(uri.lastIndexOf('/') + 1));
+        } catch (NumberFormatException ex) {
+            return Integer.MAX_VALUE;
         }
-        return facts;
     }
 
     private ArchiveFact toFact(Resource node) {

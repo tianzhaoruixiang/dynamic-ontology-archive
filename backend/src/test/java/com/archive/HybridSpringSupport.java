@@ -41,7 +41,8 @@ public abstract class HybridSpringSupport {
         registry.add("spring.sql.init.mode", () -> "always");
         registry.add("spring.autoconfigure.exclude", () -> "");
         registry.add("archive.data-dir", () -> DATA_DIR.toString());
-        registry.add("archive.tdb2.path", () -> DATA_DIR.resolve("tdb2").toString());
+        registry.add("archive.fuseki.url", HybridStoreFixture::fusekiUrl);
+        registry.add("archive.tdb2.path", () -> DATA_DIR.resolve("legacy-tdb2").toString());
     }
 
     @BeforeEach

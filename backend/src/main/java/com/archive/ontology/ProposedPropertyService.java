@@ -5,6 +5,8 @@ import com.archive.platform.CurrentUser;
 import com.archive.store.HybridStore;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.ArrayList;
@@ -15,6 +17,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class ProposedPropertyService {
+    private static final Logger log = LoggerFactory.getLogger(ProposedPropertyService.class);
+
     private final OntologyService ontologyService;
     private final ArchiveService archiveService;
     private final JdbcTemplate jdbc;
@@ -55,6 +59,10 @@ public class ProposedPropertyService {
             return mapped;
         }
         String iri = normalizeProposalIri(name);
+        if (publishedRecordIri(type, iri) != null) {
+            // 调用方据此转入人工复核；若照常受理，会留下永远无法转正的字符串待发布事实。
+            throw new IllegalArgumentException("proposal conflicts with published record property: " + iri);
+        }
         OntologyProposal existing = proposals.get(iri);
         if (existing != null && !"rejected".equals(existing.status()) && !"void".equals(existing.status())) {
             return existing;
@@ -150,12 +158,19 @@ public class ProposedPropertyService {
             if (!ontologyService.isPublishedProperty(type, fact.propertyIri())) {
                 continue;
             }
+            if (fact.value() == null) {
+                log.warn("待发布事实没有值，保留为 pending：id={}，property={}", fact.id(), fact.propertyIri());
+                continue;
+            }
             CurrentUser writer = writerFor(fact);
-            archiveService.ingestExisting(
-                fact.subjectIri(),
-                Map.of(fact.propertyIri(), fact.value()),
-                fact.layer(),
-                writer);
+            Map<String, Object> values = Map.of(fact.propertyIri(), fact.value());
+            try {
+                archiveService.ingestExisting(fact.subjectIri(), values, fact.layer(), writer);
+            } catch (IllegalArgumentException ex) {
+                log.warn("待发布事实未通过校验，保留为 pending：id={}，property={}，原因={}",
+                    fact.id(), fact.propertyIri(), ex.getMessage());
+                continue;
+            }
             PendingFact done = withStatus(fact, "promoted");
             pendingFacts.put(fact.id(), done);
             persistPending(done);
@@ -200,6 +215,18 @@ public class ProposedPropertyService {
             case "string" -> true;
             default -> false;
         };
+    }
+
+    /** 名称规范化后与该类型下已发布的 record 属性同名时返回其 IRI，否则返回 null。 */
+    public String publishedRecordIri(String type, String name) {
+        String iri;
+        try {
+            iri = normalizeProposalIri(name);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+        return ontologyService.uiSchema(type).properties().stream()
+            .anyMatch(property -> iri.equals(property.iri()) && "record".equals(property.valueType())) ? iri : null;
     }
 
     private CurrentUser writerFor(PendingFact fact) {

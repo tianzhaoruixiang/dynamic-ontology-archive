@@ -1,6 +1,5 @@
 package com.archive.store;
 
-import com.archive.archive.ArchiveAuditRecord;
 import com.archive.archive.ArchiveFact;
 import com.archive.tag.Tag;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -12,7 +11,6 @@ import org.apache.jena.riot.RDFDataMgr;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -102,7 +100,6 @@ public final class JsonToHybridMigrator {
         JsonNode root = mapper.readTree(file.toFile());
         Tdb2FactStore factStore = new Tdb2FactStore(store.dataset());
         PostgresArchiveRepository archives = new PostgresArchiveRepository(store.jdbc());
-        PostgresAuditRepository audits = new PostgresAuditRepository(store.jdbc());
         List<PostgresArchiveRepository.SubjectRow> subjects = new ArrayList<>();
         Map<String, List<ArchiveFact>> factsByIri = new LinkedHashMap<>();
         Map<String, List<PostgresArchiveRepository.FactAlign>> aligns = new LinkedHashMap<>();
@@ -136,19 +133,6 @@ public final class JsonToHybridMigrator {
         }
         factStore.replaceAllFacts(factsByIri);
         archives.replaceAll(subjects, aligns);
-        if (root.path("audits").isArray()) {
-            List<ArchiveAuditRecord> records = new ArrayList<>();
-            for (JsonNode audit : root.path("audits")) {
-                Instant time = audit.path("time").asText("").isBlank()
-                    ? Instant.EPOCH : Instant.parse(audit.path("time").asText());
-                records.add(new ArchiveAuditRecord(
-                    audit.path("operatorUserId").asLong(),
-                    audit.path("targetUserId").asLong(),
-                    audit.path("subjectIri").asText(),
-                    time));
-            }
-            audits.replaceArchiveAudits(records);
-        }
     }
 
     private static void importTags(HybridStore store, Path dataDir) throws Exception {
@@ -216,14 +200,6 @@ public final class JsonToHybridMigrator {
         Tdb2FactStore factStore = new Tdb2FactStore(store.dataset());
         for (Map.Entry<String, List<Tdb2FactStore.TagAssertion>> entry : tagsByArchive.entrySet()) {
             factStore.replaceTags(entry.getKey(), entry.getValue());
-        }
-        if (root.path("audits").isArray()) {
-            PostgresAuditRepository audits = new PostgresAuditRepository(store.jdbc());
-            for (JsonNode audit : root.path("audits")) {
-                Instant time = audit.path("time").asText("").isBlank()
-                    ? Instant.EPOCH : Instant.parse(audit.path("time").asText());
-                audits.insert("tag", audit.path("operatorUserId").asLong(), null, audit.path("archiveIri").asText(), time, audit);
-            }
         }
     }
 

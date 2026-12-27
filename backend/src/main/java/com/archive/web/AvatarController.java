@@ -33,6 +33,7 @@ public class AvatarController {
     }
 
     @PostMapping(value = "/api/archives/**", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PathSuffix("/avatar")
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
     public Map<String, Object> uploadAvatar(
             @RequestParam("file") MultipartFile file,

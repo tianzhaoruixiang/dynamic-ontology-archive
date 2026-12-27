@@ -80,8 +80,6 @@ public class PersonAnalysisService {
             visibleEvents.add(new VisibleEvent(event, peerIri, displayName(peer, user)));
         }
 
-        auditUncoveredPrivateOwners(personIri, user, subject, visibleRelations, visibleEvents);
-
         List<PersonAnalysis.RelatedPerson> relatedPersons = new ArrayList<>();
         Set<String> relatedPeerIris = new LinkedHashSet<>();
         for (PersonRelation relation : visibleRelations) {
@@ -149,41 +147,6 @@ public class PersonAnalysisService {
             new PersonAnalysis.Communications(List.copyOf(items), total, normalizedPage, normalizedSize),
             statsOf(visibleEvents),
             null);
-    }
-
-    private void auditUncoveredPrivateOwners(
-            String personIri,
-            CurrentUser user,
-            ArchiveView subject,
-            List<PersonRelation> visibleRelations,
-            List<VisibleEvent> visibleEvents) {
-        if (user == null || !user.isAdmin()) {
-            return;
-        }
-        Set<Long> covered = new LinkedHashSet<>();
-        if (subject.adminPrivateByUser() != null) {
-            for (String ownerKey : subject.adminPrivateByUser().keySet()) {
-                covered.add(Long.parseLong(ownerKey));
-            }
-        }
-        Set<Long> owners = new LinkedHashSet<>();
-        for (PersonRelation relation : visibleRelations) {
-            if ("private".equals(relation.layer()) && relation.ownerUserId() != null) {
-                owners.add(relation.ownerUserId());
-            }
-        }
-        for (VisibleEvent visible : visibleEvents) {
-            CommunicationEvent event = visible.event();
-            if ("private".equals(event.layer()) && event.ownerUserId() != null) {
-                owners.add(event.ownerUserId());
-            }
-        }
-        for (Long ownerUserId : owners) {
-            if (ownerUserId == user.userId() || covered.contains(ownerUserId)) {
-                continue;
-            }
-            archives.recordAdminPrivateOwner(personIri, user, ownerUserId);
-        }
     }
 
     private PersonAnalysis.Stats statsOf(List<VisibleEvent> visibleEvents) {

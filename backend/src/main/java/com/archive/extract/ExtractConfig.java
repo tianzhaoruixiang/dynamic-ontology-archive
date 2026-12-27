@@ -35,6 +35,7 @@ public class ExtractConfig {
             HybridStore hybridStore,
             ProposedPropertyService proposedPropertyService,
             RelationService relationService,
+            com.archive.avatar.AvatarService avatarService,
             @Value("${archive.data-dir:./data}") String dataDir,
             @Value("${archive.extract.concurrency:2}") int concurrency,
             @Value("${archive.extract.rate-per-minute:60}") int ratePerMinute,
@@ -57,6 +58,7 @@ public class ExtractConfig {
             queueCapacity);
         extractService.attachProposedProperties(proposedPropertyService);
         extractService.attachRelationService(relationService);
+        extractService.attachAvatarService(avatarService);
         return extractService;
     }
 

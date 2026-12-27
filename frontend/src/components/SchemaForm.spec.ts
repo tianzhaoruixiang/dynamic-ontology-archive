@@ -147,3 +147,21 @@ test('editable scalar fields accept multiple values by default', () => {
   })
   expect(wrapper.findAll('.ant-select').length).toBeGreaterThanOrEqual(2)
 })
+
+test('record properties are not rendered in the generic form', () => {
+  const wrapper = mount(SchemaForm, {
+    props: {
+      readonly: false,
+      values: {},
+      schema: {
+        type: 'Person',
+        version: '1',
+        properties: [{
+          iri: 'r', name: 'r', label: '教育经历', valueType: 'record', multiValued: true, required: false,
+          deprecated: false, group: '履历信息', order: 1, showInDetail: true, showInList: false, searchable: false
+        }]
+      }
+    }
+  })
+  expect(wrapper.text()).not.toContain('教育经历')
+})

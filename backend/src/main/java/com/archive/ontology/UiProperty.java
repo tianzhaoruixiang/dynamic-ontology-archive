@@ -1,5 +1,7 @@
 package com.archive.ontology;
 
+import java.util.List;
+
 public record UiProperty(
     String iri,
     String name,
@@ -13,6 +15,7 @@ public record UiProperty(
     int order,
     boolean showInDetail,
     boolean showInList,
-    boolean searchable
+    boolean searchable,
+    List<RecordField> recordFields
 ) {
 }

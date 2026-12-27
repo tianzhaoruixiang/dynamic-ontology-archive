@@ -8,6 +8,11 @@ public record SearchPage(
     List<ArchiveListItem> items,
     int total,
     int page,
-    int size
+    int size,
+    List<SearchFacet> facets,
+    long elapsedMs
 ) {
+    public SearchPage(List<ArchiveListItem> items, int total, int page, int size) {
+        this(items, total, page, size, List.of(), 0L);
+    }
 }

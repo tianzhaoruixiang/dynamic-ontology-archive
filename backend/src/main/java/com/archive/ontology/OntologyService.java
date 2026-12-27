@@ -22,6 +22,8 @@ import org.semanticweb.owlapi.model.OWLClass;
 import org.semanticweb.owlapi.model.OWLOntology;
 import org.semanticweb.owlapi.model.OWLOntologyManager;
 import org.semanticweb.owlapi.reasoner.OWLReasoner;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -45,9 +47,12 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 public class OntologyService {
+    private static final Logger log = LoggerFactory.getLogger(OntologyService.class);
     public static final String SCHEMA_NS = "https://schema.org/";
     public static final String ARCHIVE_NS = "https://archive.local/ontology/archive#";
     private static final String DEFAULT_RESOURCE = "ontology/schemaorg-core.ttl";
+    private static final String DOSSIER_RESOURCE = "ontology/person-dossier.ttl";
+    private static final String RECORD = "record";
 
     private static final Set<String> ALLOWED_TYPES = Set.of("Person", "Organization");
     private static final Set<String> ALLOWED_VALUE_TYPES = Set.of(
@@ -77,6 +82,8 @@ public class OntologyService {
     private final Property showInDetailProp;
     private final Property showInListProp;
     private final Property searchableProp;
+    private final Property recordFieldProp;
+    private final Property fieldNameProp;
 
     private Model published;
     private Model draft;
@@ -85,6 +92,7 @@ public class OntologyService {
     private Tdb2OntologyStore tdb2Store;
     private Predicate<String> factChecker = iri -> false;
     private boolean schemaOrgRepaired;
+    private boolean personDossierMerged;
 
     public OntologyService(Model initial) {
         Model seed = ModelFactory.createDefaultModel().add(initial);
@@ -98,8 +106,12 @@ public class OntologyService {
         this.showInDetailProp = seed.createProperty(ARCHIVE_NS, "showInDetail");
         this.showInListProp = seed.createProperty(ARCHIVE_NS, "showInList");
         this.searchableProp = seed.createProperty(ARCHIVE_NS, "searchable");
+        this.recordFieldProp = seed.createProperty(ARCHIVE_NS, "recordField");
+        this.fieldNameProp = seed.createProperty(ARCHIVE_NS, "fieldName");
         this.published = seed;
-        this.schemaOrgRepaired = restoreSchemaOrgProperties(this.published)
+        this.personDossierMerged = ensurePersonDossier(this.published);
+        this.schemaOrgRepaired = personDossierMerged
+            | restoreSchemaOrgProperties(this.published)
             | ensureAllPropertiesMultiValued(this.published)
             | ensurePersonListBasics(this.published)
             | ensureAnalysisCatalog(this.published);
@@ -108,18 +120,22 @@ public class OntologyService {
     }
 
     public static OntologyService loadDefault() {
+        return new OntologyService(readResource(DEFAULT_RESOURCE));
+    }
+
+    private static Model readResource(String resource) {
         Model model = ModelFactory.createDefaultModel();
-        try (InputStream in = OntologyService.class.getClassLoader().getResourceAsStream(DEFAULT_RESOURCE)) {
+        try (InputStream in = OntologyService.class.getClassLoader().getResourceAsStream(resource)) {
             if (in == null) {
-                throw new OntologyException("missing " + DEFAULT_RESOURCE);
+                throw new OntologyException("missing " + resource);
             }
             RDFDataMgr.read(model, in, Lang.TURTLE);
+            return model;
         } catch (OntologyException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new OntologyException("failed to load " + DEFAULT_RESOURCE + ": " + ex.getMessage());
+            throw new OntologyException("failed to load " + resource + ": " + ex.getMessage());
         }
-        return new OntologyService(model);
     }
 
     public static OntologyService open(HybridStore store) {
@@ -135,6 +151,7 @@ public class OntologyService {
         } else {
             service = new OntologyService(snapshot.model());
             service.version = snapshot.version();
+            service.bumpVersionAfterDossierMerge();
         }
         service.tdb2Store = ontologyStore;
         service.persistSchemaOrgRepairIfNeeded();
@@ -157,6 +174,7 @@ public class OntologyService {
                 RDFDataMgr.read(model, snapshotTtl.toUri().toString(), Lang.TURTLE);
                 service = new OntologyService(model);
                 service.version = current;
+                service.bumpVersionAfterDossierMerge();
             } catch (IOException ex) {
                 throw new OntologyException("failed to read ontology snapshot: " + ex.getMessage());
             }
@@ -175,6 +193,7 @@ public class OntologyService {
                     throw new OntologyException("failed to read ontology version: " + ex.getMessage());
                 }
             }
+            service.bumpVersionAfterDossierMerge();
         } else {
             service = loadDefault();
         }
@@ -399,12 +418,16 @@ public class OntologyService {
     }
 
     private void changeValueType(Resource property, String iri, String valueType) {
+        // 管理页保存展示信息时会原样带上 valueType，record 不在可选类型中，须先放行未变化的值。
+        String current = stringValue(property, valueTypeProp, inferValueType(property));
+        if (current.equals(valueType)) {
+            return;
+        }
+        if (RECORD.equals(current)) {
+            throw new IllegalArgumentException("record property cannot change type: " + iri);
+        }
         if (valueType == null || !ALLOWED_VALUE_TYPES.contains(valueType)) {
             throw new IllegalArgumentException("unsupported valueType: " + valueType);
-        }
-        String current = stringValue(property, valueTypeProp, inferValueType(property));
-        if (valueType.equals(current)) {
-            return;
         }
         // Lock order: this OntologyService monitor, then ArchiveService via factChecker.
         if (factChecker.test(iri)) {
@@ -547,7 +570,29 @@ public class OntologyService {
         boolean showInList = booleanValue(property, showInListProp, false);
         boolean searchable = booleanValue(property, searchableProp, false);
         return new UiProperty(iri, name, label, description, valueType, multiValued, required, deprecated,
-            group, order, showInDetail, showInList, searchable);
+            group, order, showInDetail, showInList, searchable, recordFields(property));
+    }
+
+    private List<RecordField> recordFields(Resource property) {
+        List<RecordField> fields = new ArrayList<>();
+        for (Statement statement : property.listProperties(recordFieldProp).toList()) {
+            if (!statement.getObject().isResource()) {
+                continue;
+            }
+            Resource field = statement.getResource();
+            String name = stringValue(field, fieldNameProp, "");
+            if (name.isBlank()) {
+                continue;
+            }
+            fields.add(new RecordField(
+                name,
+                stringValue(field, RDFS.label, name),
+                stringValue(field, valueTypeProp, "string"),
+                booleanValue(field, requiredProp, false),
+                intValue(field, orderProp, 100)));
+        }
+        fields.sort(Comparator.comparingInt(RecordField::order).thenComparing(RecordField::name));
+        return List.copyOf(fields);
     }
 
     private boolean appliesToType(Model model, Resource property, Resource typeClass) {
@@ -769,6 +814,53 @@ public class OntologyService {
         }
         persistPublished(published, version);
         schemaOrgRepaired = false;
+    }
+
+    // 已声明的属性一律不动，保留管理员改过的标签、顺序和显示开关。
+    private boolean ensurePersonDossier(Model model) {
+        Model dossier = readResource(DOSSIER_RESOURCE);
+        boolean changed = false;
+        for (Resource annotation : dossier.listSubjectsWithProperty(RDF.type, OWL.AnnotationProperty).toList()) {
+            if (!model.contains(annotation, RDF.type, OWL.AnnotationProperty)) {
+                model.add(annotation, RDF.type, OWL.AnnotationProperty);
+                changed = true;
+            }
+        }
+        for (Resource property : propertiesOf(dossier)) {
+            Resource existing = model.getResource(property.getURI());
+            if (isDeclaredProperty(model, existing)) {
+                warnIfIncompatible(model, existing, property);
+                continue;
+            }
+            copyWithBlankNodes(property, model);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private void warnIfIncompatible(Model model, Resource existing, Resource expected) {
+        String existingType = stringValue(existing, valueTypeProp, inferValueType(existing));
+        String expectedType = stringValue(expected, valueTypeProp, inferValueType(expected));
+        boolean appliesToPerson = appliesToType(model, existing, model.getResource(SCHEMA_NS + "Person"));
+        if (!expectedType.equals(existingType) || !appliesToPerson) {
+            log.warn("人物本体属性 {} 已有不同定义，未合并：值类型为 {}（应为 {}），适用于人物：{}",
+                existing.getURI(), existingType, expectedType, appliesToPerson ? "是" : "否");
+        }
+    }
+
+    private static void copyWithBlankNodes(Resource source, Model target) {
+        for (Statement statement : source.listProperties().toList()) {
+            target.add(statement);
+            if (statement.getObject().isAnon()) {
+                copyWithBlankNodes(statement.getResource(), target);
+            }
+        }
+    }
+
+    private void bumpVersionAfterDossierMerge() {
+        if (personDossierMerged) {
+            version = Integer.toString(Integer.parseInt(version) + 1);
+        }
     }
 
     private boolean restoreSchemaOrgProperties(Model model) {

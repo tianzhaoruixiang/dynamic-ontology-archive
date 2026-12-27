@@ -1,4 +1,6 @@
 import router from './router'
+import PersonListPage from './pages/PersonListPage.vue'
+import ArchiveListPage from './pages/ArchiveListPage.vue'
 
 test('import review tags and search routes are registered', () => {
   const paths = router.getRoutes().map((route) => route.path)
@@ -6,6 +8,16 @@ test('import review tags and search routes are registered', () => {
   expect(paths).toContain('/reviews')
   expect(paths).toContain('/tags')
   expect(paths).toContain('/search')
+})
+
+test('person archive route uses the prototype list page', () => {
+  const persons = router.getRoutes().find((route) => route.path === '/persons')
+  expect(persons?.components?.default).toBe(PersonListPage)
+})
+
+test('search route still uses the archive list page', () => {
+  const search = router.getRoutes().find((route) => route.path === '/search')
+  expect(search?.components?.default).toBe(ArchiveListPage)
 })
 
 test('root path redirects to person archives', async () => {

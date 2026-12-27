@@ -79,7 +79,7 @@ test('archive detail refetches schema when ontology version is behind archive da
       return new Response(JSON.stringify({
         code: 0,
         data: {
-          type: 'Person',
+          type: 'Organization',
           version: schemaCalls === 1 ? '1' : '2',
           properties: [
             { iri: 'https://schema.org/name', name: 'name', label: '显示名', valueType: 'string', multiValued: false, required: true, deprecated: false, group: '基本信息', order: 1, showInDetail: true, showInList: true, searchable: true },
@@ -108,8 +108,8 @@ test('archive detail refetches schema when ontology version is behind archive da
     return new Response(JSON.stringify({
       code: 0,
       data: {
-        iri: 'https://archive.local/id/person/1',
-        type: 'Person',
+        iri: 'https://archive.local/id/org/1',
+        type: 'Organization',
         ontologyVersion: '2',
         publicValues: { 'https://schema.org/name': '赵六' },
         privateValues: {}
@@ -119,10 +119,10 @@ test('archive detail refetches schema when ontology version is behind archive da
   }))
 
   const router = stubRouter()
-  await router.push('/archives/' + encodeURIComponent('https://archive.local/id/person/1'))
+  await router.push('/archives/' + encodeURIComponent('https://archive.local/id/org/1'))
   await router.isReady()
   const wrapper = mount(ArchiveDetailPage, {
-    props: { iri: encodeURIComponent('https://archive.local/id/person/1') },
+    props: { iri: encodeURIComponent('https://archive.local/id/org/1') },
     global: { plugins: [router] }
   })
   await flushPromises()
@@ -518,7 +518,7 @@ test('person detail requests analysis after schema and archive load and shows an
   expect(wrapper.text()).toContain('乙')
   expect(wrapper.text()).toContain('同事')
   const relatedLink = wrapper.findAll('a').find((link) => link.text().includes('乙'))
-  expect(relatedLink?.attributes('href')).toBe('/archives/' + encodeURIComponent('https://archive.local/id/person/2'))
+  expect(relatedLink?.attributes('href')).toBe('/dynamicontologyarchive/archives/' + encodeURIComponent('https://archive.local/id/person/2'))
 })
 
 test('organization detail does not request or show person analysis blocks', async () => {
@@ -683,7 +683,7 @@ test('person detail analysis failure shows error instead of empty analysis copy'
   })
   await flushPromises()
   expect(wrapper.text()).toContain('甲')
-  expect(wrapper.text()).toContain('关系人')
+  expect(wrapper.text()).toContain('关系图谱')
   expect(wrapper.text()).toContain('通联行为')
   expect(wrapper.text()).toContain('analysis failed')
   expect(wrapper.text()).not.toContain('当前没有可见关系人')

@@ -1,12 +1,12 @@
 package com.archive.store;
 
 import org.postgresql.ds.PGSimpleDataSource;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 
 import javax.sql.DataSource;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.time.Duration;
 
 public final class HybridStoreFixture {
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16")
@@ -14,8 +14,17 @@ public final class HybridStoreFixture {
         .withUsername("archive")
         .withPassword("archive");
 
+    private static final GenericContainer<?> FUSEKI = new GenericContainer<>("stain/jena-fuseki")
+        .withExposedPorts(3030)
+        .withEnv("ADMIN_PASSWORD", "archive")
+        .withEnv("TDB", "2")
+        .withEnv("FUSEKI_DATASET_1", "archive")
+        .waitingFor(Wait.forHttp("/archive/sparql?query=ASK%20%7B%7D").forPort(3030).forStatusCode(200))
+        .withStartupTimeout(Duration.ofMinutes(5));
+
     static {
         POSTGRES.start();
+        FUSEKI.start();
     }
 
     private HybridStoreFixture() {
@@ -41,14 +50,13 @@ public final class HybridStoreFixture {
         return POSTGRES.getPassword();
     }
 
+    public static String fusekiUrl() {
+        return "http://" + FUSEKI.getHost() + ":" + FUSEKI.getMappedPort(3030) + "/archive";
+    }
+
     public static HybridStore openTempStore() {
-        try {
-            Path dir = Files.createTempDirectory("archive-tdb2");
-            HybridStore store = HybridStore.open(dataSource(), dir);
-            store.clearBusinessData();
-            return store;
-        } catch (IOException ex) {
-            throw new IllegalStateException("failed to create temp tdb2 directory", ex);
-        }
+        HybridStore store = HybridStore.open(dataSource(), fusekiUrl());
+        store.clearBusinessData();
+        return store;
     }
 }

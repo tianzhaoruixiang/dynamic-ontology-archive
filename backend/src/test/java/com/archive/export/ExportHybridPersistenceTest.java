@@ -43,6 +43,43 @@ class ExportHybridPersistenceTest {
         store.close();
     }
 
+    @Test
+    void personExportUsesTheSameFacetFiltersAsSearch() throws Exception {
+        HybridStore store = HybridStoreFixture.openTempStore();
+        OntologyService ontology = OntologyService.open(store);
+        ArchiveService archives = ArchiveService.open(ontology, store);
+        TagService tags = TagService.open(archives, store);
+        SearchService search = SearchService.open(archives, tags, ontology, store);
+        CurrentUser zhangsan = new CurrentUser(
+            2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:read", "archive:write"));
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "导出男",
+            "https://schema.org/gender", "男"
+        ), zhangsan);
+        archives.create("Person", Map.of(
+            "https://schema.org/name", "导出女",
+            "https://schema.org/gender", "女"
+        ), zhangsan);
+        search.refreshAll();
+        var dataDir = Files.createTempDirectory("archive-export-facet");
+        ExportService service = ExportService.open(search, archives, tags, ontology, store, dataDir);
+        Map<String, Object> facetFilters = Map.of("https://schema.org/gender", List.of("男"));
+        ExportJobView submitted = service.submit(Map.of(
+            "type", "Person",
+            "q", "导出",
+            "facetFilters", facetFilters
+        ), zhangsan);
+        ExportJobView completed = waitUntilDone(service, submitted.jobId(), zhangsan);
+        assertEquals("completed", completed.status());
+        int searchTotal = search.search(
+            "Person", "导出", null, null, Map.of(),
+            Map.of("https://schema.org/gender", List.of("男")),
+            1, 20, zhangsan).total();
+        assertEquals(searchTotal, completed.total());
+        service.shutdown();
+        store.close();
+    }
+
     private static ExportJobView waitUntilDone(ExportService service, String jobId, CurrentUser user)
             throws InterruptedException {
         for (int i = 0; i < 50; i++) {

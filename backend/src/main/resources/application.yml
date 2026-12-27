@@ -1,5 +1,7 @@
 server:
   port: 8080
+  servlet:
+    context-path: /DynamicOntologyArchiveService/rest
 
 spring:
   servlet:
@@ -21,6 +23,8 @@ archive:
     base-url: ${ARCHIVE_PLATFORM_BASE_URL:http://127.0.0.1:11010}
     dev-grant-all: ${ARCHIVE_PLATFORM_DEV_GRANT_ALL:true}
   data-dir: ${ARCHIVE_DATA_DIR:./data}
+  fuseki:
+    url: ${ARCHIVE_FUSEKI_URL:http://127.0.0.1:3030/archive}
   tdb2:
     path: ${ARCHIVE_TDB2_PATH:./data/tdb2}
   extract:

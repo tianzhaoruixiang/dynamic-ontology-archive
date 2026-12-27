@@ -1,6 +1,9 @@
 package com.archive.extract;
 
 import com.archive.archive.ArchiveService;
+import com.archive.archive.ArchiveView;
+import com.archive.avatar.AvatarService;
+import com.archive.avatar.AvatarUpload;
 import com.archive.communication.CommunicationEvent;
 import com.archive.communication.CommunicationService;
 import com.archive.ontology.AnalysisCatalog;
@@ -34,6 +37,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,6 +50,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ExtractService {
     static final String SCHEMA_NS = "https://schema.org/";
     static final String ARCHIVE_NS = "https://archive.local/ontology/archive#";
+    private static final String MANUAL_ENTRY = "manualEntry";
     private static final List<String> PERSON_KEYS = List.of(
         SCHEMA_NS + "identifier", SCHEMA_NS + "email", SCHEMA_NS + "telephone");
     private static final List<String> ORG_KEYS = List.of(
@@ -64,6 +69,7 @@ public class ExtractService {
     private ProposedPropertyService proposedPropertyService;
     private RelationService relationService;
     private CommunicationService communicationService;
+    private AvatarService avatarService;
     private final ObjectMapper mapper;
     private final Map<String, BatchRecord> batches = new ConcurrentHashMap<>();
     private final Map<String, TaskRecord> tasks = new ConcurrentHashMap<>();
@@ -74,6 +80,7 @@ public class ExtractService {
     private final int queueCapacity;
     private final java.util.concurrent.atomic.AtomicInteger outstanding = new java.util.concurrent.atomic.AtomicInteger();
     private final ThreadLocal<String> currentItemId = new ThreadLocal<>();
+    private final ThreadLocal<ItemAvatarContext> currentAvatars = new ThreadLocal<>();
 
     public ExtractService(
             OntologyService ontologyService,
@@ -227,6 +234,12 @@ public class ExtractService {
     public void attachRelationService(RelationService relationService) {
         if (relationService != null) {
             this.relationService = relationService;
+        }
+    }
+
+    public void attachAvatarService(AvatarService avatarService) {
+        if (avatarService != null) {
+            this.avatarService = avatarService;
         }
     }
 
@@ -461,6 +474,9 @@ public class ExtractService {
             if (!"pending".equals(review.status)) {
                 throw new IllegalArgumentException("review is not pending");
             }
+            if (Boolean.TRUE.equals(review.candidate.get(MANUAL_ENTRY))) {
+                throw new IllegalArgumentException("该内容与结构化记录同名，不能直接通过。请在人物详情手工录入后驳回此项");
+            }
             CurrentUser owner = ownerUser(review);
             applyConfirmedPersonIris(review, confirmedIris);
             String approvedIri = ingestCandidate(review.type, review.layer, review.candidate, owner, true, review.batchId);
@@ -471,6 +487,7 @@ public class ExtractService {
                 }
                 backfillPendingRelations(review, approvedIri);
                 storeApprovedProposedFacts(review, approvedIri, owner);
+                enqueueApprovedRecordValues(review, approvedIri, owner);
             }
             review.status = "approved";
             review.decidedAt = Instant.now();
@@ -520,9 +537,15 @@ public class ExtractService {
                         persistUpload(item.batchId, item.filename, content);
                         String fileId = uploadToExpert(user.userId(), item.filename, content);
                         parsed = callExpert(user, "unstructured", null, item.filename, fileId);
+                        currentAvatars.set(new ItemAvatarContext(
+                            MaterialAvatarExtractor.extract(content, item.filename),
+                            parsed.persons.size()));
                     } else {
                         String payload = mapper.writeValueAsString(List.of(item.record));
                         parsed = callExpert(user, "structured", payload, null, null);
+                        currentAvatars.set(new ItemAvatarContext(
+                            MaterialAvatarExtractor.fromRecord(item.record),
+                            parsed.persons.size()));
                     }
                     synchronized (this) {
                         ItemWriteLog writes = new ItemWriteLog();
@@ -550,6 +573,7 @@ public class ExtractService {
             completeItem(item, new Counts(), lastError == null ? "extract failed" : lastError.getMessage());
         } finally {
             currentItemId.remove();
+            currentAvatars.remove();
         }
     }
 
@@ -982,6 +1006,12 @@ public class ExtractService {
                     }
                     continue;
                 }
+                String recordIri = publishedRecordIri(type, property.iri, proposals);
+                if (recordIri != null) {
+                    enqueueManualEntryReview(batchId, layer, user, subjectIri, property.asMap(recordIri));
+                    pending++;
+                    continue;
+                }
                 OntologyProposal accepted;
                 try {
                     accepted = proposedPropertyService.acceptProposal(
@@ -1055,6 +1085,55 @@ public class ExtractService {
                 "private".equals(review.layer) ? user.userId() : null,
                 review.batchId);
         }
+    }
+
+    private void enqueueApprovedRecordValues(ReviewRecord review, String personIri, CurrentUser user) {
+        if (!"Person".equals(review.type) || !(review.candidate.get("properties") instanceof List<?> list)) {
+            return;
+        }
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> property)) {
+                continue;
+            }
+            String recordIri = proposedPropertyService.publishedRecordIri(
+                review.type, stringOrNull(property.get("iri")));
+            if (recordIri != null) {
+                Map<String, Object> value = stringifyKeys(property);
+                value.put("iri", recordIri);
+                value.put("itemId", review.candidate.get("itemId"));
+                enqueueManualEntryReview(review.batchId, review.layer, user, personIri, value);
+            }
+        }
+    }
+
+    private void enqueueManualEntryReview(
+            String batchId, String layer, CurrentUser user, String personIri, Map<String, Object> property) {
+        ArchiveView view = archiveService.getVisible(personIri, user);
+        Object name = firstValue(view.publicValues().get(SCHEMA_NS + "name"));
+        // 公开层的复核项对所有复核人可见，不能带上导入人的私有姓名
+        if (name == null && "private".equals(layer)) {
+            name = firstValue(view.privateValues().get(SCHEMA_NS + "name"));
+        }
+        // 人物不能放进 subjectIri：ingestCandidate 会把 subjectIri 加 iri 的候选当作可写入的单个事实。
+        Map<String, Object> candidate = new LinkedHashMap<>();
+        if (name != null) {
+            candidate.put("personName", name);
+        }
+        candidate.put("personIri", personIri);
+        candidate.putAll(property);
+        candidate.put(MANUAL_ENTRY, true);
+        enqueueReview(batchId, "Person", layer, user, candidate, "与结构化记录同名，需在人物详情手工录入");
+    }
+
+    private String publishedRecordIri(String type, String rawIri, List<ProposedProperty> proposals) {
+        ProposedProperty proposal = findProposal(type, rawIri, proposals);
+        if (proposal == null) {
+            return proposedPropertyService.publishedRecordIri(type, normalizeIri(rawIri));
+        }
+        if (ontologyService.resolvePublishedSynonym(proposal.name, proposal.label) != null) {
+            return null;
+        }
+        return proposedPropertyService.publishedRecordIri(type, proposal.name);
     }
 
     private OntologyProposal findStoredProposal(String type, String rawIri) {
@@ -1170,6 +1249,11 @@ public class ExtractService {
                 propertyIssue = true;
                 continue;
             }
+            if (MaterialAvatarExtractor.isAvatarProperty(iri)
+                    && (MaterialAvatarExtractor.looksLikeEmbeddedImage(property.value)
+                        || materialImageHint(property.value))) {
+                continue;
+            }
             if (!typeValid(definition, property.value)) {
                 held.add(snapshot);
                 propertyIssue = true;
@@ -1183,8 +1267,12 @@ public class ExtractService {
             putValue(accepted, iri, property.value, true);
         }
         Alignment alignment = align(type, accepted, user);
-        Map<String, Object> candidate = candidateMap(type, entity, accepted, held, alignment);
+        Map<String, Object> candidate = candidateMap(type, entity, accepted, held, alignment, proposals);
         candidate.put("index", index);
+        MaterialAvatarExtractor.MaterialImage importedAvatar = "Person".equals(type)
+            ? chooseImportedAvatar(entity)
+            : null;
+        attachAvatarCandidate(candidate, importedAvatar);
         if (!alignment.auto || propertyIssue || accepted.isEmpty() || !hasName(accepted)) {
             String reason = !alignment.auto
                 ? alignment.reason
@@ -1202,6 +1290,9 @@ public class ExtractService {
             } else {
                 iri = archiveService.ingestNew(type, accepted, layer, user);
                 writes.createdIris.add(iri);
+            }
+            if ("Person".equals(type)) {
+                storeImportedAvatar(iri, layer, user, importedAvatar);
             }
             iris.put(index, iri);
             counts.success++;
@@ -1348,11 +1439,17 @@ public class ExtractService {
             throw new IllegalArgumentException("review candidate has no values");
         }
         String existing = candidate.get("existingIri") == null ? null : String.valueOf(candidate.get("existingIri"));
+        String iri;
         if (existing != null && !existing.isBlank() && archiveService.hasSubject(existing)) {
             archiveService.ingestExisting(existing, values, layer, user);
-            return existing;
+            iri = existing;
+        } else {
+            iri = archiveService.ingestNew(type, values, layer, user);
         }
-        return archiveService.ingestNew(type, values, layer, user);
+        if ("Person".equals(type)) {
+            storeImportedAvatar(iri, layer, user, avatarFromCandidate(candidate));
+        }
+        return iri;
     }
 
     private void backfillPendingRelations(ReviewRecord approved, String iri) {
@@ -1847,7 +1944,7 @@ public class ExtractService {
         List<Map<String, Object>> properties = new ArrayList<>();
         for (String type : List.of("Person", "Organization")) {
             for (UiProperty property : ontologyService.uiSchema(type).properties()) {
-                if (property.deprecated()) {
+                if (property.deprecated() || "record".equals(property.valueType())) {
                     continue;
                 }
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -2092,6 +2189,7 @@ public class ExtractService {
             case "date" -> text.matches("\\d{4}-\\d{2}-\\d{2}.*");
             case "url" -> text.startsWith("http://") || text.startsWith("https://");
             case "object" -> text.startsWith("https://archive.local/id/");
+            case "record" -> false;
             default -> true;
         };
     }
@@ -2197,12 +2295,88 @@ public class ExtractService {
         return node.asText();
     }
 
+    private boolean materialImageHint(Object value) {
+        ItemAvatarContext context = currentAvatars.get();
+        return context != null && MaterialAvatarExtractor.findByHint(context.images, value) != null;
+    }
+
+    private MaterialAvatarExtractor.MaterialImage chooseImportedAvatar(EntityCandidate entity) {
+        for (PropertyValue property : entity.properties) {
+            String iri = normalizeIri(property.iri);
+            String synonym = ontologyService.resolvePublishedSynonym(property.iri, property.iri);
+            if (!MaterialAvatarExtractor.isAvatarProperty(iri)
+                    && (synonym == null || !MaterialAvatarExtractor.isAvatarProperty(synonym))) {
+                continue;
+            }
+            MaterialAvatarExtractor.MaterialImage embedded = MaterialAvatarExtractor.fromValue(iri, property.value);
+            if (embedded != null) {
+                return embedded;
+            }
+            ItemAvatarContext context = currentAvatars.get();
+            if (context != null) {
+                MaterialAvatarExtractor.MaterialImage matched =
+                    MaterialAvatarExtractor.findByHint(context.images, property.value);
+                if (matched != null) {
+                    return matched;
+                }
+            }
+        }
+        ItemAvatarContext context = currentAvatars.get();
+        if (context == null || context.personCount != 1) {
+            return null;
+        }
+        return MaterialAvatarExtractor.largest(context.images);
+    }
+
+    private static void attachAvatarCandidate(
+            Map<String, Object> candidate, MaterialAvatarExtractor.MaterialImage image) {
+        if (candidate == null || image == null) {
+            return;
+        }
+        candidate.put("avatarBase64", Base64.getEncoder().encodeToString(image.bytes()));
+        candidate.put("avatarContentType", image.contentType());
+        candidate.put("avatarFilename", image.filename());
+    }
+
+    private static MaterialAvatarExtractor.MaterialImage avatarFromCandidate(Map<String, Object> candidate) {
+        if (candidate == null || candidate.get("avatarBase64") == null) {
+            return null;
+        }
+        try {
+            byte[] bytes = Base64.getDecoder().decode(String.valueOf(candidate.get("avatarBase64")));
+            String contentType = candidate.get("avatarContentType") == null
+                ? null : String.valueOf(candidate.get("avatarContentType"));
+            String filename = candidate.get("avatarFilename") == null
+                ? "avatar" : String.valueOf(candidate.get("avatarFilename"));
+            return MaterialAvatarExtractor.fromValue(filename, "data:" + (contentType == null ? "image/png" : contentType)
+                + ";base64," + Base64.getEncoder().encodeToString(bytes));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private void storeImportedAvatar(
+            String iri,
+            String layer,
+            CurrentUser user,
+            MaterialAvatarExtractor.MaterialImage image) {
+        if (avatarService == null || iri == null || image == null) {
+            return;
+        }
+        AvatarUpload uploaded = avatarService.upload(
+            iri, layer, image.bytes(), image.contentType(), image.filename(), user);
+        if (uploaded == null || uploaded.url() == null || uploaded.url().isBlank()) {
+            throw new ExtractExpertException("failed to store imported avatar");
+        }
+    }
+
     private Map<String, Object> candidateMap(
             String type,
             EntityCandidate entity,
             Map<String, Object> accepted,
             List<Map<String, Object>> held,
-            Alignment alignment) {
+            Alignment alignment,
+            List<ProposedProperty> proposals) {
         Map<String, Object> candidate = new LinkedHashMap<>();
         candidate.put("type", type);
         candidate.put("values", accepted);
@@ -2210,7 +2384,9 @@ public class ExtractService {
         candidate.put("existingIri", alignment.existingIri);
         List<Map<String, Object>> properties = new ArrayList<>();
         for (PropertyValue property : entity.properties) {
-            properties.add(property.asMap(normalizeIri(property.iri)));
+            // 批准时已拿不到专家的建议清单，按建议标签匹配到的 record 属性须在此换成正式 IRI。
+            String recordIri = publishedRecordIri(type, property.iri, proposals);
+            properties.add(property.asMap(recordIri == null ? normalizeIri(property.iri) : recordIri));
         }
         candidate.put("properties", properties);
         return candidate;
@@ -2527,6 +2703,9 @@ public class ExtractService {
         return new ExtractService(
             ontology, archives, extractExpert, qianxunExpert, platformClient, threshold, null, null,
             concurrency, ratePerMinute, maxRetries, queueCapacity);
+    }
+
+    private record ItemAvatarContext(List<MaterialAvatarExtractor.MaterialImage> images, int personCount) {
     }
 
     private static final class ParsedExtraction {

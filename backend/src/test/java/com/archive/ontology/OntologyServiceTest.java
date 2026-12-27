@@ -1,11 +1,17 @@
 package com.archive.ontology;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.OWL;
 import org.apache.jena.vocabulary.RDF;
 import org.apache.jena.vocabulary.RDFS;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -436,6 +442,165 @@ class OntologyServiceTest {
         assertEquals(
             List.of("call", "sms", "email", "im"),
             reopened.analysisCatalog().communicationChannels().stream().map(AnalysisCatalog.Term::code).toList());
+    }
+
+    @Test
+    void personSchemaExposesDossierRecordsAndOrganizationDoesNot() {
+        UiSchema person = hybrid.ontology.uiSchema("Person");
+        UiProperty education = property(person, OntologyService.ARCHIVE_NS + "educationExperience");
+        assertEquals("record", education.valueType());
+        assertEquals("履历信息", education.group());
+        assertEquals(
+            List.of("school", "degree", "major", "startDate", "endDate", "description"),
+            education.recordFields().stream().map(RecordField::name).toList());
+        assertTrue(education.recordFields().get(0).required());
+        assertEquals("date", education.recordFields().get(3).valueType());
+        assertEquals("file",
+            property(person, OntologyService.ARCHIVE_NS + "researchReport").recordFields().get(2).valueType());
+        assertEquals("其他工作抓手",
+            property(person, OntologyService.ARCHIVE_NS + "otherWorkLeverage").label());
+        assertTrue(hybrid.ontology.uiSchema("Organization").properties().stream()
+            .noneMatch(item -> "record".equals(item.valueType())));
+        assertEquals("显示名", property(hybrid.ontology.uiSchema("Organization"), "https://schema.org/name").label());
+    }
+
+    @Test
+    void personSchemaExposesListFacetPropertiesAndOrganizationDoesNot() {
+        UiSchema person = hybrid.ontology.uiSchema("Person");
+        UiProperty education = property(person, OntologyService.ARCHIVE_NS + "highestEducation");
+        assertEquals("最高学历", education.label());
+        assertEquals("string", education.valueType());
+        assertTrue(education.searchable());
+        assertTrue(education.showInDetail());
+        assertFalse(education.showInList());
+        assertEquals("婚姻状况", property(person, OntologyService.ARCHIVE_NS + "maritalStatus").label());
+        assertEquals("宗教信仰", property(person, OntologyService.ARCHIVE_NS + "religion").label());
+        assertTrue(hybrid.ontology.uiSchema("Organization").properties().stream()
+            .noneMatch(item -> item.iri().endsWith("highestEducation")
+                || item.iri().endsWith("maritalStatus")
+                || item.iri().endsWith("religion")));
+        assertEquals("显示名", property(hybrid.ontology.uiSchema("Organization"), "https://schema.org/name").label());
+    }
+
+    @Test
+    void existingOntologyGetsDossierPropertiesAndNewVersionOnce() {
+        String version = hybrid.ontology.publishedVersion();
+        String graph = "https://archive.local/graph/ontology/" + version;
+        String iri = OntologyService.ARCHIVE_NS + "stainRecord";
+        assertEquals("1", version);
+        hybrid.store.dataset().executeWrite(() -> {
+            Model model = hybrid.store.dataset().getNamedModel(graph);
+            model.removeAll(model.createResource(iri), null, null);
+        });
+
+        OntologyService reopened = OntologyService.open(hybrid.store);
+        assertEquals("record", property(reopened.uiSchema("Person"), iri).valueType());
+        assertEquals(Integer.parseInt(version) + 1, Integer.parseInt(reopened.publishedVersion()));
+
+        OntologyService again = OntologyService.open(hybrid.store);
+        assertEquals(reopened.publishedVersion(), again.publishedVersion());
+        assertEquals(4, property(again.uiSchema("Person"), iri).recordFields().size());
+    }
+
+    @Test
+    void skippedDossierPropertyWithDifferentTypeOrDomainIsLogged() {
+        String version = hybrid.ontology.publishedVersion();
+        Logger logger = (Logger) LoggerFactory.getLogger(OntologyService.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            OntologyService.open(hybrid.store);
+            assertEquals(List.of(), logs.list);
+
+            hybrid.store.dataset().executeWrite(() -> {
+                Model model = hybrid.store.dataset().getNamedModel("https://archive.local/graph/ontology/" + version);
+                Resource stain = model.createResource(OntologyService.ARCHIVE_NS + "stainRecord");
+                Property valueType = model.createProperty(OntologyService.ARCHIVE_NS, "valueType");
+                model.removeAll(stain, valueType, null);
+                model.add(stain, valueType, "string");
+                Resource remark = model.createResource(OntologyService.ARCHIVE_NS + "remark");
+                Property appliesTo = model.createProperty(OntologyService.ARCHIVE_NS, "appliesTo");
+                model.removeAll(remark, appliesTo, null);
+                model.add(remark, appliesTo, model.createResource(OntologyService.SCHEMA_NS + "Organization"));
+            });
+            OntologyService reopened = OntologyService.open(hybrid.store);
+
+            assertEquals(version, reopened.publishedVersion());
+            assertEquals("string", property(
+                reopened.uiSchema("Person"), OntologyService.ARCHIVE_NS + "stainRecord").valueType());
+            assertEquals(2, logs.list.size());
+            assertTrue(logs.list.stream().allMatch(event -> event.getLevel() == Level.WARN));
+            for (String name : List.of("stainRecord", "remark")) {
+                assertEquals(1, logs.list.stream()
+                    .filter(event -> event.getFormattedMessage().contains(OntologyService.ARCHIVE_NS + name)).count());
+            }
+        } finally {
+            logger.detachAppender(logs);
+        }
+    }
+
+    @Test
+    void recordPropertyDisplayCanChangeButTypeCannot() {
+        String iri = OntologyService.ARCHIVE_NS + "stainRecord";
+        hybrid.ontology.updateProperty(iri, Map.of("label", "负面信息", "valueType", "record"));
+        hybrid.ontology.publish();
+        assertEquals("负面信息", property(hybrid.ontology.uiSchema("Person"), iri).label());
+        assertThrows(IllegalArgumentException.class,
+            () -> hybrid.ontology.updateProperty(iri, Map.of("valueType", "string")));
+        assertThrows(IllegalArgumentException.class,
+            () -> hybrid.ontology.addLocalProperty("Person", OntologyService.ARCHIVE_NS + "x", "x", "record", true));
+    }
+
+    @Test
+    void editedRecordPropertyKeepsDisplayAndFieldsAcrossPublishesAndReopen() {
+        String iri = OntologyService.ARCHIVE_NS + "stainRecord";
+        List<RecordField> expected = List.of(
+            new RecordField("summary", "污点描述", "string", true, 1),
+            new RecordField("negative", "负面记录", "boolean", false, 2),
+            new RecordField("source", "来源", "string", false, 3),
+            new RecordField("occurredAt", "时间", "datetime", false, 4));
+        assertEquals(expected, property(hybrid.ontology.uiSchema("Person"), iri).recordFields());
+
+        hybrid.ontology.updateProperty(iri, Map.of(
+            "label", "负面信息", "order", 5, "showInDetail", false, "valueType", "record"));
+        hybrid.ontology.publish();
+        hybrid.ontology.publish();
+        assertEquals(expected, property(hybrid.ontology.uiSchema("Person"), iri).recordFields());
+
+        OntologyService reopened = OntologyService.open(hybrid.store);
+        assertEquals(hybrid.ontology.publishedVersion(), reopened.publishedVersion());
+        UiProperty stain = property(reopened.uiSchema("Person"), iri);
+        assertEquals("负面信息", stain.label());
+        assertEquals(5, stain.order());
+        assertFalse(stain.showInDetail());
+        assertEquals("record", stain.valueType());
+        assertEquals(expected, stain.recordFields());
+
+        String version = reopened.publishedVersion();
+        String remark = OntologyService.ARCHIVE_NS + "remark";
+        hybrid.store.dataset().executeWrite(() -> {
+            Model model = hybrid.store.dataset().getNamedModel("https://archive.local/graph/ontology/" + version);
+            model.removeAll(model.createResource(remark), null, null);
+        });
+        OntologyService merged = OntologyService.open(hybrid.store);
+        assertEquals(Integer.parseInt(version) + 1, Integer.parseInt(merged.publishedVersion()));
+        assertEquals("备注", property(merged.uiSchema("Person"), remark).label());
+        assertEquals(stain, property(merged.uiSchema("Person"), iri));
+    }
+
+    @Test
+    void deprecatedRecordPropertyStaysDeprecatedAfterReopen() {
+        String iri = OntologyService.ARCHIVE_NS + "stainRecord";
+        hybrid.ontology.deprecateProperty(iri);
+        hybrid.ontology.publish();
+
+        OntologyService reopened = OntologyService.open(hybrid.store);
+        assertEquals(hybrid.ontology.publishedVersion(), reopened.publishedVersion());
+        UiProperty stain = property(reopened.uiSchema("Person"), iri);
+        assertTrue(stain.deprecated());
+        assertEquals("record", stain.valueType());
+        assertEquals(4, stain.recordFields().size());
     }
 
     private static void stripAnalysisCatalog(Model model) {

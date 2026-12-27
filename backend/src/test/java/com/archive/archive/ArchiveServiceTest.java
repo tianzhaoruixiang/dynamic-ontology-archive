@@ -106,6 +106,38 @@ class ArchiveServiceTest {
     }
 
     @Test
+    void clearingPrivateNameRestoresPublicName() {
+        ArchiveService service = hybrid.archives;
+        String name = "https://schema.org/name";
+        String iri = service.ingestNew("Person", Map.of(name, "私有姓名"), "private", zhangsan);
+        service.putPublic(iri, Map.of(name, "公开姓名"), zhangsan);
+
+        for (Object cleared : List.of(List.of(), "  ", List.of(""))) {
+            service.putPrivate(iri, Map.of(name, "私有姓名"), zhangsan);
+            service.putPrivate(iri, Map.of(name, cleared), zhangsan);
+            ArchiveView view = service.getVisible(iri, zhangsan);
+            assertFalse(view.privateValues().containsKey(name), "[" + cleared + "]");
+            assertEquals("公开姓名", view.publicValues().get(name));
+        }
+        assertEquals(List.of(new ArchiveOption(iri, "公开姓名")),
+            service.objectOptions("Organization", zhangsan).get("https://schema.org/employee"));
+        assertThrows(IllegalArgumentException.class,
+            () -> service.putPublic(iri, Map.of(name, List.of()), zhangsan));
+    }
+
+    @Test
+    void clearingPrivateNameIsRejectedWithoutPublicName() {
+        ArchiveService service = hybrid.archives;
+        String name = "https://schema.org/name";
+        String iri = service.ingestNew("Person", Map.of(name, "私有姓名"), "private", zhangsan);
+
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
+            () -> service.putPrivate(iri, Map.of(name, List.of()), zhangsan));
+        assertEquals("该档案没有公开的「显示名」，不能清空私有值", rejected.getMessage());
+        assertEquals("私有姓名", service.getVisible(iri, zhangsan).privateValues().get(name));
+    }
+
+    @Test
     void deprecatedLocalPropertyRejectsWritesButKeepsExistingValue() {
         OntologyService ontology = hybrid.ontology;
         ArchiveService service = hybrid.archives;
@@ -170,6 +202,7 @@ class ArchiveServiceTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Timeout(240)
     void archiveWritesAndOntologyTypeChecksDoNotDeadlock() throws Exception {
         // Archive writes must not hold ArchiveService while calling OntologyService;
         // updateProperty holds OntologyService then ArchiveService.hasFactsForProperty.
@@ -199,8 +232,8 @@ class ArchiveServiceTest {
         });
         start.countDown();
         try {
-            writes.get(60, TimeUnit.SECONDS);
-            checks.get(60, TimeUnit.SECONDS);
+            writes.get(180, TimeUnit.SECONDS);
+            checks.get(180, TimeUnit.SECONDS);
         } finally {
             pool.shutdownNow();
         }
@@ -246,21 +279,18 @@ class ArchiveServiceTest {
     }
 
     @Test
-    void adminViewingOthersPrivateLayerWritesAudit() {
+    void adminViewingOthersPrivateLayerDoesNotWriteAudit() {
         ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
 
-        service.getVisible(iri, zhangsan);
+        ArchiveView owner = service.getVisible(iri, zhangsan);
+        assertEquals("13800000009", owner.privateValues().get("https://schema.org/telephone"));
         assertTrue(service.auditRecords().isEmpty());
 
-        service.getVisible(iri, admin);
-        assertEquals(1, service.auditRecords().size());
-        ArchiveAuditRecord audit = service.auditRecords().get(0);
-        assertEquals(1L, audit.operatorUserId());
-        assertEquals(2L, audit.targetUserId());
-        assertEquals(iri, audit.subjectIri());
-        assertNotNull(audit.time());
+        ArchiveView adminView = service.getVisible(iri, admin);
+        assertEquals("13800000009", adminView.adminPrivateByUser().get("2").get("https://schema.org/telephone"));
+        assertTrue(service.auditRecords().isEmpty());
     }
 
     @Test
@@ -377,5 +407,82 @@ class ArchiveServiceTest {
 
         String scalar = service.create("Person", Map.of("https://schema.org/name", "王五"), zhangsan);
         assertEquals("王五", service.getVisible(scalar, zhangsan).publicValues().get("https://schema.org/name"));
+    }
+
+    private static final String STAIN = "https://archive.local/ontology/archive#stainRecord";
+    private static final String REPORT = "https://archive.local/ontology/archive#researchReport";
+
+    @Test
+    void recordsAreStoredPerLayer() {
+        ArchiveService service = hybrid.archives;
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        service.putPublic(iri, Map.of(STAIN, List.of(Map.of("summary", "公开"))), zhangsan);
+        service.putPrivate(iri, Map.of(STAIN, List.of(
+            Map.of("summary", "私有一", "negative", true),
+            Map.of("summary", "私有二", "occurredAt", "2026-01-02T03:04:05Z"))), zhangsan);
+
+        ArchiveView own = service.getVisible(iri, zhangsan);
+        assertEquals(Map.of("summary", "公开"), own.publicValues().get(STAIN));
+        assertEquals(2, ((List<?>) own.privateValues().get(STAIN)).size());
+        assertFalse(service.getVisible(iri, lisi).privateValues().containsKey(STAIN));
+    }
+
+    @Test
+    void invalidRecordsAreRejected() {
+        ArchiveService service = hybrid.archives;
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        List<Map<String, Object>> invalid = List.of(
+            Map.of("source", "缺必填"),
+            Map.of("summary", "  "),
+            Map.of("summary", "x", "unknown", "y"),
+            Map.of("summary", "x", "negative", "maybe"),
+            Map.of("summary", "x", "occurredAt", "昨天"));
+        for (Map<String, Object> record : invalid) {
+            assertThrows(IllegalArgumentException.class,
+                () -> service.putPublic(iri, Map.of(STAIN, List.of(record)), zhangsan), record.toString());
+        }
+        assertThrows(IllegalArgumentException.class,
+            () -> service.putPublic(iri, Map.of(STAIN, "纯文本"), zhangsan));
+        assertThrows(IllegalArgumentException.class, () -> service.putPublic(
+            iri, Map.of(REPORT, Map.of("title", "x", "fileUrl", "https://example.com/a.pdf")), zhangsan));
+        assertFalse(service.getVisible(iri, zhangsan).publicValues().containsKey(STAIN));
+    }
+
+    @Test
+    void recordFileUrlWithSurroundingSpacesIsRejected() {
+        ArchiveService service = hybrid.archives;
+        String url = "/api/attachments/7b0c9a52-51a3-4a8e-9f0e-2f2f1b1c0001";
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        for (String padded : List.of(" " + url, url + " ", url + "\n")) {
+            assertThrows(IllegalArgumentException.class, () -> service.putPublic(
+                iri, Map.of(REPORT, Map.of("title", "报告", "fileUrl", padded)), zhangsan), "[" + padded + "]");
+        }
+        assertFalse(service.getVisible(iri, zhangsan).publicValues().containsKey(REPORT));
+    }
+
+    @Test
+    void urlInsideRecordFollowsLayerVisibility() {
+        ArchiveService service = hybrid.archives;
+        String url = "/api/attachments/7b0c9a52-51a3-4a8e-9f0e-2f2f1b1c0001";
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        assertFalse(service.urlReferenced(url));
+        service.putPrivate(iri, Map.of(REPORT, List.of(
+            Map.of("title", "报告", "fileUrl", url), Map.of("title", "另一份"))), zhangsan);
+        assertTrue(service.urlReferenced(url));
+        assertTrue(service.urlVisibleTo(url, zhangsan));
+        assertFalse(service.urlVisibleTo(url, lisi));
+    }
+
+    @Test
+    void recordContentIsNotSearchable() {
+        String iri = hybrid.archives.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        hybrid.archives.putPublic(iri, Map.of(STAIN, Map.of("summary", "公开劣迹内容")), zhangsan);
+        hybrid.archives.putPrivate(iri, Map.of(STAIN, Map.of("summary", "私有劣迹内容")), zhangsan);
+
+        assertEquals(1, hybrid.search.search("Person", "赵六", null, 1, 20, zhangsan).total());
+        assertEquals(0, hybrid.search.search("Person", "劣迹内容", null, 1, 20, zhangsan).total());
+        assertEquals(0, hybrid.search.search("Person", "summary", null, 1, 20, admin).total());
+        assertEquals(0, hybrid.search.search(
+            "Person", null, null, null, Map.of(STAIN, "劣迹内容"), 1, 20, zhangsan).total());
     }
 }

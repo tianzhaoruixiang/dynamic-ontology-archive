@@ -3,6 +3,7 @@ package com.archive.web;
 import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
 import com.archive.platform.RequirePermission;
+import com.archive.search.FacetFilters;
 import com.archive.search.SearchPage;
 import com.archive.search.SearchService;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -35,12 +36,14 @@ public class SearchController {
             @RequestParam(required = false) String org,
             @RequestParam(required = false) String person,
             @RequestParam(required = false) String filters,
+            @RequestParam(required = false) String facetFilters,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
             HttpServletRequest request) {
         String related = "Organization".equals(type) ? person : org;
         SearchPage result = searchService.search(
-            type, q, joinTags(tag), related, parseFilters(filters), page, size, currentUser(request));
+            type, q, joinTags(tag), related, parseFilters(filters),
+            FacetFilters.parse(facetFilters), page, size, currentUser(request));
         return envelope(result);
     }
 

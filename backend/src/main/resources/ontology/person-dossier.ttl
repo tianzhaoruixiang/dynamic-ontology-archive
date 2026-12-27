@@ -1,0 +1,205 @@
+@prefix schema: <https://schema.org/> .
+@prefix archive: <https://archive.local/ontology/archive#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+archive:recordField a owl:AnnotationProperty .
+archive:fieldName a owl:AnnotationProperty .
+
+archive:otherWorkLeverage a owl:DatatypeProperty ;
+    rdfs:label "其他工作抓手" ; rdfs:comment "其他工作抓手" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 60 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:remark a owl:DatatypeProperty ;
+    rdfs:label "备注" ; rdfs:comment "备注" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 61 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:wechatAccount a owl:DatatypeProperty ;
+    rdfs:label "微信账号" ; rdfs:comment "微信账号" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 62 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:highestEducation a owl:DatatypeProperty ;
+    rdfs:label "最高学历" ; rdfs:comment "最高学历" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 63 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:maritalStatus a owl:DatatypeProperty ;
+    rdfs:label "婚姻状况" ; rdfs:comment "婚姻状况" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 64 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:religion a owl:DatatypeProperty ;
+    rdfs:label "宗教信仰" ; rdfs:comment "宗教信仰" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 65 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:educationExperience a owl:DatatypeProperty ;
+    rdfs:label "教育经历" ; rdfs:comment "教育经历" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 70 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "school" ; rdfs:label "学校" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "degree" ; rdfs:label "学历" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "major" ; rdfs:label "专业" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "startDate" ; rdfs:label "开始日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] ,
+        [ archive:fieldName "endDate" ; rdfs:label "结束日期" ; archive:valueType "date" ; archive:required false ; archive:order 5 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 6 ] .
+
+archive:workExperience a owl:DatatypeProperty ;
+    rdfs:label "工作经历" ; rdfs:comment "工作经历" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 71 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "organization" ; rdfs:label "单位" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "title" ; rdfs:label "职务" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "startDate" ; rdfs:label "开始日期" ; archive:valueType "date" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "endDate" ; rdfs:label "结束日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 5 ] .
+
+archive:activityTrack a owl:DatatypeProperty ;
+    rdfs:label "活动轨迹" ; rdfs:comment "活动轨迹" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "活动轨迹" ; archive:order 72 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "occurredAt" ; rdfs:label "时间" ; archive:valueType "datetime" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "place" ; rdfs:label "地点" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] .
+
+archive:logisticsRecord a owl:DatatypeProperty ;
+    rdfs:label "快递物流" ; rdfs:comment "快递物流" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "快递物流" ; archive:order 73 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "occurredAt" ; rdfs:label "时间" ; archive:valueType "datetime" ; archive:required false ; archive:order 1 ] ,
+        [ archive:fieldName "trackingNo" ; rdfs:label "单号" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "company" ; rdfs:label "承运公司" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "address" ; rdfs:label "地址" ; archive:valueType "string" ; archive:required false ; archive:order 4 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 5 ] .
+
+archive:eventRecord a owl:DatatypeProperty ;
+    rdfs:label "事件动态" ; rdfs:comment "事件动态" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "事件动态" ; archive:order 74 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "occurredAt" ; rdfs:label "时间" ; archive:valueType "datetime" ; archive:required false ; archive:order 1 ] ,
+        [ archive:fieldName "title" ; rdfs:label "标题" ; archive:valueType "string" ; archive:required true ; archive:order 2 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] .
+
+archive:socialSpeech a owl:DatatypeProperty ;
+    rdfs:label "社交言论" ; rdfs:comment "社交言论" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "社交言论" ; archive:order 75 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "occurredAt" ; rdfs:label "时间" ; archive:valueType "datetime" ; archive:required false ; archive:order 1 ] ,
+        [ archive:fieldName "platform" ; rdfs:label "平台" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "content" ; rdfs:label "内容" ; archive:valueType "string" ; archive:required true ; archive:order 3 ] .
+
+archive:stainRecord a owl:DatatypeProperty ;
+    rdfs:label "污点劣迹" ; rdfs:comment "污点劣迹" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "污点劣迹" ; archive:order 76 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "summary" ; rdfs:label "污点描述" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "negative" ; rdfs:label "负面记录" ; archive:valueType "boolean" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "source" ; rdfs:label "来源" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "occurredAt" ; rdfs:label "时间" ; archive:valueType "datetime" ; archive:required false ; archive:order 4 ] .
+
+archive:researchReport a owl:DatatypeProperty ;
+    rdfs:label "调研报告" ; rdfs:comment "调研报告" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "调研报告" ; archive:order 77 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "title" ; rdfs:label "标题" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "fileUrl" ; rdfs:label "附件" ; archive:valueType "file" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "uploadedAt" ; rdfs:label "日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] .
+
+archive:economicRecord a owl:DatatypeProperty ;
+    rdfs:label "经济状况" ; rdfs:comment "经济状况" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "经济状况" ; archive:order 78 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "title" ; rdfs:label "标题" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "amount" ; rdfs:label "金额" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "occurredAt" ; rdfs:label "时间" ; archive:valueType "datetime" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 4 ] .
+
+archive:interestRecord a owl:DatatypeProperty ;
+    rdfs:label "兴趣爱好" ; rdfs:comment "兴趣爱好" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "兴趣爱好" ; archive:order 79 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "name" ; rdfs:label "名称" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] .
+
+archive:highlightRecord a owl:DatatypeProperty ;
+    rdfs:label "高光时刻" ; rdfs:comment "高光时刻" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "高光时刻" ; archive:order 80 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "occurredAt" ; rdfs:label "时间" ; archive:valueType "datetime" ; archive:required false ; archive:order 1 ] ,
+        [ archive:fieldName "title" ; rdfs:label "标题" ; archive:valueType "string" ; archive:required true ; archive:order 2 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] .
+
+archive:healthRecord a owl:DatatypeProperty ;
+    rdfs:label "健康状况" ; rdfs:comment "健康状况" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "健康状况" ; archive:order 81 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "title" ; rdfs:label "标题" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "fileUrl" ; rdfs:label "附件" ; archive:valueType "file" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "uploadedAt" ; rdfs:label "日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] .
+
+archive:biometricRecord a owl:DatatypeProperty ;
+    rdfs:label "生物特征" ; rdfs:comment "生物特征" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "生物特征" ; archive:order 82 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "title" ; rdfs:label "标题" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "fileUrl" ; rdfs:label "附件" ; archive:valueType "file" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "uploadedAt" ; rdfs:label "日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] .
+
+archive:handwritingRecord a owl:DatatypeProperty ;
+    rdfs:label "手写笔迹" ; rdfs:comment "手写笔迹" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "手写笔迹" ; archive:order 83 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "title" ; rdfs:label "标题" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "fileUrl" ; rdfs:label "附件" ; archive:valueType "file" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "uploadedAt" ; rdfs:label "日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] .
+
+archive:otherRecord a owl:DatatypeProperty ;
+    rdfs:label "其他记录" ; rdfs:comment "其他记录" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 84 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "title" ; rdfs:label "标题" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "content" ; rdfs:label "内容" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] .

@@ -6,7 +6,6 @@ import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
 import com.archive.store.HybridStore;
 import com.archive.store.PostgresArchiveRepository;
-import com.archive.store.PostgresAuditRepository;
 import com.archive.store.Tdb2FactStore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -52,7 +51,6 @@ public class ArchiveService {
     private final Path storeFile;
     private final HybridStore hybridStore;
     private final PostgresArchiveRepository archiveRepository;
-    private final PostgresAuditRepository auditRepository;
     private final Tdb2FactStore factStore;
     private final ObjectMapper mapper;
     private volatile Runnable changeListener = () -> {
@@ -74,7 +72,6 @@ public class ArchiveService {
         this.storeFile = storeFile;
         this.hybridStore = hybridStore;
         this.archiveRepository = hybridStore == null ? null : new PostgresArchiveRepository(hybridStore.jdbc());
-        this.auditRepository = hybridStore == null ? null : new PostgresAuditRepository(hybridStore.jdbc());
         this.factStore = hybridStore == null ? null : new Tdb2FactStore(hybridStore.dataset());
         this.mapper = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
@@ -225,16 +222,35 @@ public class ArchiveService {
         }
         UiSchema schema = ontologyService.uiSchema(type);
         validateWritable(schema, incoming);
-        validateRequired(schema, incoming, false);
         synchronized (this) {
             Subject subject = requireWritable(iri, user);
+            Map<String, Object> accepted = clearRequiredPrivate(iri, schema, incoming);
             mutateAndPersist(() -> {
                 List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
-                replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
-                writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
+                replaceLayerValues(iri, facts, accepted.keySet(), ArchiveFact.PRIVATE, user.userId());
+                writeValues(iri, subject.type(), accepted, ArchiveFact.PRIVATE, user.userId(), facts);
             });
         }
         notifyChanged(iri);
+    }
+
+    /** 公开层已有值时，必填属性可以从私有层清空；空白内容统一成空列表，避免写成空的私有值。 */
+    private Map<String, Object> clearRequiredPrivate(String iri, UiSchema schema, Map<String, Object> values) {
+        Map<String, Object> accepted = new LinkedHashMap<>(values);
+        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
+        for (UiProperty property : schema.properties()) {
+            if (!property.required() || property.deprecated() || !values.containsKey(property.iri())
+                    || hasPresentValue(values.get(property.iri()))) {
+                continue;
+            }
+            boolean hasPublicValue = facts.stream().anyMatch(fact -> fact.isPublic()
+                && property.iri().equals(fact.propertyIri()) && hasPresentValue(fact.value()));
+            if (!hasPublicValue) {
+                throw new IllegalArgumentException("该档案没有公开的「" + property.label() + "」，不能清空私有值");
+            }
+            accepted.put(property.iri(), List.of());
+        }
+        return accepted;
     }
 
     public void putPublic(String iri, Map<String, Object> values, CurrentUser user) {
@@ -264,59 +280,12 @@ public class ArchiveService {
         return List.copyOf(audits);
     }
 
-    public synchronized void recordAdminPrivateSearch(String iri, CurrentUser user) {
-        if (user == null || !user.isAdmin() || iri == null) {
-            return;
-        }
-        Subject subject = subjects.get(iri);
-        if (subject == null) {
-            return;
-        }
-        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
-        ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
-        MemoryState backup = capture();
-        if (recordAdminPrivateViews(iri, user, view)) {
-            try {
-                persist();
-            } catch (RuntimeException ex) {
-                restore(backup);
-                throw ex;
-            }
-        }
-    }
-
-    public synchronized void recordAdminPrivateOwner(String iri, CurrentUser user, long targetUserId) {
-        if (user == null || !user.isAdmin() || iri == null || targetUserId == user.userId()) {
-            return;
-        }
-        if (!subjects.containsKey(iri)) {
-            return;
-        }
-        MemoryState backup = capture();
-        audits.add(new ArchiveAuditRecord(user.userId(), targetUserId, iri, Instant.now()));
-        try {
-            persist();
-        } catch (RuntimeException ex) {
-            restore(backup);
-            throw ex;
-        }
-    }
-
     public ArchiveView getVisible(String iri, CurrentUser user) {
         ArchiveView view;
         synchronized (this) {
             Subject subject = requireVisible(iri, user);
             List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
             view = VisibilityFilter.apply(iri, subject.type(), facts, user);
-            MemoryState backup = capture();
-            if (recordAdminPrivateViews(iri, user, view)) {
-                try {
-                    persist();
-                } catch (RuntimeException ex) {
-                    restore(backup);
-                    throw ex;
-                }
-            }
         }
         return view.withOntologyVersion(ontologyService.publishedVersion());
     }
@@ -448,7 +417,7 @@ public class ArchiveService {
         for (Subject subject : subjects.values()) {
             List<ArchiveFact> facts = factsByIri.getOrDefault(subject.iri(), List.of());
             for (ArchiveFact fact : facts) {
-                if (url.equals(String.valueOf(fact.value()))) {
+                if (valueHasUrl(fact.value(), url)) {
                     referenced = true;
                     break;
                 }
@@ -478,7 +447,7 @@ public class ArchiveService {
         }
         for (List<ArchiveFact> facts : factsByIri.values()) {
             for (ArchiveFact fact : facts) {
-                if (url.equals(String.valueOf(fact.value()))) {
+                if (valueHasUrl(fact.value(), url)) {
                     return true;
                 }
             }
@@ -487,22 +456,17 @@ public class ArchiveService {
     }
 
     private static boolean containsUrl(Map<String, Object> values, String url) {
-        if (values == null) {
-            return false;
+        return values != null && valueHasUrl(values, url);
+    }
+
+    private static boolean valueHasUrl(Object value, String url) {
+        if (value instanceof Map<?, ?> map) {
+            return map.values().stream().anyMatch(item -> valueHasUrl(item, url));
         }
-        for (Object value : values.values()) {
-            if (url.equals(String.valueOf(value))) {
-                return true;
-            }
-            if (value instanceof Collection<?> collection) {
-                for (Object item : collection) {
-                    if (url.equals(String.valueOf(item))) {
-                        return true;
-                    }
-                }
-            }
+        if (value instanceof Collection<?> collection) {
+            return collection.stream().anyMatch(item -> valueHasUrl(item, url));
         }
-        return false;
+        return url.equals(String.valueOf(value));
     }
 
     public String ingestNew(String type, Map<String, Object> values, String layer, CurrentUser user) {
@@ -678,23 +642,6 @@ public class ArchiveService {
         List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
         ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
         return VisibilityFilter.hasVisibleContent(view, user);
-    }
-
-    private boolean recordAdminPrivateViews(String iri, CurrentUser user, ArchiveView view) {
-        if (!user.isAdmin()) {
-            return false;
-        }
-        boolean added = false;
-        Instant now = Instant.now();
-        for (String ownerKey : view.adminPrivateByUser().keySet()) {
-            long targetUserId = Long.parseLong(ownerKey);
-            if (targetUserId == user.userId()) {
-                continue;
-            }
-            audits.add(new ArchiveAuditRecord(user.userId(), targetUserId, iri, now));
-            added = true;
-        }
-        return added;
     }
 
     private void replaceLayerValues(
@@ -888,6 +835,7 @@ public class ArchiveService {
                     throw new IllegalArgumentException(property.iri() + " must be an archive IRI");
                 }
             }
+            case "record" -> RecordValidator.validate(property, value);
             default -> {
                 if (!(value instanceof String) && !(value instanceof Number) && !(value instanceof Boolean)) {
                     throw new IllegalArgumentException(property.iri() + " must be a string");
@@ -1145,7 +1093,6 @@ public class ArchiveService {
                 factStore.deleteSubject(existing.iri());
             }
         }
-        auditRepository.replaceArchiveAudits(new ArrayList<>(audits));
     }
 
     private void loadHybrid() {
@@ -1156,7 +1103,6 @@ public class ArchiveService {
             subjects.put(subject.iri(), new Subject(subject.iri(), subject.type(), subject.displayName(), subject.createdBy()));
         }
         factsByIri.putAll(factStore.readAllFacts());
-        audits.addAll(auditRepository.loadArchiveAudits());
     }
 
     private void load() {

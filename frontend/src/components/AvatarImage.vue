@@ -7,6 +7,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { loadSession } from '../api/archive'
+import { apiUrl } from '../api/paths'
 
 const props = withDefaults(defineProps<{
   src?: string
@@ -38,7 +39,7 @@ watch(
   () => props.src,
   async (src) => {
     revoke()
-    if (!src || /^https?:\/\//.test(src) || !src.startsWith('/api/')) {
+    if (!src || /^https?:\/\//.test(src) || !(src.startsWith('/api/') || src.startsWith('/DynamicOntologyArchiveService/rest/api/'))) {
       return
     }
     const session = loadSession()
@@ -49,7 +50,7 @@ watch(
       headers.set('tgt', session.tgt)
     }
     try {
-      const response = await fetch(src, { headers })
+      const response = await fetch(apiUrl(src), { headers })
       if (!response.ok) {
         return
       }

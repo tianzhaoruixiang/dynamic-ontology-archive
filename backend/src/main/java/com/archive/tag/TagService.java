@@ -173,7 +173,6 @@ public class TagService {
         }
         synchronized (this) {
             Tag tag = requireVisibleTag(tagId, user);
-            recordAdminTagView(tag.id(), user, archiveIri);
             mutateAndPersist(() -> {
                 Long ownerUserId = "private".equals(normalizedLayer) ? user.userId() : null;
                 boolean exists = assignments.stream().anyMatch(assignment ->
@@ -219,7 +218,6 @@ public class TagService {
                 }
                 Tag tag = tags.get(assignment.tagId());
                 if (tag != null) {
-                    recordAdminTagView(tag.id(), user, archiveIri);
                     visible.add(new VisibleArchiveTag(
                         tag.id(),
                         tag.name(),
@@ -235,11 +233,7 @@ public class TagService {
 
     public boolean canSee(String tagId, CurrentUser user) {
         synchronized (this) {
-            boolean visible = canSeeUnlocked(tagId, user);
-            if (visible) {
-                recordAdminTagView(tagId, user, null);
-            }
-            return visible;
+            return canSeeUnlocked(tagId, user);
         }
     }
 
@@ -249,7 +243,6 @@ public class TagService {
             List<Tag> visible = new ArrayList<>();
             for (Tag tag : tags.values()) {
                 if (canSeeUnlocked(tag.id(), user)) {
-                    recordAdminTagView(tag.id(), user, null);
                     visible.add(tag);
                 }
             }
@@ -266,9 +259,6 @@ public class TagService {
             }
             List<Tag> all = new ArrayList<>(tags.values());
             all.sort((left, right) -> left.name().compareTo(right.name()));
-            for (Tag tag : all) {
-                recordAdminTagView(tag.id(), user, null);
-            }
             return List.copyOf(all);
         }
     }
@@ -453,7 +443,6 @@ public class TagService {
         List<Tag> visible = new ArrayList<>();
         for (Tag tag : tags.values()) {
             if (canSeeUnlocked(tag.id(), user)) {
-                recordAdminTagView(tag.id(), user, null);
                 visible.add(tag);
             }
         }
@@ -483,20 +472,6 @@ public class TagService {
 
     private boolean seesOnlyByAdminPolicy(String tagId, CurrentUser user) {
         return user != null && user.isAdmin() && tags.containsKey(tagId) && !canSeeByGrantOrOwner(tagId, user);
-    }
-
-    private void recordAdminTagView(String tagId, CurrentUser user, String archiveIri) {
-        if (!seesOnlyByAdminPolicy(tagId, user)) {
-            return;
-        }
-        MemoryState backup = capture();
-        try {
-            audits.add(new TagAuditRecord(user.userId(), tagId, archiveIri, Instant.now()));
-            persist();
-        } catch (RuntimeException ex) {
-            restore(backup);
-            throw ex;
-        }
     }
 
     private boolean canTagPrivateLayer(String archiveIri, CurrentUser user) {

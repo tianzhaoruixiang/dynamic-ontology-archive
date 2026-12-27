@@ -134,6 +134,19 @@ public class ArchiveController {
         return restoreIri(decoded);
     }
 
+    static String extractIri(HttpServletRequest request, String suffix) {
+        String uri = request.getRequestURI();
+        String context = request.getContextPath();
+        if (context != null && !context.isEmpty() && uri.startsWith(context)) {
+            uri = uri.substring(context.length());
+        }
+        if (!uri.startsWith(ARCHIVES_PREFIX) || !uri.endsWith(suffix)) {
+            throw new IllegalArgumentException("invalid archive path");
+        }
+        String remainder = uri.substring(ARCHIVES_PREFIX.length(), uri.length() - suffix.length());
+        return restoreIri(URLDecoder.decode(remainder, StandardCharsets.UTF_8));
+    }
+
     static String restoreIri(String raw) {
         if (raw.startsWith("https:/") && !raw.startsWith("https://")) {
             return "https://" + raw.substring("https:/".length());

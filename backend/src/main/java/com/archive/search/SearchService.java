@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -134,23 +135,41 @@ public class SearchService {
             int page,
             int size,
             CurrentUser user) {
+        return search(type, q, tag, relatedIri, filters, Map.of(), page, size, user);
+    }
+
+    public SearchPage search(
+            String type,
+            String q,
+            String tag,
+            String relatedIri,
+            Map<String, String> filters,
+            Map<String, List<String>> facetFilters,
+            int page,
+            int size,
+            CurrentUser user) {
+        long started = System.nanoTime();
         if (user == null) {
             throw new IllegalArgumentException("user is required");
         }
         String normalizedType = requireType(type);
         int normalizedPage = page <= 0 ? 1 : page;
         int normalizedSize = size <= 0 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
+        Map<String, List<String>> selectedFacets = facetFilters == null ? Map.of() : facetFilters;
+        boolean person = "Person".equals(normalizedType);
+        if (!person && !selectedFacets.isEmpty()) {
+            throw new IllegalArgumentException("facetFilters is only supported for Person");
+        }
         String needle = normalize(q);
         List<String> tagIds = parseTagIds(tag);
         for (String tagId : tagIds) {
             if (!tagService.canSee(tagId, user)) {
-                return new SearchPage(List.of(), 0, normalizedPage, normalizedSize);
+                return emptyPage(person, selectedFacets, normalizedPage, normalizedSize, started);
             }
         }
         Map<String, String> propertyFilters = filters == null ? Map.of() : filters;
         Set<String> searchable = searchableIris(normalizedType);
-        List<ArchiveListItem> matched = new ArrayList<>();
-        List<String> privateHits = new ArrayList<>();
+        List<SearchDocument> candidates = new ArrayList<>();
         synchronized (this) {
             java.util.Set<String> postgresIris = null;
             if (archiveRepository != null) {
@@ -186,55 +205,206 @@ public class SearchService {
                 if (!matchesRelated(document, relatedIri, user)) {
                     continue;
                 }
-                Map<String, Object> values = publicValues(document);
-                VisibleDisplayName visibleName = visibleDisplayName(document, user, values);
-                matched.add(new ArchiveListItem(
-                    document.iri(),
-                    document.type(),
-                    values,
-                    visibleName.value()
-                ));
-                if (visibleName.fromOthersPrivate()) {
-                    privateHits.add(document.iri());
-                }
-                if (user.isAdmin() && dependsOnOthersPrivateFacts(
-                        document, needle, propertyFilters, relatedIri, searchable, user)
-                    && !privateHits.contains(document.iri())) {
-                    privateHits.add(document.iri());
-                }
+                candidates.add(document);
             }
         }
-        for (String iri : privateHits) {
-            archiveService.recordAdminPrivateSearch(iri, user);
+        List<SearchDocument> matchedDocuments = new ArrayList<>();
+        for (SearchDocument document : candidates) {
+            if (person && !matchesFacetFilters(document, selectedFacets, null)) {
+                continue;
+            }
+            matchedDocuments.add(document);
         }
-        matched.sort((left, right) -> left.iri().compareTo(right.iri()));
+        matchedDocuments.sort((left, right) -> left.iri().compareTo(right.iri()));
+        List<ArchiveListItem> matched = new ArrayList<>();
+        for (SearchDocument document : matchedDocuments) {
+            Map<String, Object> values = publicValues(document);
+            VisibleDisplayName visibleName = visibleDisplayName(document, user, values);
+            matched.add(new ArchiveListItem(
+                document.iri(),
+                document.type(),
+                values,
+                visibleName.value()
+            ));
+        }
         int total = matched.size();
         int from = Math.min((normalizedPage - 1) * normalizedSize, total);
         int to = Math.min(from + normalizedSize, total);
-        return new SearchPage(List.copyOf(matched.subList(from, to)), total, normalizedPage, normalizedSize);
+        List<SearchFacet> facets = person ? personFacets(candidates, selectedFacets) : List.of();
+        return new SearchPage(
+            List.copyOf(matched.subList(from, to)),
+            total,
+            normalizedPage,
+            normalizedSize,
+            facets,
+            elapsedMs(started));
     }
 
-    private static boolean dependsOnOthersPrivateFacts(
-            SearchDocument document,
-            String needle,
-            Map<String, String> filters,
-            String relatedIri,
-            Set<String> searchable,
-            CurrentUser user) {
-        boolean hasOthersPrivate = false;
-        for (ArchiveService.IndexedFact fact : document.facts()) {
-            if (fact.isPrivate() && fact.ownerUserId() != null && fact.ownerUserId() != user.userId()) {
-                hasOthersPrivate = true;
-                break;
+    private SearchPage emptyPage(
+            boolean person,
+            Map<String, List<String>> selectedFacets,
+            int page,
+            int size,
+            long started) {
+        List<SearchFacet> facets = person ? personFacets(List.of(), selectedFacets) : List.of();
+        return new SearchPage(List.of(), 0, page, size, facets, elapsedMs(started));
+    }
+
+    private static long elapsedMs(long started) {
+        return Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
+    }
+
+    private static List<SearchFacet> personFacets(
+            List<SearchDocument> candidates, Map<String, List<String>> selectedFacets) {
+        List<SearchFacet> facets = new ArrayList<>();
+        for (String key : FacetFilters.KEYS) {
+            List<SearchDocument> counted = new ArrayList<>();
+            for (SearchDocument document : candidates) {
+                if (matchesFacetFilters(document, selectedFacets, key)) {
+                    counted.add(document);
+                }
+            }
+            facets.add(buildFacet(key, counted, selectedFacets.getOrDefault(key, List.of())));
+        }
+        return List.copyOf(facets);
+    }
+
+    private static SearchFacet buildFacet(String key, List<SearchDocument> counted, List<String> selected) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        int unknownCount = 0;
+        for (SearchDocument document : counted) {
+            List<String> values = facetValues(document, key);
+            if (values.isEmpty()) {
+                unknownCount++;
+                continue;
+            }
+            for (String value : values) {
+                counts.merge(value, 1, Integer::sum);
             }
         }
-        if (!hasOthersPrivate) {
-            return false;
+        List<SearchFacetOption> options = new ArrayList<>();
+        if (unknownCount > 0 || selected.contains(FacetFilters.UNKNOWN)) {
+            options.add(new SearchFacetOption(FacetFilters.UNKNOWN, "未知", unknownCount));
         }
-        boolean publicQuery = matchesQuery(document, needle, searchable, user, true);
-        boolean publicFilters = matchesFilters(document, filters, searchable, user, true);
-        boolean publicRelated = matchesRelated(document, relatedIri, user, true);
-        return !(publicQuery && publicFilters && publicRelated);
+        LinkedHashSet<String> values = new LinkedHashSet<>(counts.keySet());
+        for (String value : selected) {
+            if (!FacetFilters.UNKNOWN.equals(value)) {
+                values.add(value);
+            }
+        }
+        List<SearchFacetOption> rest = new ArrayList<>();
+        for (String value : values) {
+            int count = counts.getOrDefault(value, 0);
+            if (count == 0 && !selected.contains(value)) {
+                continue;
+            }
+            rest.add(new SearchFacetOption(value, value, count));
+        }
+        rest.sort(Comparator
+            .comparingInt(SearchFacetOption::count).reversed()
+            .thenComparing(SearchFacetOption::label));
+        options.addAll(rest);
+        return new SearchFacet(key, FacetFilters.LABELS.get(key), List.copyOf(options));
+    }
+
+    private static boolean matchesFacetFilters(
+            SearchDocument document, Map<String, List<String>> facetFilters, String exceptKey) {
+        for (Map.Entry<String, List<String>> entry : facetFilters.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || key.equals(exceptKey)) {
+                continue;
+            }
+            List<String> selected = entry.getValue();
+            if (selected == null || selected.isEmpty()) {
+                continue;
+            }
+            if (!matchesFacet(document, key, selected)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesFacet(SearchDocument document, String key, List<String> selected) {
+        List<String> values = facetValues(document, key);
+        if (values.isEmpty()) {
+            return selected.contains(FacetFilters.UNKNOWN);
+        }
+        for (String value : values) {
+            if (selected.contains(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> facetValues(SearchDocument document, String key) {
+        if (FacetFilters.BIRTH_YEAR.equals(key)) {
+            String decade = birthDecade(document);
+            return decade == null ? List.of() : List.of(decade);
+        }
+        LinkedHashSet<String> values = new LinkedHashSet<>();
+        for (ArchiveService.IndexedFact fact : document.facts()) {
+            if (!fact.isPublic() || !key.equals(fact.propertyIri())) {
+                continue;
+            }
+            for (String text : publicTexts(fact.value())) {
+                values.add(text);
+            }
+        }
+        return List.copyOf(values);
+    }
+
+    private static String birthDecade(SearchDocument document) {
+        String birthDate = firstPublicText(document, "https://schema.org/birthDate");
+        if (birthDate == null || birthDate.length() < 4) {
+            return null;
+        }
+        for (int i = 0; i < 4; i++) {
+            if (!Character.isDigit(birthDate.charAt(i))) {
+                return null;
+            }
+        }
+        int year = Integer.parseInt(birthDate.substring(0, 4));
+        int start = (year / 10) * 10;
+        return start + "-" + (start + 9);
+    }
+
+    private static String firstPublicText(SearchDocument document, String propertyIri) {
+        for (ArchiveService.IndexedFact fact : document.facts()) {
+            if (!fact.isPublic() || !propertyIri.equals(fact.propertyIri())) {
+                continue;
+            }
+            for (String text : publicTexts(fact.value())) {
+                return text;
+            }
+        }
+        return null;
+    }
+
+    private static List<String> publicTexts(Object value) {
+        List<String> texts = new ArrayList<>();
+        if (value instanceof List<?> list) {
+            for (Object item : list) {
+                String text = textValue(item);
+                if (!text.isEmpty()) {
+                    texts.add(text);
+                }
+            }
+            return texts;
+        }
+        String text = textValue(value);
+        if (!text.isEmpty()) {
+            texts.add(text);
+        }
+        return texts;
+    }
+
+    private static String textValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        return String.valueOf(value).trim();
     }
 
     private Set<String> searchableIris(String type) {

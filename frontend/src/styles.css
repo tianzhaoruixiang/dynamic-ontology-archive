@@ -338,6 +338,11 @@ a {
   display: none;
 }
 
+.avatar-upload:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .archive-card h3 {
   margin: 0;
   font-size: 18px;
@@ -662,6 +667,184 @@ a {
   box-shadow: none;
 }
 
+.person-dossier {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 132px;
+  gap: 16px;
+  align-items: start;
+}
+.person-dossier .dossier-side,
+.person-dossier .dossier-nav {
+  position: sticky;
+  top: 88px;
+  max-height: calc(100vh - 104px);
+  overflow-y: auto;
+}
+/* 头像的 dossier 类与旧详情页布局 .dossier 同名，会继承 280px 的列宽，把头像内容挤出框外 */
+.person-dossier .archive-avatar.dossier { grid-template-columns: 100%; }
+.person-dossier .dossier-side .layer-card { padding: 12px 0; border: 0; text-align: left; }
+.person-dossier .dossier-section { scroll-margin-top: 88px; padding: 0 0 18px; overflow: hidden; }
+.dossier-section > header { display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--line); }
+.dossier-section > header h3 {
+  margin: 0;
+  padding: 8px 32px 8px 18px;
+  color: #fff;
+  font-size: 16px;
+  background: linear-gradient(90deg, #0f56b3, #4c9bef);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 100%, 0 100%);
+}
+.dossier-section-actions { margin-left: auto; padding-right: 14px; }
+.dossier-section > :not(header) { margin: 14px 18px 0; }
+.dossier-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+.dossier-fields > div { display: flex; padding: 4px 6px; }
+.dossier-fields dt { flex: none; font-weight: 600; }
+.dossier-fields dd { margin: 0; overflow-wrap: anywhere; }
+.dossier-records article { position: relative; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.dossier-records article p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dossier-records .private-mark { display: inline-block; margin: 0 0 4px; }
+.record-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.record-error { color: var(--danger); }
+.dossier-fields > .private,
+.dossier-facts > .private,
+.dossier-records article.private { background: #fff4e0; border-left: 3px solid #e08a00; }
+.private-mark {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e08a00;
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
+}
+.dossier-nav { display: grid; gap: 2px; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+.dossier-nav label { padding-bottom: 8px; font-size: 12px; }
+.dossier-nav button { padding: 7px 8px; border: 0; border-radius: 6px; background: none; text-align: left; font-weight: 600; cursor: pointer; }
+.dossier-nav button.empty { color: #a3a9b3; font-weight: 400; }
+.dossier-nav button.active { background: #0f56b3; color: #fff; }
+.dossier-nav button:disabled { cursor: not-allowed; }
+.dossier-editor { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #f6f9fe; text-align: left; }
+.dossier-side > .dossier-editor { margin-top: 12px; }
+.dossier-side .dossier-editor .schema-grid { grid-template-columns: 1fr; }
+/* 只选直接子级，避免改动 a-radio 和 a-form 自带的 label */
+.dossier-editor > label { display: grid; gap: 4px; }
+.dossier-editor > label em { color: var(--danger); }
+.dossier-editor > label input:not([type='checkbox']):not([type='file']),
+.dossier-editor > label textarea,
+.dossier-editor > label select { padding: 6px 8px; border: 1px solid #cdd5e0; border-radius: 6px; }
+.dossier-editor > label input[type='checkbox'] { justify-self: start; }
+.analysis-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.analysis-list li { display: flex; flex-wrap: wrap; gap: 10px; }
+.comm-stats { display: grid; gap: 12px; }
+
+.person-list {
+  margin: -20px -32px -40px;
+  padding: 24px 32px 40px;
+  min-height: calc(100vh - 148px);
+  background: #0b1f3a;
+  color: #e8eef7;
+}
+
+.person-list-hero {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.person-list-hero .ant-input {
+  max-width: 520px;
+}
+
+.person-selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.person-chip,
+.person-facet button,
+.person-tabs button {
+  border: 1px solid rgba(232, 238, 247, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e8eef7;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.person-chip:hover,
+.person-facet button:hover,
+.person-tabs button:hover,
+.person-facet button.active,
+.person-tabs button.active {
+  background: #1d4f86;
+  border-color: #7eb0e0;
+}
+
+.person-facet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.person-facet > span {
+  min-width: 72px;
+  color: #b7c6d8;
+}
+
+.person-result-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin: 18px 0 12px;
+}
+
+.person-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.person-result-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.person-result-card {
+  background: #f4f8fc;
+  color: #12304d;
+  border-radius: 14px;
+  padding: 16px;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+}
+
+.person-result-card h3 {
+  margin: 12px 0 8px;
+  font-size: 18px;
+}
+
+.person-result-card .archive-avatar {
+  margin: 0 auto;
+}
+
+.person-list .ant-pagination {
+  margin-top: 16px;
+  text-align: right;
+}
+
+.person-list .ant-pagination-item a,
+.person-list .ant-pagination-prev button,
+.person-list .ant-pagination-next button,
+.person-list .ant-empty-description {
+  color: #e8eef7;
+}
+
 @media (max-width: 1100px) {
   .login-screen,
   .dossier,
@@ -714,5 +897,30 @@ a {
 
   .login-brand h1 {
     font-size: 36px;
+  }
+
+  .person-dossier { grid-template-columns: 1fr; }
+  .person-dossier .dossier-side,
+  .person-dossier .dossier-nav { position: static; max-height: none; }
+  .dossier-fields { grid-template-columns: 1fr; }
+
+  .person-list {
+    margin: -16px;
+    padding: 16px;
+  }
+
+  .person-result-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .person-result-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (max-width: 640px) {
+  .person-result-grid {
+    grid-template-columns: 1fr;
   }
 }

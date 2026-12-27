@@ -150,7 +150,7 @@
         </template>
         <template v-else-if="column.key === 'valueType'">
           <a-select
-            v-if="isLocalProperty(record.iri)"
+            v-if="isLocalProperty(record.iri) && record.valueType !== 'record'"
             v-model:value="record.valueType"
             :options="valueTypeOptions"
             size="small"

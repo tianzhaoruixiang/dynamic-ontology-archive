@@ -1,15 +1,11 @@
 package com.archive.store;
 
 import org.apache.jena.query.Dataset;
-import org.apache.jena.tdb2.TDB2Factory;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import javax.sql.DataSource;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 
 public final class HybridStore implements AutoCloseable {
@@ -38,35 +34,35 @@ public final class HybridStore implements AutoCloseable {
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
     private final Dataset dataset;
-    private final Path tdb2Path;
+    private final String fusekiUrl;
     private final boolean closeDataset;
 
-    private HybridStore(DataSource dataSource, Dataset dataset, Path tdb2Path, boolean closeDataset) {
+    private HybridStore(DataSource dataSource, Dataset dataset, String fusekiUrl, boolean closeDataset) {
         this.dataSource = dataSource;
         this.jdbc = new JdbcTemplate(dataSource);
         this.dataset = dataset;
-        this.tdb2Path = tdb2Path;
+        this.fusekiUrl = fusekiUrl;
         this.closeDataset = closeDataset;
     }
 
-    public static HybridStore open(DataSource dataSource, Path tdb2Path) {
+    public static HybridStore open(DataSource dataSource, String fusekiUrl) {
         if (dataSource == null) {
             throw new IllegalArgumentException("dataSource is required");
         }
-        if (tdb2Path == null) {
-            throw new IllegalArgumentException("tdb2 path is required");
-        }
-        try {
-            Files.createDirectories(tdb2Path);
-        } catch (IOException ex) {
-            throw new IllegalStateException("failed to create tdb2 directory: " + ex.getMessage(), ex);
+        if (fusekiUrl == null || fusekiUrl.isBlank()) {
+            throw new IllegalArgumentException("fuseki url is required");
         }
         applySchema(dataSource);
-        Dataset dataset = TDB2Factory.connectDataset(tdb2Path.toString());
-        return new HybridStore(dataSource, dataset, tdb2Path, true);
+        Dataset dataset = FusekiDataset.connect(fusekiUrl);
+        return new HybridStore(dataSource, dataset, fusekiUrl, true);
     }
 
     public static void applySchema(DataSource dataSource) {
+        try {
+            dataSource.getConnection().close();
+        } catch (Exception ex) {
+            throw new IllegalStateException("PostgreSQL is unavailable: " + ex.getMessage(), ex);
+        }
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
         populator.addScript(new ClassPathResource("db/schema.sql"));
         populator.setContinueOnError(false);
@@ -85,8 +81,39 @@ public final class HybridStore implements AutoCloseable {
         return dataset;
     }
 
-    public Path tdb2Path() {
-        return tdb2Path;
+    public String fusekiUrl() {
+        return fusekiUrl;
+    }
+
+    public boolean semanticStoreEmpty() {
+        if (dataset instanceof FusekiDataset fuseki) {
+            return fuseki.isEmptyStore();
+        }
+        boolean[] empty = {true};
+        dataset.executeRead(() -> empty[0] = dataset.isEmpty());
+        return empty[0];
+    }
+
+    public void replaceSemanticDataset(Dataset source) {
+        Dataset copy = Tdb2ToFusekiMigrator.copyOf(source);
+        try {
+            if (dataset instanceof FusekiDataset fuseki) {
+                fuseki.replaceWith(copy);
+                return;
+            }
+            dataset.executeWrite(() -> {
+                List<String> graphs = new java.util.ArrayList<>();
+                dataset.listNames().forEachRemaining(graphs::add);
+                for (String graph : graphs) {
+                    dataset.removeNamedModel(graph);
+                }
+                dataset.getDefaultModel().removeAll();
+                copy.listNames().forEachRemaining(name -> dataset.addNamedModel(name, copy.getNamedModel(name)));
+                dataset.getDefaultModel().add(copy.getDefaultModel());
+            });
+        } finally {
+            copy.close();
+        }
     }
 
     public void clearBusinessData() {
