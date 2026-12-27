@@ -285,6 +285,23 @@ public class ArchiveService {
         }
     }
 
+    public synchronized void recordAdminPrivateOwner(String iri, CurrentUser user, long targetUserId) {
+        if (user == null || !user.isAdmin() || iri == null || targetUserId == user.userId()) {
+            return;
+        }
+        if (!subjects.containsKey(iri)) {
+            return;
+        }
+        MemoryState backup = capture();
+        audits.add(new ArchiveAuditRecord(user.userId(), targetUserId, iri, Instant.now()));
+        try {
+            persist();
+        } catch (RuntimeException ex) {
+            restore(backup);
+            throw ex;
+        }
+    }
+
     public ArchiveView getVisible(String iri, CurrentUser user) {
         ArchiveView view;
         synchronized (this) {

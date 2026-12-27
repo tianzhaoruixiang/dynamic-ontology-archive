@@ -42,7 +42,11 @@ public class QianxunExtractExpert implements ExtractExpert {
             } else {
                 prompt.put("records", mapper.readValue(call.payload() == null ? "[]" : call.payload(), Object.class));
             }
-            prompt.put("output", "Return JSON with persons, organizations, relations, personRelations, communications, unaligned. proposedProperties is optional. You may propose properties outside the published list.");
+            prompt.put("output", """
+                Return JSON with persons, organizations, relations, personRelations, communications, unaligned. proposedProperties is optional. You may propose properties outside the published list.
+                personRelations 每项包含 fromPersonIndex、toPersonIndex、fromIdentity、toIdentity、type、confidence、evidence。type 必须来自 relationTypes。身份对象可含 identifier、email、telephone。
+                communications 每项包含 subjectPersonIndex、peerPersonIndex、subjectIdentity、peerIdentity、channel、occurredAt、direction、durationSeconds、size、confidence、evidence。channel 必须来自 communicationChannels。
+                """);
             return client.chat(call.userId(), profile, mapper.writeValueAsString(prompt));
         } catch (ExtractExpertException ex) {
             throw ex;

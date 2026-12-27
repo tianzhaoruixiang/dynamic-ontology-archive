@@ -146,6 +146,77 @@ export function fetchArchive(iri: string): Promise<ArchiveView> {
   return request<ArchiveView>(`/api/archives/${encodeArchiveIri(iri)}`)
 }
 
+export type PersonAnalysisRelatedPerson = {
+  iri: string
+  name: string
+  type: string
+  typeLabel: string
+  directionLabel: string
+  layer: string
+}
+
+export type PersonAnalysisGraphNode = {
+  iri: string
+  label: string
+  center: boolean
+}
+
+export type PersonAnalysisGraphEdge = {
+  from: string
+  to: string
+  label: string
+  kind: string
+  channel?: string
+}
+
+export type PersonAnalysisCommunicationItem = {
+  id: string
+  peerIri: string
+  peerName: string
+  channel: string
+  occurredAt: string
+  direction: string
+  durationSeconds?: number | null
+  size?: number | null
+  layer: string
+}
+
+export type PersonAnalysisTopPeer = {
+  iri: string
+  name: string
+  count: number
+}
+
+export type PersonAnalysisStats = {
+  byChannel: Record<string, number>
+  callDurationSeconds: number
+  byHour: number[]
+  byWeekday: number[]
+  topPeers: PersonAnalysisTopPeer[]
+}
+
+export type PersonAnalysis = {
+  relatedPersons: PersonAnalysisRelatedPerson[]
+  graph: {
+    nodes: PersonAnalysisGraphNode[]
+    edges: PersonAnalysisGraphEdge[]
+  }
+  communications: {
+    items: PersonAnalysisCommunicationItem[]
+    total: number
+    page: number
+    size: number
+  }
+  stats: PersonAnalysisStats | null
+  statsError: string | null
+}
+
+export function fetchPersonAnalysis(iri: string, page = 1, size = 20): Promise<PersonAnalysis> {
+  return request<PersonAnalysis>(
+    `/api/person-analysis?iri=${encodeURIComponent(iri)}&page=${page}&size=${size}`
+  )
+}
+
 export function putPrivate(iri: string, values: Record<string, unknown>): Promise<{ iri: string }> {
   return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}/private`, {
     method: 'PUT',
@@ -477,10 +548,15 @@ export function listExtractReviews(): Promise<ExtractReview[]> {
   return request<ExtractReview[]>('/api/extract/reviews')
 }
 
-export function approveExtractReview(id: string): Promise<ExtractReview> {
-  return request<ExtractReview>(`/api/extract/reviews/${encodeURIComponent(id)}/approve`, {
-    method: 'POST'
-  })
+export function approveExtractReview(
+  id: string,
+  confirmedIris?: Record<string, string>
+): Promise<ExtractReview> {
+  const init: RequestInit = { method: 'POST' }
+  if (confirmedIris && Object.keys(confirmedIris).length > 0) {
+    init.body = JSON.stringify(confirmedIris)
+  }
+  return request<ExtractReview>(`/api/extract/reviews/${encodeURIComponent(id)}/approve`, init)
 }
 
 export function rejectExtractReview(id: string, reason: string): Promise<ExtractReview> {

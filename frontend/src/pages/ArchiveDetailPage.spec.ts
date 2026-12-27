@@ -13,6 +13,18 @@ function stubRouter() {
   })
 }
 
+const emptyPersonAnalysis = {
+  relatedPersons: [],
+  graph: { nodes: [], edges: [] },
+  communications: { items: [], total: 0, page: 1, size: 20 },
+  stats: { byChannel: { call: 0, sms: 0, email: 0, im: 0 }, callDurationSeconds: 0, byHour: [], byWeekday: [], topPeers: [] },
+  statsError: null
+}
+
+function personAnalysisOk(data: unknown = emptyPersonAnalysis) {
+  return new Response(JSON.stringify({ code: 0, data, message: 'success' }), { status: 200 })
+}
+
 test('schema load failure does not render hard-coded business fields', async () => {
   localStorage.setItem('archive.session', JSON.stringify({
     userId: '1',
@@ -23,6 +35,9 @@ test('schema load failure does not render hard-coded business fields', async () 
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({ code: 500, data: null, message: 'schema failed' }), { status: 500 })
+    }
+    if (url.includes('/api/person-analysis')) {
+      return personAnalysisOk()
     }
     return new Response(JSON.stringify({
       code: 0,
@@ -87,6 +102,9 @@ test('archive detail refetches schema when ontology version is behind archive da
     if (url.includes('/tags')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
+    if (url.includes('/api/person-analysis')) {
+      return personAnalysisOk()
+    }
     return new Response(JSON.stringify({
       code: 0,
       data: {
@@ -149,6 +167,9 @@ test('archive detail title uses visible private name when public name is empty',
     }
     if (url.includes('/tags')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/person-analysis')) {
+      return personAnalysisOk()
     }
     return new Response(JSON.stringify({
       code: 0,
@@ -218,6 +239,9 @@ test('archive detail marks auto tags', async () => {
         },
         message: 'success'
       }), { status: 200 })
+    }
+    if (url.includes('/api/person-analysis')) {
+      return personAnalysisOk()
     }
     return new Response(JSON.stringify({
       code: 0,
@@ -295,6 +319,9 @@ test('deleting a tag uses the assignment layer rather than the selected layer', 
         message: 'success'
       }), { status: 200 })
     }
+    if (url.includes('/api/person-analysis')) {
+      return personAnalysisOk()
+    }
     return new Response(JSON.stringify({
       code: 0,
       data: {
@@ -364,6 +391,9 @@ test('person dossier shows avatar upload and stored image', async () => {
     if (url.includes('/api/avatars/')) {
       return new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 })
     }
+    if (url.includes('/api/person-analysis')) {
+      return personAnalysisOk()
+    }
     return new Response(JSON.stringify({
       code: 0,
       data: {
@@ -393,4 +423,359 @@ test('person dossier shows avatar upload and stored image', async () => {
   await flushPromises()
   expect(wrapper.text()).toContain('上传头像')
   expect(wrapper.find('img').exists()).toBe(true)
+})
+
+const personAnalysisPayload = {
+  relatedPersons: [{ iri: 'https://archive.local/id/person/2', name: '乙', type: 'colleague', typeLabel: '同事', directionLabel: '', layer: 'public' }],
+  graph: {
+    nodes: [
+      { iri: 'https://archive.local/id/person/1', label: '甲', center: true },
+      { iri: 'https://archive.local/id/person/2', label: '乙', center: false }
+    ],
+    edges: [{ from: 'https://archive.local/id/person/1', to: 'https://archive.local/id/person/2', label: '同事', kind: 'relation' }]
+  },
+  communications: { items: [], total: 0, page: 1, size: 20 },
+  stats: { byChannel: { call: 0, sms: 0, email: 0, im: 0 }, callDurationSeconds: 0, byHour: [], byWeekday: [], topPeers: [] },
+  statsError: null
+}
+
+function stubPersonDetailFetch(options?: {
+  type?: 'Person' | 'Organization'
+  iri?: string
+  analysis?: unknown
+  analysisCalls?: string[]
+}) {
+  const type = options?.type ?? 'Person'
+  const iri = options?.iri ?? (type === 'Organization' ? 'https://archive.local/id/org/1' : 'https://archive.local/id/person/1')
+  const analysis = options?.analysis ?? personAnalysisPayload
+  return vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/person-analysis')) {
+      options?.analysisCalls?.push(url)
+      return new Response(JSON.stringify({ code: 0, data: analysis, message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          type,
+          version: '1',
+          properties: [
+            { iri: 'https://schema.org/name', name: 'name', label: '显示名', valueType: 'string', multiValued: false, required: true, deprecated: false, group: '基本信息', order: 1, showInDetail: true, showInList: true, searchable: true }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options')) {
+      return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/me')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { userId: 1, loginName: 'admin', trueName: '管理员', departmentId: 10000, roles: ['ADMIN'], permissions: ['*'] },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    return new Response(JSON.stringify({
+      code: 0,
+      data: {
+        iri,
+        type,
+        publicValues: { 'https://schema.org/name': type === 'Organization' ? '某机构' : '甲' },
+        privateValues: {}
+      },
+      message: 'success'
+    }), { status: 200 })
+  })
+}
+
+test('person detail requests analysis after schema and archive load and shows analysis blocks', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  const analysisCalls: string[] = []
+  const fetchMock = stubPersonDetailFetch({ analysisCalls })
+  vi.stubGlobal('fetch', fetchMock)
+
+  const router = stubRouter()
+  await router.push('/archives/' + encodeURIComponent('https://archive.local/id/person/1'))
+  await router.isReady()
+  const wrapper = mount(ArchiveDetailPage, {
+    props: { iri: encodeURIComponent('https://archive.local/id/person/1') },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+  expect(analysisCalls.some((url) => url.includes('/api/person-analysis') && url.includes(encodeURIComponent('https://archive.local/id/person/1')))).toBe(true)
+  expect(wrapper.text()).toContain('关系人')
+  expect(wrapper.text()).toContain('关系图')
+  expect(wrapper.text()).toContain('通联行为')
+  expect(wrapper.text()).toContain('乙')
+  expect(wrapper.text()).toContain('同事')
+  const relatedLink = wrapper.findAll('a').find((link) => link.text().includes('乙'))
+  expect(relatedLink?.attributes('href')).toBe('/archives/' + encodeURIComponent('https://archive.local/id/person/2'))
+})
+
+test('organization detail does not request or show person analysis blocks', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  const analysisCalls: string[] = []
+  const fetchMock = stubPersonDetailFetch({
+    type: 'Organization',
+    iri: 'https://archive.local/id/org/1',
+    analysisCalls
+  })
+  vi.stubGlobal('fetch', fetchMock)
+
+  const router = stubRouter()
+  await router.push('/archives/' + encodeURIComponent('https://archive.local/id/org/1'))
+  await router.isReady()
+  const wrapper = mount(ArchiveDetailPage, {
+    props: { iri: encodeURIComponent('https://archive.local/id/org/1') },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+  expect(analysisCalls).toEqual([])
+  expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/person-analysis'))).toBe(false)
+  expect(wrapper.text()).not.toContain('关系人')
+  expect(wrapper.text()).not.toContain('关系图')
+  expect(wrapper.text()).not.toContain('通联行为')
+})
+
+test('person detail shows stats failure only in communication analysis and still renders other blocks', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', stubPersonDetailFetch({
+    analysis: {
+      ...personAnalysisPayload,
+      stats: null,
+      statsError: '统计查询失败'
+    }
+  }))
+
+  const router = stubRouter()
+  await router.push('/archives/' + encodeURIComponent('https://archive.local/id/person/1'))
+  await router.isReady()
+  const wrapper = mount(ArchiveDetailPage, {
+    props: { iri: encodeURIComponent('https://archive.local/id/person/1') },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+  expect(wrapper.text()).toContain('关系人')
+  expect(wrapper.text()).toContain('关系图')
+  expect(wrapper.text()).toContain('通联行为')
+  expect(wrapper.text()).toContain('统计查询失败')
+  expect(wrapper.text()).toContain('乙')
+})
+
+test('communication pagination refetches person analysis', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  const analysisCalls: string[] = []
+  vi.stubGlobal('fetch', stubPersonDetailFetch({
+    analysisCalls,
+    analysis: {
+      ...personAnalysisPayload,
+      communications: {
+        items: [{
+          id: 'c1',
+          peerIri: 'https://archive.local/id/person/2',
+          peerName: '乙',
+          channel: 'call',
+          occurredAt: '2026-12-01T10:00:00Z',
+          direction: 'outbound',
+          durationSeconds: 30,
+          size: null,
+          layer: 'public'
+        }],
+        total: 21,
+        page: 1,
+        size: 20
+      }
+    }
+  }))
+
+  const router = stubRouter()
+  await router.push('/archives/' + encodeURIComponent('https://archive.local/id/person/1'))
+  await router.isReady()
+  const wrapper = mount(ArchiveDetailPage, {
+    props: { iri: encodeURIComponent('https://archive.local/id/person/1') },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+  expect(analysisCalls.length).toBeGreaterThan(0)
+  const next = wrapper.findAll('button, li, a').find((node) => node.text() === '下一页' || node.attributes('title') === '下一页' || node.classes().includes('ant-pagination-next'))
+  expect(next).toBeTruthy()
+  await next!.trigger('click')
+  await flushPromises()
+  expect(analysisCalls.some((url) => url.includes('page=2'))).toBe(true)
+})
+
+test('person detail analysis failure shows error instead of empty analysis copy', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/person-analysis')) {
+      return new Response(JSON.stringify({ code: 500, data: null, message: 'analysis failed' }), { status: 500 })
+    }
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          type: 'Person',
+          version: '1',
+          properties: [
+            { iri: 'https://schema.org/name', name: 'name', label: '显示名', valueType: 'string', multiValued: false, required: true, deprecated: false, group: '基本信息', order: 1, showInDetail: true, showInList: true, searchable: true }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options')) {
+      return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/me')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { userId: 1, loginName: 'admin', trueName: '管理员', departmentId: 10000, roles: ['ADMIN'], permissions: ['*'] },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    return new Response(JSON.stringify({
+      code: 0,
+      data: {
+        iri: 'https://archive.local/id/person/1',
+        type: 'Person',
+        publicValues: { 'https://schema.org/name': '甲' },
+        privateValues: {}
+      },
+      message: 'success'
+    }), { status: 200 })
+  }))
+
+  const router = stubRouter()
+  await router.push('/archives/' + encodeURIComponent('https://archive.local/id/person/1'))
+  await router.isReady()
+  const wrapper = mount(ArchiveDetailPage, {
+    props: { iri: encodeURIComponent('https://archive.local/id/person/1') },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+  expect(wrapper.text()).toContain('甲')
+  expect(wrapper.text()).toContain('关系人')
+  expect(wrapper.text()).toContain('通联行为')
+  expect(wrapper.text()).toContain('analysis failed')
+  expect(wrapper.text()).not.toContain('当前没有可见关系人')
+  expect(wrapper.text()).not.toContain('当前没有可见通联记录')
+})
+
+test('communication pagination failure keeps last successful analysis', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/person-analysis')) {
+      if (url.includes('page=2')) {
+        return new Response(JSON.stringify({ code: 500, data: null, message: 'page failed' }), { status: 500 })
+      }
+      return personAnalysisOk({
+        ...personAnalysisPayload,
+        communications: {
+          items: [{
+            id: 'c1',
+            peerIri: 'https://archive.local/id/person/2',
+            peerName: '乙',
+            channel: 'call',
+            occurredAt: '2026-12-01T10:00:00Z',
+            direction: 'outbound',
+            durationSeconds: 30,
+            size: null,
+            layer: 'public'
+          }],
+          total: 21,
+          page: 1,
+          size: 20
+        }
+      })
+    }
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          type: 'Person',
+          version: '1',
+          properties: [
+            { iri: 'https://schema.org/name', name: 'name', label: '显示名', valueType: 'string', multiValued: false, required: true, deprecated: false, group: '基本信息', order: 1, showInDetail: true, showInList: true, searchable: true }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options')) {
+      return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/me')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { userId: 1, loginName: 'admin', trueName: '管理员', departmentId: 10000, roles: ['ADMIN'], permissions: ['*'] },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    return new Response(JSON.stringify({
+      code: 0,
+      data: {
+        iri: 'https://archive.local/id/person/1',
+        type: 'Person',
+        publicValues: { 'https://schema.org/name': '甲' },
+        privateValues: {}
+      },
+      message: 'success'
+    }), { status: 200 })
+  }))
+
+  const router = stubRouter()
+  await router.push('/archives/' + encodeURIComponent('https://archive.local/id/person/1'))
+  await router.isReady()
+  const wrapper = mount(ArchiveDetailPage, {
+    props: { iri: encodeURIComponent('https://archive.local/id/person/1') },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+  expect(wrapper.text()).toContain('乙')
+  const next = wrapper.findAll('button, li, a').find((node) => node.text() === '下一页' || node.attributes('title') === '下一页' || node.classes().includes('ant-pagination-next'))
+  expect(next).toBeTruthy()
+  await next!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('page failed')
+  expect(wrapper.text()).toContain('乙')
+  expect(wrapper.text()).toContain('同事')
+  expect(wrapper.text()).not.toContain('当前没有可见关系人')
+  expect(wrapper.text()).not.toContain('当前没有可见通联记录')
 })

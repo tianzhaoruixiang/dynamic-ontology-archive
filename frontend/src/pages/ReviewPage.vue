@@ -15,7 +15,10 @@
     <p>未达到自动入库条件的抽取结果在此确认。通过后写入对应层，驳回需填写原因。审核辅助只给出建议，不会代替人工审核。</p>
     <a-table :columns="columns" :data-source="reviews" :loading="loading" :pagination="false" row-key="id" size="small">
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'candidate'">
+        <template v-if="column.key === 'type'">
+          {{ reviewTypeLabel(record.type) }}
+        </template>
+        <template v-else-if="column.key === 'candidate'">
           <pre class="review-json">{{ formatCandidate(record) }}</pre>
         </template>
         <template v-else-if="column.key === 'assist'">
@@ -25,10 +28,40 @@
           <a-button size="small" :loading="assistingId === record.id" @click="assist(record.id, 'extract')">审核辅助</a-button>
         </template>
         <template v-else-if="column.key === 'actions'">
-          <a-space>
-            <a-button size="small" type="primary" :loading="actingId === record.id" @click="approve(record.id)">通过</a-button>
-            <a-input v-model:value="rejectReason[record.id]" placeholder="驳回原因" style="width: 160px" />
-            <a-button size="small" danger :loading="actingId === record.id" @click="reject(record.id)">驳回</a-button>
+          <a-space direction="vertical" size="small">
+            <a-space v-if="record.type === 'PersonRelation'">
+              <a-input
+                v-model:value="confirmedIris[record.id].fromIri"
+                data-iri-field="fromIri"
+                placeholder="起点人物 IRI"
+                style="width: 220px"
+              />
+              <a-input
+                v-model:value="confirmedIris[record.id].toIri"
+                data-iri-field="toIri"
+                placeholder="终点人物 IRI"
+                style="width: 220px"
+              />
+            </a-space>
+            <a-space v-else-if="record.type === 'Communication'">
+              <a-input
+                v-model:value="confirmedIris[record.id].subjectIri"
+                data-iri-field="subjectIri"
+                placeholder="主体人物 IRI"
+                style="width: 220px"
+              />
+              <a-input
+                v-model:value="confirmedIris[record.id].peerIri"
+                data-iri-field="peerIri"
+                placeholder="对端人物 IRI"
+                style="width: 220px"
+              />
+            </a-space>
+            <a-space>
+              <a-button size="small" type="primary" :loading="actingId === record.id" @click="approve(record)">通过</a-button>
+              <a-input v-model:value="rejectReason[record.id]" placeholder="驳回原因" style="width: 160px" />
+              <a-button size="small" danger :loading="actingId === record.id" @click="reject(record.id)">驳回</a-button>
+            </a-space>
           </a-space>
         </template>
       </template>
@@ -105,6 +138,7 @@ const runningTagging = ref(false)
 const error = ref('')
 const success = ref('')
 const rejectReason = reactive<Record<string, string>>({})
+const confirmedIris = reactive<Record<string, Record<string, string>>>({})
 const assistById = reactive<Record<string, ReviewAssistSuggestion>>({})
 
 const columns = [
@@ -137,6 +171,16 @@ function formatCandidate(record: ExtractReview) {
   return JSON.stringify(record.candidate ?? {}, null, 2)
 }
 
+function reviewTypeLabel(type: string) {
+  if (type === 'PersonRelation') {
+    return '人物关系'
+  }
+  if (type === 'Communication') {
+    return '通联事件'
+  }
+  return type
+}
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -145,7 +189,9 @@ async function load() {
     canExtract.value = canReviewExtract(me)
     canTags.value = canReviewTags(me)
     canRun.value = canRunAgents(me)
-    reviews.value = canExtract.value ? await listExtractReviews() : []
+    const nextReviews = canExtract.value ? await listExtractReviews() : []
+    seedConfirmedIris(nextReviews)
+    reviews.value = nextReviews
     const facts = canExtract.value ? await listPendingFacts() : []
     pendingFacts.value = Array.isArray(facts) ? facts : []
     tagReviews.value = canTags.value ? await listTagReviews() : []
@@ -169,12 +215,43 @@ async function assist(id: string, kind: 'extract' | 'tag') {
   }
 }
 
-async function approve(id: string) {
-  actingId.value = id
+function seedConfirmedIris(items: ExtractReview[]) {
+  for (const item of items) {
+    const candidate = item.candidate ?? {}
+    confirmedIris[item.id] = {
+      fromIri: textValue(candidate.fromIri),
+      toIri: textValue(candidate.toIri),
+      subjectIri: textValue(candidate.subjectIri),
+      peerIri: textValue(candidate.peerIri)
+    }
+  }
+}
+
+function textValue(value: unknown) {
+  if (value == null) {
+    return ''
+  }
+  const text = String(value).trim()
+  return text === 'null' ? '' : text
+}
+
+function confirmedBody(record: ExtractReview) {
+  const values = confirmedIris[record.id] ?? {}
+  if (record.type === 'PersonRelation') {
+    return { fromIri: values.fromIri || '', toIri: values.toIri || '' }
+  }
+  if (record.type === 'Communication') {
+    return { subjectIri: values.subjectIri || '', peerIri: values.peerIri || '' }
+  }
+  return undefined
+}
+
+async function approve(record: ExtractReview) {
+  actingId.value = record.id
   error.value = ''
   success.value = ''
   try {
-    await approveExtractReview(id)
+    await approveExtractReview(record.id, confirmedBody(record))
     success.value = '已通过并写入档案'
     await load()
   } catch (ex) {

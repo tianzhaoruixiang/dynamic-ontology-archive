@@ -199,7 +199,7 @@ function extractFromPrompt(prompt) {
       })
     }
   }
-  return { persons, organizations, relations, unaligned: [] }
+  return { persons, organizations, relations, personRelations: [], communications: [], unaligned: [] }
 }
 
 function prop(iri, value, confidence, evidence) {

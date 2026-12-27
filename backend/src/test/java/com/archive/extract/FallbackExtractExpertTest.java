@@ -106,7 +106,7 @@ class FallbackExtractExpertTest {
 
         ExtractExpertException error = assertThrows(
             ExtractExpertException.class,
-            () -> expert.extract(new ExtractCall(1, "unstructured", null, "resume.txt", "file-1", List.of()))
+            () -> expert.extract(new ExtractCall(1, "unstructured", null, "resume.txt", "file-1", List.of(), List.of(), List.of()))
         );
         assertTrue(error.getMessage().contains("导入专家"));
     }
@@ -134,7 +134,9 @@ class FallbackExtractExpertTest {
             "[{\"姓名\":\"林档案\",\"邮箱\":\"lin@example.com\"}]",
             null,
             null,
-            List.of(Map.of("iri", "https://schema.org/name", "label", "显示名"))
+            List.of(Map.of("iri", "https://schema.org/name", "label", "显示名")),
+            List.of(),
+            List.of()
         );
     }
 

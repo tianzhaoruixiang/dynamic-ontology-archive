@@ -30,6 +30,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -70,6 +73,7 @@ public class ExtractService {
     private final int maxRetries;
     private final int queueCapacity;
     private final java.util.concurrent.atomic.AtomicInteger outstanding = new java.util.concurrent.atomic.AtomicInteger();
+    private final ThreadLocal<String> currentItemId = new ThreadLocal<>();
 
     public ExtractService(
             OntologyService ontologyService,
@@ -446,6 +450,10 @@ public class ExtractService {
     }
 
     public ExtractReview approve(String reviewId, CurrentUser user) {
+        return approve(reviewId, user, null);
+    }
+
+    public ExtractReview approve(String reviewId, CurrentUser user, Map<String, Object> confirmedIris) {
         requireReviewPermission(user);
         synchronized (this) {
             ReviewRecord review = requireReview(reviewId);
@@ -454,6 +462,7 @@ public class ExtractService {
                 throw new IllegalArgumentException("review is not pending");
             }
             CurrentUser owner = ownerUser(review);
+            applyConfirmedPersonIris(review, confirmedIris);
             String approvedIri = ingestCandidate(review.type, review.layer, review.candidate, owner, true, review.batchId);
             if (approvedIri != null && !approvedIri.isBlank()) {
                 review.candidate.put("approvedIri", approvedIri);
@@ -497,46 +506,51 @@ public class ExtractService {
         markRunning(item.batchId);
         item.status = "running";
         persistItem(item);
-        Exception lastError = null;
-        int attempts = 0;
-        while (attempts <= maxRetries) {
-            attempts++;
-            item.attempts = attempts;
-            try {
-                ParsedExtraction parsed;
-                if ("unstructured".equals(item.kind)) {
-                    byte[] content = loadItemContent(item);
-                    persistUpload(item.batchId, item.filename, content);
-                    String fileId = uploadToExpert(user.userId(), item.filename, content);
-                    parsed = callExpert(user, "unstructured", null, item.filename, fileId);
-                } else {
-                    String payload = mapper.writeValueAsString(List.of(item.record));
-                    parsed = callExpert(user, "structured", payload, null, null);
-                }
-                synchronized (this) {
-                    ItemWriteLog writes = new ItemWriteLog();
-                    Set<String> reviewsBefore = snapshotReviewIds();
-                    try {
-                        Counts counts = ingestParsed(item.batchId, parsed, item.layer, user, writes);
-                        if (counts.failed > 0 && counts.success == 0 && counts.pending == 0) {
-                            throw new ExtractExpertException("item produced no usable extraction");
-                        }
-                        completeItem(item, counts, null);
-                        return;
-                    } catch (Exception ingestError) {
-                        archiveService.rollbackExtractItem(writes.createdIris, writes.previousStates);
-                        rollbackPersonRelations(writes.createdRelationIris);
-                        rollbackCommunications(writes.createdCommunicationIds);
-                        discardReviewsSince(reviewsBefore);
-                        throw ingestError;
+        currentItemId.set(item.id);
+        try {
+            Exception lastError = null;
+            int attempts = 0;
+            while (attempts <= maxRetries) {
+                attempts++;
+                item.attempts = attempts;
+                try {
+                    ParsedExtraction parsed;
+                    if ("unstructured".equals(item.kind)) {
+                        byte[] content = loadItemContent(item);
+                        persistUpload(item.batchId, item.filename, content);
+                        String fileId = uploadToExpert(user.userId(), item.filename, content);
+                        parsed = callExpert(user, "unstructured", null, item.filename, fileId);
+                    } else {
+                        String payload = mapper.writeValueAsString(List.of(item.record));
+                        parsed = callExpert(user, "structured", payload, null, null);
                     }
+                    synchronized (this) {
+                        ItemWriteLog writes = new ItemWriteLog();
+                        Set<String> reviewsBefore = snapshotReviewIds();
+                        try {
+                            Counts counts = ingestParsed(item.batchId, parsed, item.layer, user, writes);
+                            if (counts.failed > 0 && counts.success == 0 && counts.pending == 0) {
+                                throw new ExtractExpertException("item produced no usable extraction");
+                            }
+                            completeItem(item, counts, null);
+                            return;
+                        } catch (Exception ingestError) {
+                            archiveService.rollbackExtractItem(writes.createdIris, writes.previousStates);
+                            rollbackPersonRelations(writes.createdRelationIris);
+                            rollbackCommunications(writes.createdCommunicationIds);
+                            discardReviewsSince(reviewsBefore);
+                            throw ingestError;
+                        }
+                    }
+                } catch (Exception ex) {
+                    lastError = ex;
                 }
-            } catch (Exception ex) {
-                lastError = ex;
             }
+            recordFailedTask(item.batchId, item.kind, item.layer, user, lastError == null ? "extract failed" : lastError.getMessage());
+            completeItem(item, new Counts(), lastError == null ? "extract failed" : lastError.getMessage());
+        } finally {
+            currentItemId.remove();
         }
-        recordFailedTask(item.batchId, item.kind, item.layer, user, lastError == null ? "extract failed" : lastError.getMessage());
-        completeItem(item, new Counts(), lastError == null ? "extract failed" : lastError.getMessage());
     }
 
     private Set<String> snapshotReviewIds() {
@@ -837,6 +851,16 @@ public class ExtractService {
         }
         try {
             return Instant.parse(raw);
+        } catch (RuntimeException ignored) {
+            // try OffsetDateTime next
+        }
+        try {
+            return OffsetDateTime.parse(raw).toInstant();
+        } catch (RuntimeException ignored) {
+            // try LocalDateTime next
+        }
+        try {
+            return LocalDateTime.parse(raw).atZone(ZoneId.systemDefault()).toInstant();
         } catch (RuntimeException ex) {
             return null;
         }
@@ -1348,6 +1372,9 @@ public class ExtractService {
             if (!approved.batchId.equals(review.batchId)) {
                 continue;
             }
+            if (!sameItemId(approved.candidate, review.candidate)) {
+                continue;
+            }
             if (!String.valueOf(index).equals(String.valueOf(review.candidate.get(indexKey)))) {
                 continue;
             }
@@ -1373,8 +1400,12 @@ public class ExtractService {
             if (relationBatchId != null && !String.valueOf(relationBatchId).equals(review.batchId)) {
                 continue;
             }
+            if (!sameItemId(relation, review.candidate)) {
+                continue;
+            }
             approved.add(review);
         }
+        List<String> resolved = new ArrayList<>();
         for (ReviewRecord review : approved) {
             Object reviewIndex = review.candidate.get("index");
             boolean indexMatches = reviewIndex != null
@@ -1385,7 +1416,8 @@ public class ExtractService {
             }
             Object iri = firstNonBlank(review.candidate.get("approvedIri"), review.candidate.get("existingIri"));
             if (iri != null) {
-                return String.valueOf(iri);
+                resolved.add(String.valueOf(iri));
+                continue;
             }
             Object name = reviewValues(type, review.candidate).get(SCHEMA_NS + "name");
             if (name == null || String.valueOf(name).isBlank() || user == null) {
@@ -1393,10 +1425,10 @@ public class ExtractService {
             }
             List<String> matches = archiveService.findIrisByProperty(type, SCHEMA_NS + "name", name, user);
             if (matches.size() == 1) {
-                return matches.get(0);
+                resolved.add(matches.get(0));
             }
         }
-        return null;
+        return uniqueResolvedIri(resolved);
     }
 
     private static Object firstNonBlank(Object first, Object second) {
@@ -1693,11 +1725,15 @@ public class ExtractService {
             return null;
         }
         Object relationBatchId = firstNonBlank(candidate.get("batchId"), batchId);
+        List<String> resolved = new ArrayList<>();
         for (ReviewRecord review : reviews.values()) {
             if (!"Person".equals(review.type)) {
                 continue;
             }
             if (relationBatchId != null && !String.valueOf(relationBatchId).equals(review.batchId)) {
+                continue;
+            }
+            if (!sameItemId(candidate, review.candidate)) {
                 continue;
             }
             Object reviewIndex = review.candidate.get("index");
@@ -1706,10 +1742,63 @@ public class ExtractService {
             }
             Object iri = firstNonBlank(review.candidate.get("approvedIri"), review.candidate.get("existingIri"));
             if (iri != null && isExistingPerson(iri)) {
-                return String.valueOf(iri);
+                resolved.add(String.valueOf(iri));
             }
         }
-        return null;
+        return uniqueResolvedIri(resolved);
+    }
+
+    private static boolean sameItemId(Map<String, Object> left, Map<String, Object> right) {
+        Object leftId = left == null ? null : left.get("itemId");
+        Object rightId = right == null ? null : right.get("itemId");
+        boolean leftBlank = leftId == null || String.valueOf(leftId).isBlank() || "null".equals(String.valueOf(leftId));
+        boolean rightBlank = rightId == null || String.valueOf(rightId).isBlank() || "null".equals(String.valueOf(rightId));
+        if (leftBlank && rightBlank) {
+            return true;
+        }
+        if (leftBlank || rightBlank) {
+            return false;
+        }
+        return String.valueOf(leftId).equals(String.valueOf(rightId));
+    }
+
+    private static String uniqueResolvedIri(List<String> resolved) {
+        if (resolved == null || resolved.isEmpty()) {
+            return null;
+        }
+        if (resolved.size() > 1) {
+            throw new IllegalArgumentException("multiple reviewed persons match the same item index");
+        }
+        return resolved.get(0);
+    }
+
+    private void applyConfirmedPersonIris(ReviewRecord review, Map<String, Object> confirmedIris) {
+        if (confirmedIris == null || confirmedIris.isEmpty()) {
+            return;
+        }
+        if ("PersonRelation".equals(review.type)) {
+            overrideConfirmedIri(review.candidate, "fromIri", confirmedIris.get("fromIri"));
+            overrideConfirmedIri(review.candidate, "toIri", confirmedIris.get("toIri"));
+            return;
+        }
+        if ("Communication".equals(review.type)) {
+            overrideConfirmedIri(review.candidate, "subjectIri", confirmedIris.get("subjectIri"));
+            overrideConfirmedIri(review.candidate, "peerIri", confirmedIris.get("peerIri"));
+        }
+    }
+
+    private void overrideConfirmedIri(Map<String, Object> candidate, String key, Object raw) {
+        if (raw == null) {
+            return;
+        }
+        String value = String.valueOf(raw).trim();
+        if (value.isBlank() || "null".equals(value)) {
+            return;
+        }
+        if (!isExistingPerson(value)) {
+            throw new IllegalArgumentException("confirmed IRI must be an existing person");
+        }
+        candidate.put(key, value);
     }
 
     private boolean isExistingPerson(Object iri) {
@@ -1807,6 +1896,9 @@ public class ExtractService {
         review.ownerUserId = user.userId();
         review.status = "pending";
         review.reason = reason;
+        if (candidate != null && currentItemId.get() != null && candidate.get("itemId") == null) {
+            candidate.put("itemId", currentItemId.get());
+        }
         review.candidate = candidate;
         review.createdAt = Instant.now();
         reviews.put(review.id, review);

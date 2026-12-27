@@ -3,6 +3,7 @@ package com.archive.relation;
 import com.archive.archive.ArchiveService;
 import com.archive.platform.CurrentUser;
 import com.archive.store.HybridServices;
+import com.archive.store.Tdb2FactStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -145,5 +146,22 @@ class RelationServiceTest {
     @Test
     void listByPersonNullDoesNotThrow() {
         assertEquals(List.of(), relations.listByPerson(null));
+    }
+
+    @Test
+    void replaceAllFactsKeepsPersonRelationNodes() {
+        ArchiveService archives = hybrid.archives;
+        String from = archives.create("Person", Map.of("https://schema.org/name", "甲"), zhangsan);
+        String to = archives.create("Person", Map.of("https://schema.org/name", "乙"), zhangsan);
+        relations.write(new PersonRelation(
+            "https://archive.local/id/relation/r-keep", from, to, "colleague", "public", null, 0.99, "batch-keep", false));
+        Tdb2FactStore factStore = new Tdb2FactStore(hybrid.store.dataset());
+        factStore.replaceAllFacts(factStore.readAllFacts());
+        assertEquals(1, relations.listByPerson(from).size());
+        assertEquals(to, relations.listByPerson(from).get(0).toIri());
+        List<PersonRelation> reverseEdges = relations.listByPerson(to);
+        assertEquals(1, reverseEdges.size());
+        assertEquals(from, reverseEdges.get(0).toIri());
+        assertTrue(reverseEdges.get(0).reverse());
     }
 }

@@ -97,8 +97,11 @@ public class ExtractController {
 
     @PostMapping("/api/extract/reviews/{id}/approve")
     @RequirePermission("extract:review")
-    public Map<String, Object> approve(@PathVariable String id, HttpServletRequest request) {
-        ExtractReview review = extractService.approve(id, currentUser(request));
+    public Map<String, Object> approve(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        ExtractReview review = extractService.approve(id, currentUser(request), body);
         return envelope(review);
     }
 

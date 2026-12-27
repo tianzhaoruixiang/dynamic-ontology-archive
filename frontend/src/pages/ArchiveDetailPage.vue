@@ -85,6 +85,97 @@
               <SchemaForm :schema="schema" :values="entry.values" :readonly="true" :options="options" />
             </div>
           </section>
+          <template v-if="archive.type === 'Person'">
+            <a-alert
+              v-if="analysisError"
+              type="error"
+              :message="analysisError"
+              show-icon
+              style="margin-bottom: 0"
+            />
+            <section class="layer-card">
+              <div class="layer-head">
+                <h3>关系人</h3>
+                <span class="layer-badge">当前用户可见</span>
+              </div>
+              <ul v-if="relatedPersons.length" class="analysis-list">
+                <li v-for="(person, index) in relatedPersons" :key="`${person.iri}-${person.type}-${index}`">
+                  <a :href="archivePath(person.iri)">{{ person.name }}</a>
+                  <span>{{ person.typeLabel }}</span>
+                  <span v-if="person.directionLabel">{{ person.directionLabel }}</span>
+                  <span class="muted">{{ layerLabel(person.layer) }}</span>
+                </li>
+              </ul>
+              <p v-else-if="!analysisError" class="muted">当前没有可见关系人</p>
+            </section>
+            <section class="layer-card">
+              <div class="layer-head">
+                <h3>关系图</h3>
+                <span class="layer-badge">1 跳</span>
+              </div>
+              <RelationGraph
+                v-if="analysis"
+                :nodes="graphNodes"
+                :edges="graphEdges"
+                @select="openArchive"
+              />
+            </section>
+            <section class="layer-card">
+              <div class="layer-head">
+                <h3>通联行为</h3>
+                <span class="layer-badge">按时间倒序</span>
+              </div>
+              <a-alert
+                v-if="analysis?.statsError"
+                type="error"
+                :message="analysis.statsError"
+                show-icon
+                style="margin-bottom: 12px"
+              />
+              <div v-if="analysis?.stats && !analysis.statsError" class="comm-stats">
+                <div>
+                  <h4>频次</h4>
+                  <p>通话 {{ channelCount('call') }} · 短信 {{ channelCount('sms') }} · 邮件 {{ channelCount('email') }} · 即时通讯 {{ channelCount('im') }}</p>
+                  <p>通话时长 {{ analysis.stats.callDurationSeconds }} 秒</p>
+                </div>
+                <div>
+                  <h4>时段</h4>
+                  <p>小时：{{ formatBuckets(analysis.stats.byHour, hourLabels) }}</p>
+                  <p>星期：{{ formatBuckets(analysis.stats.byWeekday, weekdayLabels) }}</p>
+                </div>
+                <div>
+                  <h4>主要对端</h4>
+                  <ul v-if="analysis.stats.topPeers?.length" class="analysis-list">
+                    <li v-for="peer in analysis.stats.topPeers" :key="peer.iri">
+                      <a :href="archivePath(peer.iri)">{{ peer.name }}</a>
+                      <span>{{ peer.count }} 次</span>
+                    </li>
+                  </ul>
+                  <p v-else class="muted">当前没有主要对端</p>
+                </div>
+              </div>
+              <ul v-if="communicationItems.length" class="analysis-list">
+                <li v-for="item in communicationItems" :key="item.id">
+                  <span>{{ formatTime(item.occurredAt) }}</span>
+                  <span>{{ channelLabel(item.channel) }}</span>
+                  <span>{{ directionLabel(item.direction) }}</span>
+                  <a :href="archivePath(item.peerIri)">{{ item.peerName }}</a>
+                  <span>{{ measureLabel(item) }}</span>
+                  <span class="muted">{{ layerLabel(item.layer) }}</span>
+                </li>
+              </ul>
+              <p v-else-if="!analysisError" class="muted">当前没有可见通联记录</p>
+              <a-pagination
+                v-if="communicationTotal > communicationSize"
+                :current="communicationPage"
+                :page-size="communicationSize"
+                :total="communicationTotal"
+                :show-size-changer="false"
+                style="margin-top: 12px"
+                @change="onCommunicationPageChange"
+              />
+            </section>
+          </template>
           <section class="layer-card">
             <div class="layer-head">
               <h3>标签</h3>
@@ -133,15 +224,18 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SchemaForm from '../components/SchemaForm.vue'
 import AvatarImage from '../components/AvatarImage.vue'
+import RelationGraph from '../components/RelationGraph.vue'
 import { canGrantTag, canWriteArchives } from '../auth/access'
 import { writableValues } from '../api/writePayload'
 import {
   ApiError,
   createTag,
+  encodeArchiveIri,
   fetchArchive,
   fetchArchiveTags,
   fetchMe,
   fetchOptions,
+  fetchPersonAnalysis,
   fetchSchema,
   grantTag,
   listTags,
@@ -154,6 +248,8 @@ import {
   type ArchiveTag,
   type ArchiveView,
   type CurrentUser,
+  type PersonAnalysis,
+  type PersonAnalysisCommunicationItem,
   type SchemaOption,
   type UiSchema
 } from '../api/archive'
@@ -184,6 +280,12 @@ const creatingTag = ref(false)
 const grantingId = ref('')
 const grantType = ref<Record<string, string>>({})
 const grantSubjectId = ref<Record<string, string>>({})
+const analysis = ref<PersonAnalysis | null>(null)
+const analysisError = ref('')
+const communicationPage = ref(1)
+const communicationSize = 20
+const hourLabels = Array.from({ length: 24 }, (_, hour) => `${hour}时`)
+const weekdayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const layerOptions = [
   { value: 'public', label: '公开层' },
   { value: 'private', label: '私有补充层' }
@@ -280,6 +382,12 @@ const adminEntries = computed(() => {
     .map(([userId, values]) => ({ userId, values }))
 })
 
+const relatedPersons = computed(() => analysis.value?.relatedPersons || [])
+const graphNodes = computed(() => analysis.value?.graph?.nodes || [])
+const graphEdges = computed(() => analysis.value?.graph?.edges || [])
+const communicationItems = computed(() => analysis.value?.communications?.items || [])
+const communicationTotal = computed(() => analysis.value?.communications?.total || 0)
+
 function firstText(value: unknown) {
   if (Array.isArray(value)) {
     const first = value.find((item) => item !== undefined && item !== null && String(item).trim() !== '')
@@ -290,6 +398,86 @@ function firstText(value: unknown) {
 
 function goBack() {
   router.push(archive.value?.type === 'Organization' ? '/orgs' : '/persons')
+}
+
+function archivePath(iri: string) {
+  return `/archives/${encodeArchiveIri(iri)}`
+}
+
+function openArchive(iri: string) {
+  router.push(archivePath(iri))
+}
+
+function layerLabel(layer: string) {
+  return layer === 'private' ? '私有补充层' : '公开层'
+}
+
+function channelLabel(channel: string) {
+  if (channel === 'call') return '通话'
+  if (channel === 'sms') return '短信'
+  if (channel === 'email') return '邮件'
+  if (channel === 'im') return '即时通讯'
+  return channel
+}
+
+function directionLabel(direction: string) {
+  if (direction === 'inbound') return '呼入'
+  if (direction === 'outbound') return '呼出'
+  return '未知'
+}
+
+function channelCount(channel: string) {
+  return analysis.value?.stats?.byChannel?.[channel] ?? 0
+}
+
+function formatBuckets(values: number[] | undefined, labels: string[]) {
+  if (!values || values.length === 0) {
+    return '暂无'
+  }
+  return labels.map((label, index) => `${label} ${values[index] ?? 0}`).join(' · ')
+}
+
+function formatTime(value: string) {
+  if (!value) {
+    return ''
+  }
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
+function measureLabel(item: PersonAnalysisCommunicationItem) {
+  if (item.durationSeconds != null) {
+    return `${item.durationSeconds} 秒`
+  }
+  if (item.size != null) {
+    return `${item.size}`
+  }
+  return ''
+}
+
+async function loadAnalysis(page = communicationPage.value) {
+  if (archive.value?.type !== 'Person') {
+    analysis.value = null
+    analysisError.value = ''
+    return
+  }
+  try {
+    analysis.value = await fetchPersonAnalysis(decodedIri.value, page, communicationSize)
+    analysisError.value = ''
+    communicationPage.value = analysis.value.communications?.page || page
+  } catch (ex) {
+    if (ex instanceof ApiError && ex.status === 401) {
+      await router.replace('/login')
+      return
+    }
+    analysisError.value = ex instanceof Error ? `分析加载失败：${ex.message}` : '分析加载失败'
+    communicationPage.value = analysis.value?.communications?.page || 1
+  }
+}
+
+async function onCommunicationPageChange(page: number) {
+  communicationPage.value = page
+  await loadAnalysis(page)
 }
 
 async function onAvatarSelected(event: Event, layer: 'public' | 'private') {
@@ -313,6 +501,9 @@ async function load() {
   error.value = ''
   schema.value = null
   archive.value = null
+  analysis.value = null
+  analysisError.value = ''
+  communicationPage.value = 1
   try {
     const iri = decodedIri.value
     const guessedType = iri.includes('/id/org/') ? 'Organization' : 'Person'
@@ -347,6 +538,9 @@ async function load() {
     }
     archiveTags.value = await fetchArchiveTags(iri)
     availableTags.value = await listTags()
+    if (archive.value.type === 'Person') {
+      await loadAnalysis(1)
+    }
     for (const tag of archiveTags.value) {
       if (!grantType.value[tag.id]) {
         grantType.value[tag.id] = 'user'
@@ -358,6 +552,8 @@ async function load() {
   } catch (ex) {
     schema.value = null
     archive.value = null
+    analysis.value = null
+    analysisError.value = ''
     archiveTags.value = []
     availableTags.value = []
     if (ex instanceof ApiError && ex.status === 401) {
@@ -474,3 +670,27 @@ async function grant(tag: ArchiveTag) {
 onMounted(load)
 watch(() => props.iri, load)
 </script>
+<style scoped>
+.analysis-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.analysis-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+}
+.comm-stats {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.comm-stats h4 {
+  margin: 0 0 6px;
+}
+</style>
+

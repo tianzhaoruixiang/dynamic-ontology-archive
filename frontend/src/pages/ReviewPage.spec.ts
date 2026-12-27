@@ -192,3 +192,129 @@ test('tag review only user loads tag queue without calling extract reviews', asy
   expect(wrapper.text()).toContain('待确认')
   expect(wrapper.text()).toContain('打标审核')
 })
+
+test('review page maps person relation and communication types to Chinese labels', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/me')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          userId: 1,
+          loginName: 'admin',
+          trueName: '管理员',
+          departmentId: 10000,
+          roles: ['ADMIN'],
+          permissions: ['*']
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/pending-facts')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/extract/reviews')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: [
+          { id: 'rev-rel', batchId: 'batch-1', type: 'PersonRelation', layer: 'public', status: 'pending', reason: 'needs review', candidate: {} },
+          { id: 'rev-comm', batchId: 'batch-1', type: 'Communication', layer: 'public', status: 'pending', reason: 'needs review', candidate: {} },
+          { id: 'rev-person', batchId: 'batch-1', type: 'Person', layer: 'public', status: 'pending', reason: 'low confidence', candidate: {} }
+        ],
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/agents/tag-reviews')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  }))
+  const router = stubRouter()
+  await router.push('/reviews')
+  await router.isReady()
+  const wrapper = mount(ReviewPage, { global: { plugins: [router] } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('人物关系')
+  expect(wrapper.text()).toContain('通联事件')
+  expect(wrapper.text()).toContain('Person')
+})
+
+test('review page sends confirmed person IRIs when approving a relation', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/me')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          userId: 1,
+          loginName: 'admin',
+          trueName: '管理员',
+          departmentId: 10000,
+          roles: ['ADMIN'],
+          permissions: ['*']
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/pending-facts')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: [{
+          id: 'rev-rel',
+          batchId: 'batch-1',
+          type: 'PersonRelation',
+          layer: 'public',
+          status: 'pending',
+          reason: 'needs review',
+          candidate: { fromIri: '', toIri: '' }
+        }],
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/agents/tag-reviews')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/approve') && init?.method === 'POST') {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { id: 'rev-rel', status: 'approved' },
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const router = stubRouter()
+  await router.push('/reviews')
+  await router.isReady()
+  const wrapper = mount(ReviewPage, { global: { plugins: [router] } })
+  await flushPromises()
+  const fromInput = wrapper.find('input[data-iri-field="fromIri"]')
+  const toInput = wrapper.find('input[data-iri-field="toIri"]')
+  expect(fromInput.exists()).toBe(true)
+  expect(toInput.exists()).toBe(true)
+  await fromInput.setValue('https://archive.local/id/person/jia')
+  await toInput.setValue('https://archive.local/id/person/yi')
+  const approve = wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '') === '通过')
+  expect(approve).toBeTruthy()
+  await approve!.trigger('click')
+  await flushPromises()
+  const approveCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/extract/reviews/rev-rel/approve'))
+  expect(approveCall).toBeTruthy()
+  const body = JSON.parse(String((approveCall![1] as RequestInit).body))
+  expect(body.fromIri).toBe('https://archive.local/id/person/jia')
+  expect(body.toIri).toBe('https://archive.local/id/person/yi')
+})

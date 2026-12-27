@@ -11,12 +11,15 @@ import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.rdf.model.StmtIterator;
 import org.apache.jena.vocabulary.RDF;
 
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class Tdb2FactStore {
     public static final String ARCHIVE_NS = "https://archive.local/ontology/archive#";
@@ -31,6 +34,11 @@ public class Tdb2FactStore {
 
     public static String subjectGraph(String iri) {
         return "https://archive.local/graph/subject/" + URLEncoder.encode(iri, StandardCharsets.UTF_8);
+    }
+
+    private static String iriFromGraph(String graph) {
+        String prefix = "https://archive.local/graph/subject/";
+        return URLDecoder.decode(graph.substring(prefix.length()), StandardCharsets.UTF_8);
     }
 
     public void replaceFacts(String iri, List<ArchiveFact> facts) {
@@ -49,12 +57,16 @@ public class Tdb2FactStore {
                     graphs.add(name);
                 }
             });
-            for (String graph : graphs) {
-                dataset.getNamedModel(graph).removeAll();
-            }
+            Set<String> rewritten = new LinkedHashSet<>();
             if (factsByIri != null) {
                 for (Map.Entry<String, List<ArchiveFact>> entry : factsByIri.entrySet()) {
                     writeFacts(entry.getKey(), entry.getValue());
+                    rewritten.add(subjectGraph(entry.getKey()));
+                }
+            }
+            for (String graph : graphs) {
+                if (!rewritten.contains(graph)) {
+                    writeFacts(iriFromGraph(graph), List.of());
                 }
             }
         });

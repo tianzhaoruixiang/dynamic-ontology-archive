@@ -1,0 +1,22 @@
+本目录 20 张人像来自 Flickr，许可为 Public Domain Mark 或 CC0，仅作本地档案样例。
+
+portrait-01.jpg  Angela  https://www.flickr.com/photos/63463750@N02/21696205692
+portrait-02.jpg  Veronic  https://www.flickr.com/photos/63463750@N02/32400284004
+portrait-03.jpg  Nicole Velez  https://www.flickr.com/photos/24096375@N02/4729572210
+portrait-04.jpg  Professional Headshot  https://live.staticflickr.com/65535/50657493923_6df89c6e7e_b.jpg
+portrait-05.jpg  Professional headshot  https://live.staticflickr.com/65535/51939548844_7113f261ab.jpg
+portrait-06.jpg  Yekta  https://live.staticflickr.com/65535/54581315784_8ea560ce3b_b.jpg
+portrait-07.jpg  Jinky Suzara  https://live.staticflickr.com/4107/5039634287_71c1ff4271_b.jpg
+portrait-08.jpg  Jimmy Bruch Portrait  https://live.staticflickr.com/331/31845255543_0890046355_b.jpg
+portrait-09.jpg  Nicole Velez  https://www.flickr.com/photos/24096375@N02/4733127353
+portrait-10.jpg  Young woman portrait  https://live.staticflickr.com/65535/49618048296_d40dd7d259_b.jpg
+portrait-11.jpg  Jacy Reese professional headshot  https://www.flickr.com/photos/fren1008/27677528199
+portrait-12.jpg  My fav face  https://www.flickr.com/photos/63463750@N02/19581519915
+portrait-13.jpg  Studio Headshot Business Portrait  https://www.flickr.com/photos/146654985@N07/32689636931
+portrait-14.jpg  Veteran - Adrian Moss  https://www.flickr.com/photos/24096375@N02/4735229134
+portrait-15.jpg  Chadi Abdul-Karim  https://live.staticflickr.com/477/31683748074_9687f65d8a_b.jpg
+portrait-16.jpg  Headshot  https://live.staticflickr.com/65535/53961350621_9497bb4e41_b.jpg
+portrait-17.jpg  Guy with a Smartphone  https://live.staticflickr.com/1497/26424208472_54963eb3ef_b.jpg
+portrait-18.jpg  Scott James Reeves Portrait  https://live.staticflickr.com/65535/55171493762_62e5b9faca_b.jpg
+portrait-19.jpg  Bearded man portrait  https://live.staticflickr.com/8677/30162262342_37fb95f36e_b.jpg
+portrait-20.jpg  young uyghur man portrait, Kashkar  https://live.staticflickr.com/636/32978292905_d63abccb7c_b.jpg

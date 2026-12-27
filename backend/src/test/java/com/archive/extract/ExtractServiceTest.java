@@ -1126,6 +1126,41 @@ class ExtractServiceTest {
     }
 
     @Test
+    void offsetlessIsoOccurredAtAutoIngests() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        String left = archives.create("Person", Map.of(
+            "https://schema.org/name", "甲",
+            "https://schema.org/telephone", "13800000001"), user);
+        String right = archives.create("Person", Map.of(
+            "https://schema.org/name", "乙",
+            "https://schema.org/telephone", "13800000002"), user);
+        ExtractService extract = extractWithCatalog(request -> """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/telephone","value":"13800000001","confidence":0.99,"evidence":"tel"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"乙","confidence":0.99,"evidence":"乙"},
+                {"iri":"https://schema.org/telephone","value":"13800000002","confidence":0.99,"evidence":"tel"}
+              ]}
+            ],"organizations":[],"relations":[],"personRelations":[],
+            "communications":[{"subjectPersonIndex":0,"peerPersonIndex":1,"channel":"call","occurredAt":"2026-12-01T10:15:00","direction":"outbound","durationSeconds":42,"confidence":0.97,"evidence":"通话"}],
+            "unaligned":[]}
+            """);
+        extract.importStructured(List.of(Map.of("text", "甲给乙打电话")), "private", user);
+        CommunicationService communications = CommunicationService.open(hybrid.store, archives, hybrid.ontology);
+        assertEquals(1, communications.listByPerson(left).size());
+        assertEquals(1, communications.listByPerson(right).size());
+        assertEquals(
+            java.time.LocalDateTime.parse("2026-12-01T10:15:00").atZone(java.time.ZoneId.systemDefault()).toInstant(),
+            communications.listByPerson(left).get(0).occurredAt());
+        assertTrue(extract.listReviews(reviewer()).stream()
+            .noneMatch(review -> "Communication".equals(review.type()) && "pending".equals(review.status())));
+    }
+
+    @Test
     void communicationMissingTimeGoesToReview() {
         ArchiveService archives = hybrid.archives;
         CurrentUser user = importer();
@@ -1558,6 +1593,106 @@ class ExtractServiceTest {
     }
 
     @Test
+    void unmatchedPersonRelationReviewApprovesWithConfirmedExistingIris() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        String left = archives.create("Person", Map.of(
+            "https://schema.org/name", "甲",
+            "https://schema.org/email", "jia@example.com"), user);
+        String right = archives.create("Person", Map.of(
+            "https://schema.org/name", "乙",
+            "https://schema.org/email", "yi@example.com"), user);
+        ExtractService extract = extractWithCatalog(request -> """
+            {"persons":[{"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/email","value":"jia@example.com","confidence":0.99,"evidence":"mail"}
+            ]}],"organizations":[],"relations":[],
+            "personRelations":[{"fromPersonIndex":0,"toIdentity":{"email":"nobody@example.com"},"type":"family","confidence":0.96,"evidence":"亲属"}],
+            "communications":[],"unaligned":[]}
+            """);
+        extract.importStructured(List.of(Map.of("text", "甲的亲属")), "private", user);
+        ExtractReview review = extract.listReviews(reviewer()).stream()
+            .filter(item -> "PersonRelation".equals(item.type()) && "pending".equals(item.status()))
+            .findFirst()
+            .orElseThrow();
+        extract.approve(review.id(), reviewer(), Map.of("fromIri", left, "toIri", right));
+        RelationService relations = RelationService.open(hybrid.store, archives, hybrid.ontology);
+        assertEquals(1, relations.listByPerson(left).size());
+        assertEquals(right, relations.listByPerson(left).get(0).toIri());
+        assertEquals(1, relations.listByPerson(right).size());
+        assertEquals(2, archives.subjectCount());
+    }
+
+    @Test
+    void unmatchedCommunicationReviewApprovesWithConfirmedExistingIris() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        String left = archives.create("Person", Map.of(
+            "https://schema.org/name", "甲",
+            "https://schema.org/email", "jia@example.com"), user);
+        String right = archives.create("Person", Map.of(
+            "https://schema.org/name", "乙",
+            "https://schema.org/email", "yi@example.com"), user);
+        ExtractService extract = extractWithCatalog(request -> """
+            {"persons":[{"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/email","value":"jia@example.com","confidence":0.99,"evidence":"mail"}
+            ]}],"organizations":[],"relations":[],"personRelations":[],
+            "communications":[{"subjectPersonIndex":0,"peerIdentity":{"email":"nobody@example.com"},"channel":"email","occurredAt":"2026-12-01T10:15:00Z","confidence":0.97,"evidence":"邮件"}],
+            "unaligned":[]}
+            """);
+        extract.importStructured(List.of(Map.of("text", "甲给陌生人发邮件")), "private", user);
+        ExtractReview review = extract.listReviews(reviewer()).stream()
+            .filter(item -> "Communication".equals(item.type()) && "pending".equals(item.status()))
+            .findFirst()
+            .orElseThrow();
+        extract.approve(review.id(), reviewer(), Map.of("subjectIri", left, "peerIri", right));
+        CommunicationService communications = CommunicationService.open(hybrid.store, archives, hybrid.ontology);
+        assertEquals(1, communications.listByPerson(left).size());
+        assertEquals(right, communications.listByPerson(left).get(0).peerIri());
+        assertEquals(1, communications.listByPerson(right).size());
+        assertEquals(2, archives.subjectCount());
+    }
+
+    @Test
+    void confirmingMissingOrNonPersonIriIsRejected() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        String left = archives.create("Person", Map.of(
+            "https://schema.org/name", "甲",
+            "https://schema.org/email", "jia@example.com"), user);
+        String org = archives.create("Organization", Map.of(
+            "https://schema.org/name", "某研究所"), user);
+        ExtractService extract = extractWithCatalog(request -> """
+            {"persons":[{"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/email","value":"jia@example.com","confidence":0.99,"evidence":"mail"}
+            ]}],"organizations":[],"relations":[],
+            "personRelations":[{"fromPersonIndex":0,"toIdentity":{"email":"nobody@example.com"},"type":"family","confidence":0.96,"evidence":"亲属"}],
+            "communications":[],"unaligned":[]}
+            """);
+        extract.importStructured(List.of(Map.of("text", "甲的亲属")), "private", user);
+        ExtractReview review = extract.listReviews(reviewer()).stream()
+            .filter(item -> "PersonRelation".equals(item.type()) && "pending".equals(item.status()))
+            .findFirst()
+            .orElseThrow();
+        RuntimeException missing = assertThrows(RuntimeException.class, () -> extract.approve(
+            review.id(), reviewer(), Map.of("fromIri", left, "toIri", "https://archive.local/id/person/missing")));
+        assertTrue(missing.getMessage().contains("existing person"));
+        RuntimeException nonPerson = assertThrows(RuntimeException.class, () -> extract.approve(
+            review.id(), reviewer(), Map.of("fromIri", left, "toIri", org)));
+        assertTrue(nonPerson.getMessage().contains("existing person"));
+        ExtractReview stillPending = extract.listReviews(reviewer()).stream()
+            .filter(item -> review.id().equals(item.id()))
+            .findFirst()
+            .orElseThrow();
+        RelationService relations = RelationService.open(hybrid.store, archives, hybrid.ontology);
+        assertEquals("pending", stillPending.status());
+        assertEquals(0, relations.listByPerson(left).size());
+        assertEquals(2, archives.subjectCount());
+    }
+
+    @Test
     void approvingUnmatchedPersonRelationFailsAndDoesNotCreatePerson() {
         ArchiveService archives = hybrid.archives;
         CurrentUser user = importer();
@@ -1673,6 +1808,90 @@ class ExtractServiceTest {
         assertEquals(1, communications.listByPerson(left).size());
         assertEquals(1, communications.listByPerson(right).size());
         assertEquals(2, archives.subjectCount());
+    }
+
+    @Test
+    void approvingPersonRelationInMultiItemBatchWritesTheSameItemPersons() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        String jia = archives.create("Person", Map.of(
+            "https://schema.org/name", "甲",
+            "https://schema.org/email", "jia@example.com"), user);
+        String yi = archives.create("Person", Map.of(
+            "https://schema.org/name", "乙",
+            "https://schema.org/email", "yi@example.com"), user);
+        String bing = archives.create("Person", Map.of(
+            "https://schema.org/name", "丙",
+            "https://schema.org/email", "bing@example.com"), user);
+        String ding = archives.create("Person", Map.of(
+            "https://schema.org/name", "丁",
+            "https://schema.org/email", "ding@example.com"), user);
+        ExtractService extract = extractWithCatalog(request -> {
+            String payload = request.payload() == null ? "" : request.payload();
+            if (payload.contains("第二组")) {
+                return """
+                    {"persons":[
+                      {"properties":[{"iri":"https://schema.org/email","value":"bing@example.com","confidence":0.99,"evidence":"mail"}]},
+                      {"properties":[{"iri":"https://schema.org/email","value":"ding@example.com","confidence":0.99,"evidence":"mail"}]}
+                    ],"organizations":[],"relations":[],
+                    "personRelations":[{"fromPersonIndex":0,"toPersonIndex":1,"type":"colleague","confidence":0.40,"evidence":"同事"}],
+                    "communications":[],"unaligned":[]}
+                    """;
+            }
+            return """
+                {"persons":[
+                  {"properties":[{"iri":"https://schema.org/email","value":"jia@example.com","confidence":0.99,"evidence":"mail"}]},
+                  {"properties":[{"iri":"https://schema.org/email","value":"yi@example.com","confidence":0.99,"evidence":"mail"}]}
+                ],"organizations":[],"relations":[],
+                "personRelations":[{"fromPersonIndex":0,"toPersonIndex":1,"type":"classmate","confidence":0.40,"evidence":"同学"}],
+                "communications":[],"unaligned":[]}
+                """;
+        });
+        extract.importStructured(List.of(
+            Map.of("text", "第一组甲乙同学"),
+            Map.of("text", "第二组丙丁同事")), "private", user);
+        List<ExtractReview> pendingRelations = extract.listReviews(reviewer()).stream()
+            .filter(item -> "PersonRelation".equals(item.type()) && "pending".equals(item.status()))
+            .toList();
+        assertEquals(2, pendingRelations.size());
+        assertTrue(extract.listReviews(reviewer()).stream()
+            .filter(item -> "Person".equals(item.type()) && "pending".equals(item.status()))
+            .count() >= 4);
+        for (ExtractReview review : pendingRelations) {
+            Object fromIri = review.candidate().get("fromIri");
+            Object toIri = review.candidate().get("toIri");
+            assertTrue(fromIri == null || String.valueOf(fromIri).isBlank() || "null".equals(String.valueOf(fromIri)));
+            assertTrue(toIri == null || String.valueOf(toIri).isBlank() || "null".equals(String.valueOf(toIri)));
+            extract.approve(review.id(), reviewer());
+        }
+        RelationService relations = RelationService.open(hybrid.store, archives, hybrid.ontology);
+        assertEquals(1, relations.listByPerson(jia).size());
+        assertEquals(yi, relations.listByPerson(jia).get(0).toIri());
+        assertEquals("classmate", relations.listByPerson(jia).get(0).type());
+        assertEquals(1, relations.listByPerson(yi).size());
+        assertEquals(1, relations.listByPerson(bing).size());
+        assertEquals(ding, relations.listByPerson(bing).get(0).toIri());
+        assertEquals("colleague", relations.listByPerson(bing).get(0).type());
+        assertEquals(1, relations.listByPerson(ding).size());
+        assertEquals(4, archives.subjectCount());
+    }
+
+    @Test
+    void extractPromptIncludesRelationTypesAndChannels() {
+        List<ExtractCall> captured = new ArrayList<>();
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
+            captured.add(request);
+            return """
+                {"persons":[{"properties":[
+                  {"iri":"https://schema.org/name","value":"丁","confidence":0.99,"evidence":"丁"},
+                  {"iri":"https://schema.org/email","value":"ding@example.com","confidence":0.99,"evidence":"mail"}
+                ]}],"organizations":[],"relations":[],"unaligned":[]}
+                """;
+        }, hybrid.store);
+        extract.importStructured(List.of(Map.of("text", "丁 ding@example.com")), "private", importer());
+        assertEquals(1, captured.size());
+        assertTrue(captured.get(0).relationTypes().stream().anyMatch(item -> "colleague".equals(item.get("code"))));
+        assertTrue(captured.get(0).communicationChannels().stream().anyMatch(item -> "call".equals(item.get("code"))));
     }
 
     @Test
