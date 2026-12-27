@@ -1257,7 +1257,10 @@ public class ExtractService {
             Object toIri = firstNonBlank(candidate.get("toIri"), alignReviewedPerson(
                 candidate, "toPersonIndex", "toIdentity", batchId, user));
             Object relationType = candidate.get("type");
-            if (fromIri == null || toIri == null || relationType == null || relationService == null) {
+            if (!isExistingPerson(fromIri) || !isExistingPerson(toIri)) {
+                throw new IllegalArgumentException("person relation endpoints must be existing persons");
+            }
+            if (relationType == null || relationService == null) {
                 throw new IllegalArgumentException("review candidate has no values");
             }
             double confidence = candidate.get("confidence") instanceof Number number
@@ -1275,6 +1278,46 @@ public class ExtractService {
             candidate.put("fromIri", String.valueOf(fromIri));
             candidate.put("toIri", String.valueOf(toIri));
             return String.valueOf(fromIri);
+        }
+        if ("Communication".equals(type)) {
+            Object subjectIri = firstNonBlank(candidate.get("subjectIri"), alignReviewedPerson(
+                candidate, "subjectPersonIndex", "subjectIdentity", batchId, user));
+            Object peerIri = firstNonBlank(candidate.get("peerIri"), alignReviewedPerson(
+                candidate, "peerPersonIndex", "peerIdentity", batchId, user));
+            if (!isExistingPerson(subjectIri) || !isExistingPerson(peerIri)) {
+                throw new IllegalArgumentException("communication endpoints must be existing persons");
+            }
+            if (communicationService == null) {
+                throw new IllegalArgumentException("review candidate has no values");
+            }
+            Instant occurredAt = parseOccurredAt(stringOrNull(candidate.get("occurredAt")));
+            String direction = stringOrNull(candidate.get("direction"));
+            if (direction == null || direction.isBlank()) {
+                direction = "unknown";
+            }
+            String eventId = stringOrNull(candidate.get("id"));
+            if (eventId == null || eventId.isBlank()) {
+                eventId = UUID.randomUUID().toString();
+            }
+            double confidence = candidate.get("confidence") instanceof Number number
+                ? number.doubleValue() : threshold;
+            communicationService.write(new CommunicationEvent(
+                eventId,
+                String.valueOf(subjectIri),
+                String.valueOf(peerIri),
+                stringOrNull(candidate.get("channel")),
+                occurredAt,
+                direction,
+                integerOrNull(candidate.get("durationSeconds")),
+                integerOrNull(candidate.get("size")),
+                layer,
+                "private".equals(layer) ? user.userId() : null,
+                confidence,
+                batchId));
+            candidate.put("id", eventId);
+            candidate.put("subjectIri", String.valueOf(subjectIri));
+            candidate.put("peerIri", String.valueOf(peerIri));
+            return String.valueOf(subjectIri);
         }
         Map<String, Object> values = reviewValues(type, candidate);
         if (values.isEmpty()) {
@@ -1628,6 +1671,10 @@ public class ExtractService {
             if (reviewed != null) {
                 return reviewed;
             }
+            String existing = resolveExistingBatchPersonIri(candidate, indexKey, batchId);
+            if (existing != null) {
+                return existing;
+            }
         }
         Object identity = candidate.get(identityKey);
         if (identity instanceof Map<?, ?> map) {
@@ -1638,6 +1685,60 @@ public class ExtractService {
             return alignPersonIdentity(values, user);
         }
         return null;
+    }
+
+    private String resolveExistingBatchPersonIri(Map<String, Object> candidate, String indexKey, String batchId) {
+        Object index = candidate.get(indexKey);
+        if (index == null) {
+            return null;
+        }
+        Object relationBatchId = firstNonBlank(candidate.get("batchId"), batchId);
+        for (ReviewRecord review : reviews.values()) {
+            if (!"Person".equals(review.type)) {
+                continue;
+            }
+            if (relationBatchId != null && !String.valueOf(relationBatchId).equals(review.batchId)) {
+                continue;
+            }
+            Object reviewIndex = review.candidate.get("index");
+            if (reviewIndex == null || !String.valueOf(index).equals(String.valueOf(reviewIndex))) {
+                continue;
+            }
+            Object iri = firstNonBlank(review.candidate.get("approvedIri"), review.candidate.get("existingIri"));
+            if (iri != null && isExistingPerson(iri)) {
+                return String.valueOf(iri);
+            }
+        }
+        return null;
+    }
+
+    private boolean isExistingPerson(Object iri) {
+        if (iri == null) {
+            return false;
+        }
+        String value = String.valueOf(iri);
+        if (value.isBlank() || "null".equals(value)) {
+            return false;
+        }
+        return archiveService.hasSubject(value) && "Person".equals(archiveService.subjectType(value));
+    }
+
+    private static Integer integerOrNull(Object raw) {
+        if (raw instanceof Number number) {
+            return number.intValue();
+        }
+        if (raw == null) {
+            return null;
+        }
+        String text = String.valueOf(raw).trim();
+        if (text.isEmpty() || "null".equals(text)) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private List<Map<String, Object>> readUnaligned(JsonNode node) {

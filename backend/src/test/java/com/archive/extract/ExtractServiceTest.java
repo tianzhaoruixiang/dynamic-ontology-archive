@@ -1577,7 +1577,8 @@ class ExtractServiceTest {
             .filter(item -> "PersonRelation".equals(item.type()) && "pending".equals(item.status()))
             .findFirst()
             .orElseThrow();
-        assertThrows(RuntimeException.class, () -> extract.approve(review.id(), reviewer()));
+        RuntimeException error = assertThrows(RuntimeException.class, () -> extract.approve(review.id(), reviewer()));
+        assertTrue(error.getMessage().contains("existing persons"));
         ExtractReview stillPending = extract.listReviews(reviewer()).stream()
             .filter(item -> review.id().equals(item.id()))
             .findFirst()
@@ -1608,7 +1609,8 @@ class ExtractServiceTest {
             .filter(item -> "Communication".equals(item.type()) && "pending".equals(item.status()))
             .findFirst()
             .orElseThrow();
-        assertThrows(RuntimeException.class, () -> extract.approve(review.id(), reviewer()));
+        RuntimeException error = assertThrows(RuntimeException.class, () -> extract.approve(review.id(), reviewer()));
+        assertTrue(error.getMessage().contains("existing persons"));
         ExtractReview stillPending = extract.listReviews(reviewer()).stream()
             .filter(item -> review.id().equals(item.id()))
             .findFirst()
