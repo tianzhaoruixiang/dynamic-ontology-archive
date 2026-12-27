@@ -79,6 +79,29 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+start_postgres() {
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "docker is required to start PostgreSQL" >&2
+    return 1
+  fi
+  if port_taken 5432; then
+    echo "postgres already listening on 5432; skip starting a second instance"
+    return 0
+  fi
+  echo "starting postgres on 5432"
+  docker compose -f "$ROOT/docker-compose.yaml" up -d postgres
+  local i
+  for i in $(seq 1 60); do
+    if docker compose -f "$ROOT/docker-compose.yaml" exec -T postgres pg_isready -U archive -d archive >/dev/null 2>&1; then
+      echo "postgres is ready"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "postgres did not become ready" >&2
+  return 1
+}
+
 start_minio() {
   if ! command -v docker >/dev/null 2>&1; then
     echo "docker is required to start MinIO for avatar storage" >&2
@@ -177,6 +200,7 @@ start_frontend() {
   wait_http "http://127.0.0.1:5173/" "frontend"
 }
 
+start_postgres
 start_minio
 start_platform_mocks
 start_qianxun_mocks
@@ -190,6 +214,7 @@ Local stack is up.
   Backend:         http://127.0.0.1:8080
   platform-mocks:  http://127.0.0.1:11010
   qianxun-mocks:   http://127.0.0.1:18080
+  PostgreSQL:      127.0.0.1:5432
   MinIO:           http://127.0.0.1:9000
   MinIO console:   http://127.0.0.1:9001
   Logs:            $LOG_DIR

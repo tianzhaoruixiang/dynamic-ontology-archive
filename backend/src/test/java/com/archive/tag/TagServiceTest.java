@@ -17,6 +17,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TagServiceTest {
+
+    private com.archive.store.HybridServices hybrid;
+
+    @org.junit.jupiter.api.BeforeEach
+    void openHybridStore() {
+        hybrid = com.archive.store.HybridServices.open();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void closeHybridStore() {
+        if (hybrid != null) {
+            hybrid.close();
+        }
+    }
+
     private final CurrentUser zhangsan = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:read"));
     private final CurrentUser lisi = new CurrentUser(3, "lisi", "李四", 10002, List.of("PM"), Set.of("archive:read"));
     private final CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
@@ -24,7 +39,7 @@ class TagServiceTest {
 
     @Test
     void newTagIsOwnerOnlyUntilGranted() {
-        TagService tags = TagService.inMemory();
+        TagService tags = hybrid.tags;
         CurrentUser zhangsan = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:read"));
         CurrentUser lisi = new CurrentUser(3, "lisi", "李四", 10002, List.of("PM"), Set.of("archive:read"));
         Tag tag = tags.create("重点关注", zhangsan);
@@ -36,7 +51,7 @@ class TagServiceTest {
 
     @Test
     void adminSeesUnauthorizedTags() {
-        TagService tags = TagService.inMemory();
+        TagService tags = hybrid.tags;
         Tag tag = tags.create("内部观察", zhangsan);
         assertTrue(tags.canSee(tag.id(), admin));
         assertFalse(tags.canSee(tag.id(), lisi));
@@ -44,7 +59,7 @@ class TagServiceTest {
 
     @Test
     void grantsToDepartmentRoleAndUserGroupMakeTagVisible() {
-        TagService tags = TagService.inMemory();
+        TagService tags = hybrid.tags;
         CurrentUser sameDept = new CurrentUser(5, "deptpeer", "同部门", 10001, List.of("QA"), Set.of("archive:read"));
         CurrentUser sameRole = new CurrentUser(6, "devpeer", "同角色", 10009, List.of("DEV"), Set.of("archive:read"));
         CurrentUser grouped = new CurrentUser(
@@ -68,7 +83,7 @@ class TagServiceTest {
 
     @Test
     void tagManageCanGrantAnyTag() {
-        TagService tags = TagService.inMemory();
+        TagService tags = hybrid.tags;
         Tag tag = tags.create("待授权", zhangsan);
         tags.grant(tag.id(), "user", "3", tagManager);
         assertTrue(tags.canSee(tag.id(), lisi));
@@ -76,7 +91,7 @@ class TagServiceTest {
 
     @Test
     void nonOwnerWithoutTagManageCannotGrant() {
-        TagService tags = TagService.inMemory();
+        TagService tags = hybrid.tags;
         Tag tag = tags.create("私有标签", zhangsan);
         assertThrows(TagForbiddenException.class, () -> tags.grant(tag.id(), "user", "3", lisi));
         assertFalse(tags.canSee(tag.id(), lisi));
@@ -84,7 +99,7 @@ class TagServiceTest {
 
     @Test
     void tagListHidesUnauthorizedTags() {
-        TagService tags = TagService.inMemory();
+        TagService tags = hybrid.tags;
         Tag owned = tags.create("仅张三", zhangsan);
         tags.create("仅李四", lisi);
         List<Tag> zhangsanList = tags.listVisible(zhangsan);
@@ -102,7 +117,7 @@ class TagServiceTest {
         );
         CurrentUser owner = client.loginVerify("mock-tgt-zhangsan", "2", "zhangsan");
         CurrentUser grouped = client.loginVerify("mock-tgt-lisi", "3", "lisi");
-        TagService tags = TagService.inMemory();
+        TagService tags = hybrid.tags;
         Tag tag = tags.create("产品组可见", owner);
         assertFalse(tags.canSee(tag.id(), grouped));
         tags.grant(tag.id(), "userGroup", "3", owner);
@@ -112,8 +127,8 @@ class TagServiceTest {
 
     @Test
     void adminViewingUnauthorizedTagWritesAudit() {
-        ArchiveService archives = ArchiveService.inMemory();
-        TagService tags = TagService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
         Tag tag = tags.create("仅张三", zhangsan);
         tags.tagArchive(iri, tag.id(), "public", zhangsan);
@@ -136,8 +151,8 @@ class TagServiceTest {
 
     @Test
     void privateLayerTaggingRequiresOwnedPrivateLayer() {
-        ArchiveService archives = ArchiveService.inMemory();
-        TagService tags = TagService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
         Tag tag = tags.create("李四私有", lisi);
         assertThrows(RuntimeException.class, () -> tags.tagArchive(iri, tag.id(), "private", lisi));
@@ -148,8 +163,8 @@ class TagServiceTest {
 
     @Test
     void archiveDetailTagsRequireTagAndLayerVisibility() {
-        ArchiveService archives = ArchiveService.inMemory();
-        TagService tags = TagService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
         archives.putPrivate(iri, java.util.Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
 
@@ -171,8 +186,8 @@ class TagServiceTest {
 
     @Test
     void adminDeleteRemovesOnlyTheSpecifiedPrivateAssignment() {
-        ArchiveService archives = ArchiveService.inMemory();
-        TagService tags = TagService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
         archives.putPrivate(iri, java.util.Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
         archives.putPrivate(iri, java.util.Map.of("https://schema.org/telephone", "13900000000"), lisi);
@@ -192,8 +207,8 @@ class TagServiceTest {
 
     @Test
     void cannotTagInvisibleArchiveOrUnauthorizedTag() {
-        ArchiveService archives = ArchiveService.inMemory();
-        TagService tags = TagService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
         Tag ownerTag = tags.create("张三标签", zhangsan);
         assertThrows(RuntimeException.class, () -> tags.tagArchive(iri, ownerTag.id(), "public", lisi));
@@ -204,17 +219,15 @@ class TagServiceTest {
 
     @Test
     void persistedTagsSurviveReload() throws Exception {
-        Path dir = Files.createTempDirectory("archive-tags");
-        ArchiveService archives = ArchiveService.persistent(
-            com.archive.ontology.OntologyService.persistent(dir), dir);
-        TagService first = TagService.persistent(archives, dir);
+        ArchiveService archives = hybrid.archives;
+        TagService first = hybrid.tags;
         String iri = archives.create("Person", java.util.Map.of("https://schema.org/name", "赵六"), zhangsan);
         Tag tag = first.create("落盘标签", zhangsan);
         first.grant(tag.id(), "user", "3", zhangsan);
         first.tagArchive(iri, tag.id(), "public", zhangsan);
 
-        TagService second = TagService.persistent(
-            ArchiveService.persistent(com.archive.ontology.OntologyService.persistent(dir), dir), dir);
+        TagService second = TagService.open(
+            ArchiveService.open(com.archive.ontology.OntologyService.open(hybrid.store), hybrid.store), hybrid.store);
         assertTrue(second.canSee(tag.id(), lisi));
         assertEquals(1, second.visibleTags(iri, lisi).size());
         assertEquals("落盘标签", second.visibleTags(iri, lisi).get(0).name());

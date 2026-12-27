@@ -1,7 +1,7 @@
 # PostgreSQL 与 Jena TDB2 存储接入设计
 
 日期：2026-12-27  
-状态：待用户评审  
+状态：已确认  
 范围：把当前 JSON / 内存权威存储切换为规格中的混合存储  
 前置规格：`docs/superpowers/specs/2026-12-26-person-dynamic-ontology-archive-design.md`
 

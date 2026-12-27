@@ -33,6 +33,22 @@ services:
       retries: 12
       start_period: 5s
 
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: archive
+      POSTGRES_USER: archive
+      POSTGRES_PASSWORD: archive
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U archive -d archive"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   minio:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
@@ -48,8 +64,11 @@ services:
   backend:
     build: ./backend
     environment:
-      ARCHIVE_STORAGE: file
       ARCHIVE_DATA_DIR: /data
+      ARCHIVE_DB_URL: jdbc:postgresql://postgres:5432/archive
+      ARCHIVE_DB_USER: archive
+      ARCHIVE_DB_PASSWORD: archive
+      ARCHIVE_TDB2_PATH: /data/tdb2
       ARCHIVE_PLATFORM_BASE_URL: http://platform-mocks:11010
       ARCHIVE_PLATFORM_DEV_GRANT_ALL: "true"
       ARCHIVE_QIANXUN_BASE_URL: http://qianxun-mocks:18080
@@ -66,6 +85,8 @@ services:
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     depends_on:
+      postgres:
+        condition: service_healthy
       platform-mocks:
         condition: service_healthy
       qianxun-mocks:
@@ -90,3 +111,4 @@ services:
 volumes:
   minio-data:
   archive-data:
+  postgres-data:

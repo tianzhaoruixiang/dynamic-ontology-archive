@@ -14,19 +14,37 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AgentAssistServiceTest {
+
+    private com.archive.store.HybridServices hybrid;
+
+    @org.junit.jupiter.api.BeforeEach
+    void openHybridStore() {
+        hybrid = com.archive.store.HybridServices.open();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void closeHybridStore() {
+        if (hybrid != null) {
+            hybrid.close();
+        }
+    }
+
     private final CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
 
     @Test
     void ontologySuggestReturnsSuggestionsWithoutPublishing() {
-        OntologyService ontology = OntologyService.loadDefault();
+        OntologyService ontology = hybrid.ontology;
         String version = ontology.uiSchema("Person").version();
-        ExtractService extract = ExtractService.inMemory(request -> "{}");
-        TaggingJob job = TaggingJob.inMemory(
-            new com.archive.archive.ArchiveService(ontology),
-            com.archive.tag.TagService.inMemory(new com.archive.archive.ArchiveService(ontology)),
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> "{}", hybrid.store);
+        TaggingJob job = TaggingJob.open(
+            hybrid.archives,
+            hybrid.tags,
             call -> "{\"tags\":[]}",
             admin,
-            0.90);
+            0.90,
+            2,
+            10_000,
+            hybrid.store);
         AgentAssistService assist = new AgentAssistService(
             ontology,
             extract,
@@ -44,11 +62,11 @@ class AgentAssistServiceTest {
 
     @Test
     void ontologyExpertFailureDoesNotFallback() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ExtractService extract = ExtractService.inMemory(request -> "{}");
-        var archives = new com.archive.archive.ArchiveService(ontology);
-        TaggingJob job = TaggingJob.inMemory(
-            archives, com.archive.tag.TagService.inMemory(archives), call -> "{\"tags\":[]}", admin, 0.90);
+        OntologyService ontology = hybrid.ontology;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> "{}", hybrid.store);
+        var archives = hybrid.archives;
+        TaggingJob job = TaggingJob.open(
+            archives, hybrid.tags, call -> "{\"tags\":[]}", admin, 0.90, 2, 10_000, hybrid.store);
         AgentAssistService assist = new AgentAssistService(
             ontology, extract, job,
             (userId, prompt) -> {
@@ -61,19 +79,19 @@ class AgentAssistServiceTest {
 
     @Test
     void reviewAssistReturnsSuggestionWithoutApproving() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ExtractService extract = ExtractService.inMemory(request -> """
+        OntologyService ontology = hybrid.ontology;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.40,"evidence":"赵六"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
-            """);
+            """, hybrid.store);
         extract.importStructured(List.of(java.util.Map.of("text", "赵六")), "private", admin);
         var reviews = extract.listReviews(admin);
         assertFalse(reviews.isEmpty());
         String reviewId = reviews.get(0).id();
-        var archives = new com.archive.archive.ArchiveService(ontology);
-        TaggingJob job = TaggingJob.inMemory(
-            archives, com.archive.tag.TagService.inMemory(archives), call -> "{\"tags\":[]}", admin, 0.90);
+        var archives = hybrid.archives;
+        TaggingJob job = TaggingJob.open(
+            archives, hybrid.tags, call -> "{\"tags\":[]}", admin, 0.90, 2, 10_000, hybrid.store);
         AgentAssistService assist = new AgentAssistService(
             ontology, extract, job,
             (userId, prompt) -> "{\"suggestions\":[]}",

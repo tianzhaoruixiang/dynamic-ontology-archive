@@ -5,7 +5,9 @@ import com.archive.ontology.OntologyService;
 import com.archive.platform.PlatformClient;
 import com.archive.qianxun.LlmProperties;
 import com.archive.qianxun.QianxunClient;
+import com.archive.qianxun.QianxunExtractExpert;
 import com.archive.qianxun.QianxunProperties;
+import com.archive.store.HybridStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -21,22 +23,33 @@ public class ExtractConfig {
         return new QianxunClient(properties);
     }
 
-    @Bean
+    @Bean(destroyMethod = "shutdown")
     public ExtractService extractService(
             OntologyService ontologyService,
             ArchiveService archiveService,
             QianxunClient qianxunClient,
             LlmProperties llmProperties,
             PlatformClient platformClient,
-            @Value("${archive.storage:memory}") String storage,
+            HybridStore hybridStore,
             @Value("${archive.data-dir:./data}") String dataDir,
             @Value("${archive.extract.concurrency:2}") int concurrency,
             @Value("${archive.extract.rate-per-minute:60}") int ratePerMinute,
             @Value("${archive.extract.max-retries:1}") int maxRetries,
             @Value("${archive.extract.queue-capacity:100000}") int queueCapacity) {
-        boolean persistent = "file".equalsIgnoreCase(storage);
-        return ExtractService.fromQianxun(
-            ontologyService, archiveService, qianxunClient, platformClient, Path.of(dataDir), persistent,
-            concurrency, ratePerMinute, maxRetries, queueCapacity, llmProperties);
+        QianxunExtractExpert qianxunExpert = new QianxunExtractExpert(qianxunClient);
+        FallbackExtractExpert extractExpert = new FallbackExtractExpert(qianxunClient, llmProperties);
+        return ExtractService.open(
+            ontologyService,
+            archiveService,
+            extractExpert,
+            qianxunExpert,
+            platformClient,
+            hybridStore,
+            Path.of(dataDir).resolve("uploads"),
+            qianxunClient.properties().getAutoIngestThreshold(),
+            concurrency,
+            ratePerMinute,
+            maxRetries,
+            queueCapacity);
     }
 }

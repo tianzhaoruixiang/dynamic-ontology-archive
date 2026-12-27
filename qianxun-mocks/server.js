@@ -3,6 +3,7 @@
 const express = require('express')
 const cors = require('cors')
 const multer = require('multer')
+const zlib = require('zlib')
 
 const PORT = Number(process.env.PORT || 18080)
 const upload = multer({ storage: multer.memoryStorage() })
@@ -36,7 +37,8 @@ app.post('/QianXunService/data/files/upload', upload.single('file'), (req, res) 
   files.set(fileId, {
     userId,
     filename: file.originalname,
-    content: file.buffer.toString('utf8')
+    buffer: file.buffer,
+    content: fileText(file.originalname, file.buffer)
   })
   res.json({ code: 0, data: { fileId, id: fileId, filename: file.originalname }, message: 'success' })
 })
@@ -99,6 +101,47 @@ function completion(model, content) {
   }
 }
 
+function readZipEntry(buffer, entryName) {
+  let offset = 0
+  while (offset + 30 <= buffer.length) {
+    if (buffer.readUInt32LE(offset) !== 0x04034b50) {
+      break
+    }
+    const flags = buffer.readUInt16LE(offset + 6)
+    const method = buffer.readUInt16LE(offset + 8)
+    let compSize = buffer.readUInt32LE(offset + 18)
+    const nameLen = buffer.readUInt16LE(offset + 26)
+    const extraLen = buffer.readUInt16LE(offset + 28)
+    const name = buffer.slice(offset + 30, offset + 30 + nameLen).toString('utf8')
+    const dataStart = offset + 30 + nameLen + extraLen
+    if ((flags & 0x8) !== 0 && compSize === 0) {
+      return null
+    }
+    const data = buffer.slice(dataStart, dataStart + compSize)
+    if (name === entryName) {
+      if (method === 0) {
+        return data
+      }
+      if (method === 8) {
+        return zlib.inflateRawSync(data)
+      }
+      return null
+    }
+    offset = dataStart + compSize
+  }
+  return null
+}
+
+function fileText(filename, buffer) {
+  if (/\.docx$/i.test(filename || '')) {
+    const xml = readZipEntry(buffer, 'word/document.xml')
+    if (xml) {
+      return xml.toString('utf8').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim()
+    }
+  }
+  return buffer.toString('utf8')
+}
+
 function extractSource(prompt) {
   const fileMatch = prompt.match(/"fileId"\s*:\s*"([^"]+)"/)
   if (fileMatch && files.has(fileMatch[1])) {
@@ -114,7 +157,7 @@ function extractSource(prompt) {
 }
 
 function personNameFrom(source) {
-  const stop = new Set(['简历', '人物', '档案', '机构', '任职', '验收', '显示', '附加', '基本', '信息', '联系', '方式', '抽取', '导入'])
+  const stop = new Set(['简历', '人物', '档案', '机构', '任职', '验收', '显示', '附加', '基本', '信息', '联系', '方式', '抽取', '导入', '姓名', '性别', '电话', '邮箱', '职务', '个人', '简介', '工作', '经历', '教育', '专业', '技能', '出生', '日期'])
   const matches = source.match(/[\u4e00-\u9fa5]{2,4}/g) || []
   return matches.find((item) => !stop.has(item)) || null
 }
@@ -124,7 +167,8 @@ function extractFromPrompt(prompt) {
   const emailMatch = source.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)
   const phoneMatch = source.match(/(?<!\d)1\d{10}(?!\d)/)
   const nameMatch = personNameFrom(source)
-  const orgMatch = source.match(/(?:任职于|就职于|毕业于)?([\u4e00-\u9fa5A-Za-z0-9]{2,16}(?:机构|公司|大学|研究所|集团))/)
+  const orgMatch = source.match(/(?:任职于|就职于)([\u4e00-\u9fa5A-Za-z0-9]{2,16}(?:机构|公司|大学|研究所|集团))/)
+    || source.match(/([\u4e00-\u9fa5A-Za-z0-9]{2,16}(?:机构|公司|大学|研究所|集团))/)
   const persons = []
   const organizations = []
   const relations = []

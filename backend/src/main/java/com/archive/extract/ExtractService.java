@@ -2,6 +2,8 @@ package com.archive.extract;
 
 import com.archive.archive.ArchiveService;
 import com.archive.ontology.OntologyService;
+import com.archive.store.HybridStore;
+import com.archive.store.PostgresTaskRepository;
 import com.archive.ontology.UiProperty;
 import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
@@ -47,6 +49,8 @@ public class ExtractService {
     private final double threshold;
     private final Path storeFile;
     private final Path uploadDir;
+    private HybridStore hybridStore;
+    private PostgresTaskRepository taskRepository;
     private final ObjectMapper mapper;
     private final Map<String, BatchRecord> batches = new ConcurrentHashMap<>();
     private final Map<String, TaskRecord> tasks = new ConcurrentHashMap<>();
@@ -136,6 +140,59 @@ public class ExtractService {
         return new ExtractService(
             ontology, new ArchiveService(ontology), expert, null, null, 0.90, null, null,
             concurrency, ratePerMinute, maxRetries, queueCapacity);
+    }
+
+    public static ExtractService open(
+            OntologyService ontology,
+            ArchiveService archives,
+            ExtractExpert expert,
+            HybridStore store) {
+        ExtractService service = new ExtractService(
+            ontology, archives, expert, null, null, 0.90, null, null);
+        service.hybridStore = store;
+        service.taskRepository = new PostgresTaskRepository(store.jdbc());
+        service.load();
+        return service;
+    }
+
+    public static ExtractService open(
+            OntologyService ontology,
+            ArchiveService archives,
+            ExtractExpert expert,
+            HybridStore store,
+            int concurrency,
+            int ratePerMinute,
+            int maxRetries,
+            int queueCapacity) {
+        ExtractService service = new ExtractService(
+            ontology, archives, expert, null, null, 0.90, null, null,
+            concurrency, ratePerMinute, maxRetries, queueCapacity);
+        service.hybridStore = store;
+        service.taskRepository = new PostgresTaskRepository(store.jdbc());
+        service.load();
+        return service;
+    }
+
+    public static ExtractService open(
+            OntologyService ontology,
+            ArchiveService archives,
+            ExtractExpert expert,
+            QianxunExtractExpert qianxunExpert,
+            PlatformClient platformClient,
+            HybridStore store,
+            Path uploadDir,
+            double threshold,
+            int concurrency,
+            int ratePerMinute,
+            int maxRetries,
+            int queueCapacity) {
+        ExtractService service = new ExtractService(
+            ontology, archives, expert, qianxunExpert, platformClient, threshold, null, uploadDir,
+            concurrency, ratePerMinute, maxRetries, queueCapacity);
+        service.hybridStore = store;
+        service.taskRepository = new PostgresTaskRepository(store.jdbc());
+        service.load();
+        return service;
     }
 
     public static ExtractService persistent(
@@ -753,7 +810,21 @@ public class ExtractService {
                 continue;
             }
             hasIdentity = true;
-            List<String> matches = archiveService.findIrisByProperty(type, key, value, user);
+            List<String> matches = archiveService.findByAlignment(type, key, String.valueOf(value));
+            if (matches.isEmpty()) {
+                matches = archiveService.findIrisByProperty(type, key, value, user);
+            } else {
+                matches = matches.stream()
+                    .filter(iri -> {
+                        try {
+                            archiveService.getVisible(iri, user);
+                            return true;
+                        } catch (RuntimeException ex) {
+                            return false;
+                        }
+                    })
+                    .toList();
+            }
             if (matches.size() > 1) {
                 return Alignment.review("multiple alignment candidates");
             }
@@ -957,9 +1028,36 @@ public class ExtractService {
         try {
             Files.createDirectories(uploadDir);
             Path target = uploadDir.resolve(batchId + "-" + filename.replace('/', '_'));
-            Files.write(target, content == null ? new byte[0] : content);
+            byte[] bytes = content == null ? new byte[0] : content;
+            Files.write(target, bytes);
+            if (taskRepository != null) {
+                BatchRecord batch = batches.get(batchId);
+                long owner = batch == null ? 0L : batch.ownerUserId;
+                String sha256 = sha256(bytes);
+                taskRepository.saveSourceDocument(
+                    batchId + "-" + filename.replace('/', '_'),
+                    batchId,
+                    owner,
+                    target.toString(),
+                    sha256,
+                    null);
+            }
         } catch (IOException ex) {
             throw new ExtractExpertException("failed to persist upload: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static String sha256(byte[] content) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hashed = digest.digest(content);
+            StringBuilder hex = new StringBuilder();
+            for (byte item : hashed) {
+                hex.append(String.format("%02x", item));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
         }
     }
 
@@ -1213,6 +1311,9 @@ public class ExtractService {
                 if (!typeValid(definition, value)) {
                     continue;
                 }
+                if (values.containsKey(iri)) {
+                    continue;
+                }
                 putValue(values, iri, value, true);
             }
         }
@@ -1232,15 +1333,27 @@ public class ExtractService {
     }
 
     private synchronized void persistMeta() {
+        StoreSnapshot snapshot = new StoreSnapshot();
+        snapshot.batches = new ArrayList<>(batches.values());
+        snapshot.tasks = new ArrayList<>(tasks.values());
+        snapshot.reviews = new ArrayList<>(reviews.values());
+        snapshot.items = new ArrayList<>();
+        for (List<ItemRecord> batchItems : items.values()) {
+            snapshot.items.addAll(batchItems);
+        }
+        if (taskRepository != null) {
+            try {
+                taskRepository.saveSnapshot("extract-snapshot", "active", mapper.writeValueAsString(snapshot));
+            } catch (Exception ex) {
+                throw new IllegalStateException("failed to persist extract store: " + ex.getMessage(), ex);
+            }
+            return;
+        }
         if (storeFile == null) {
             return;
         }
         try {
             Files.createDirectories(storeFile.getParent());
-            StoreSnapshot snapshot = new StoreSnapshot();
-            snapshot.batches = new ArrayList<>(batches.values());
-            snapshot.tasks = new ArrayList<>(tasks.values());
-            snapshot.reviews = new ArrayList<>(reviews.values());
             Path temp = storeFile.resolveSibling(storeFile.getFileName() + ".tmp");
             mapper.writeValue(temp.toFile(), snapshot);
             atomicReplace(temp, storeFile);
@@ -1250,6 +1363,10 @@ public class ExtractService {
     }
 
     private synchronized void persistItem(ItemRecord item) {
+        if (taskRepository != null) {
+            persistMeta();
+            return;
+        }
         if (storeFile == null || item == null) {
             return;
         }
@@ -1324,12 +1441,40 @@ public class ExtractService {
         }
     }
 
+    public synchronized void reloadFromStore() {
+        batches.clear();
+        tasks.clear();
+        reviews.clear();
+        items.clear();
+        load();
+    }
+
     private void load() {
+        if (taskRepository != null) {
+            String json = taskRepository.loadSnapshot("extract-snapshot");
+            if (json == null || json.isBlank()) {
+                return;
+            }
+            try {
+                applySnapshot(mapper.readValue(json, StoreSnapshot.class));
+            } catch (IOException ex) {
+                throw new IllegalStateException("failed to load extract store: " + ex.getMessage(), ex);
+            }
+            return;
+        }
         if (storeFile == null || !Files.exists(storeFile)) {
             return;
         }
         try {
             StoreSnapshot snapshot = mapper.readValue(storeFile.toFile(), StoreSnapshot.class);
+            applySnapshot(snapshot);
+        } catch (IOException ex) {
+            throw new IllegalStateException("failed to load extract store: " + ex.getMessage(), ex);
+        }
+    }
+
+    private void applySnapshot(StoreSnapshot snapshot) throws IOException {
+        try {
             batches.clear();
             tasks.clear();
             reviews.clear();

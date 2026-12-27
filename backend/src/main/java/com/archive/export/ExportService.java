@@ -9,6 +9,8 @@ import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
 import com.archive.search.SearchPage;
 import com.archive.search.SearchService;
+import com.archive.store.HybridStore;
+import com.archive.store.PostgresTaskRepository;
 import com.archive.tag.TagService;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -39,6 +41,7 @@ public class ExportService {
     private final TagService tagService;
     private final OntologyService ontologyService;
     private final Path storeDir;
+    private PostgresTaskRepository taskRepository;
     private final ObjectMapper mapper;
     private final Map<String, JobRecord> jobs = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
@@ -84,6 +87,24 @@ public class ExportService {
         }
         return new ExportService(
             searchService, archiveService, tagService, ontologyService, dataDir.resolve("exports"));
+    }
+
+    public static ExportService open(
+            SearchService searchService,
+            ArchiveService archiveService,
+            TagService tagService,
+            OntologyService ontologyService,
+            HybridStore store,
+            Path dataDir) {
+        if (store == null) {
+            throw new IllegalArgumentException("store is required");
+        }
+        Path exportDir = dataDir == null ? null : dataDir.resolve("exports");
+        ExportService service = new ExportService(
+            searchService, archiveService, tagService, ontologyService, exportDir);
+        service.taskRepository = new PostgresTaskRepository(store.jdbc());
+        service.load();
+        return service;
     }
 
     public ExportJobView submit(Map<String, Object> request, CurrentUser user) {
@@ -240,7 +261,27 @@ public class ExportService {
         return job;
     }
 
+    public void reloadFromStore() {
+        load();
+    }
+
     private void load() {
+        if (taskRepository != null) {
+            jobs.clear();
+            try {
+                for (String json : taskRepository.loadExportJobs()) {
+                    if (json == null || json.isBlank()) {
+                        continue;
+                    }
+                    JobRecord job = mapper.readValue(json, JobRecord.class);
+                    restoreCsv(job);
+                    jobs.put(job.id, job);
+                }
+            } catch (IOException ex) {
+                throw new IllegalStateException("failed to load export store: " + ex.getMessage(), ex);
+            }
+            return;
+        }
         if (storeDir == null || !Files.exists(storeDir.resolve("jobs.json"))) {
             return;
         }
@@ -250,14 +291,7 @@ public class ExportService {
                 return;
             }
             for (JobRecord job : snapshot.jobs) {
-                Path csvFile = storeDir.resolve(job.id + ".csv");
-                if (Files.exists(csvFile)) {
-                    job.csv = Files.readAllBytes(csvFile);
-                }
-                if (!"completed".equals(job.status) && !"failed".equals(job.status)) {
-                    job.status = "failed";
-                    job.error = "export interrupted";
-                }
+                restoreCsv(job);
                 jobs.put(job.id, job);
             }
         } catch (IOException ex) {
@@ -265,7 +299,30 @@ public class ExportService {
         }
     }
 
+    private void restoreCsv(JobRecord job) throws IOException {
+        if (storeDir != null) {
+            Path csvFile = storeDir.resolve(job.id + ".csv");
+            if (Files.exists(csvFile)) {
+                job.csv = Files.readAllBytes(csvFile);
+            }
+        }
+        if (!"completed".equals(job.status) && !"failed".equals(job.status)) {
+            job.status = "failed";
+            job.error = "export interrupted";
+        }
+    }
+
     private void persistMeta() {
+        if (taskRepository != null) {
+            try {
+                for (JobRecord job : jobs.values()) {
+                    taskRepository.saveExportJob(job.id, job.ownerUserId, job.status, mapper.writeValueAsString(job));
+                }
+            } catch (IOException ex) {
+                throw new IllegalStateException("failed to persist export jobs: " + ex.getMessage(), ex);
+            }
+            return;
+        }
         if (storeDir == null) {
             return;
         }

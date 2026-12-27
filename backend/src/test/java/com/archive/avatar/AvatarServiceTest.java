@@ -16,6 +16,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AvatarServiceTest {
+
+    private com.archive.store.HybridServices hybrid;
+
+    @org.junit.jupiter.api.BeforeEach
+    void openHybridStore() {
+        hybrid = com.archive.store.HybridServices.open();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void closeHybridStore() {
+        if (hybrid != null) {
+            hybrid.close();
+        }
+    }
+
     private static final byte[] PNG = Base64.getDecoder().decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
@@ -26,8 +41,8 @@ class AvatarServiceTest {
 
     @Test
     void uploadPublicAvatarStoresObjectAndWritesImageUrl() {
-        ArchiveService archives = ArchiveService.inMemory();
-        AvatarService avatars = AvatarService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        AvatarService avatars = AvatarService.inMemory(hybrid.archives);
         String iri = archives.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
 
         AvatarUpload uploaded = avatars.upload(iri, "public", PNG, "image/png", "face.png", zhangsan);
@@ -42,8 +57,8 @@ class AvatarServiceTest {
 
     @Test
     void privateAvatarIsHiddenFromOtherUsers() {
-        ArchiveService archives = ArchiveService.inMemory();
-        AvatarService avatars = AvatarService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        AvatarService avatars = AvatarService.inMemory(hybrid.archives);
         String iri = archives.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
 
         AvatarUpload uploaded = avatars.upload(iri, "private", PNG, "image/png", "secret.png", zhangsan);
@@ -56,8 +71,8 @@ class AvatarServiceTest {
 
     @Test
     void organizationAvatarUploadIsRejected() {
-        ArchiveService archives = ArchiveService.inMemory();
-        AvatarService avatars = AvatarService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        AvatarService avatars = AvatarService.inMemory(hybrid.archives);
         String iri = archives.create("Organization", Map.of("https://schema.org/name", "某研究所"), zhangsan);
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () ->
@@ -67,8 +82,8 @@ class AvatarServiceTest {
 
     @Test
     void nonImageUploadIsRejected() {
-        ArchiveService archives = ArchiveService.inMemory();
-        AvatarService avatars = AvatarService.inMemory(archives);
+        ArchiveService archives = hybrid.archives;
+        AvatarService avatars = AvatarService.inMemory(hybrid.archives);
         String iri = archives.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
 
         assertThrows(IllegalArgumentException.class, () ->

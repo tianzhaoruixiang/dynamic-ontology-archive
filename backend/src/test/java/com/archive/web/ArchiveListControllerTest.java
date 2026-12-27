@@ -1,5 +1,7 @@
 package com.archive.web;
 
+import com.archive.HybridSpringSupport;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -20,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class ArchiveListControllerTest {
+class ArchiveListControllerTest extends HybridSpringSupport {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper objectMapper;
 

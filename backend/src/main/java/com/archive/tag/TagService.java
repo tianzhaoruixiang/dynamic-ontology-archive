@@ -2,6 +2,9 @@ package com.archive.tag;
 
 import com.archive.archive.ArchiveService;
 import com.archive.platform.CurrentUser;
+import com.archive.store.HybridStore;
+import com.archive.store.PostgresTagRepository;
+import com.archive.store.Tdb2FactStore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -31,6 +34,9 @@ public class TagService {
     private final List<TagAuditRecord> audits = new CopyOnWriteArrayList<>();
     private final Set<Suppression> suppressions = ConcurrentHashMap.newKeySet();
     private final Path storeFile;
+    private final HybridStore hybridStore;
+    private final PostgresTagRepository tagRepository;
+    private final Tdb2FactStore factStore;
     private final ObjectMapper mapper;
     private volatile Runnable changeListener = () -> {
     };
@@ -42,8 +48,15 @@ public class TagService {
     }
 
     private TagService(ArchiveService archiveService, Path storeFile) {
+        this(archiveService, storeFile, null);
+    }
+
+    private TagService(ArchiveService archiveService, Path storeFile, HybridStore hybridStore) {
         this.archiveService = archiveService;
         this.storeFile = storeFile;
+        this.hybridStore = hybridStore;
+        this.tagRepository = hybridStore == null ? null : new PostgresTagRepository(hybridStore.jdbc());
+        this.factStore = hybridStore == null ? null : new Tdb2FactStore(hybridStore.dataset());
         this.mapper = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
             .enable(SerializationFeature.INDENT_OUTPUT);
@@ -55,6 +68,24 @@ public class TagService {
 
     public static TagService inMemory(ArchiveService archiveService) {
         return new TagService(archiveService);
+    }
+
+    public static TagService open(ArchiveService archiveService, HybridStore store) {
+        if (archiveService == null) {
+            throw new IllegalArgumentException("archive service is required");
+        }
+        if (store == null) {
+            throw new IllegalArgumentException("store is required");
+        }
+        TagService service = new TagService(archiveService, null, store);
+        service.loadHybrid();
+        return service;
+    }
+
+    public synchronized void reloadFromStore() {
+        if (hybridStore != null) {
+            loadHybrid();
+        }
     }
 
     public static TagService persistent(ArchiveService archiveService, Path dataDir) {
@@ -641,6 +672,10 @@ public class TagService {
     }
 
     private void persist() {
+        if (hybridStore != null) {
+            persistHybrid();
+            return;
+        }
         if (storeFile == null) {
             return;
         }
@@ -692,7 +727,67 @@ public class TagService {
         }
     }
 
+    private void persistHybrid() {
+        List<PostgresTagRepository.GrantRow> grants = new ArrayList<>();
+        for (List<Grant> tagGrants : grantsByTag.values()) {
+            for (Grant grant : tagGrants) {
+                grants.add(new PostgresTagRepository.GrantRow(grant.tagId(), grant.subjectType(), grant.subjectId()));
+            }
+        }
+        List<PostgresTagRepository.AssignmentRow> assignmentRows = new ArrayList<>();
+        Map<String, List<Tdb2FactStore.TagAssertion>> tagsByArchive = new LinkedHashMap<>();
+        for (Assignment assignment : assignments) {
+            assignmentRows.add(new PostgresTagRepository.AssignmentRow(
+                assignment.archiveIri(), assignment.tagId(), assignment.layer(), assignment.ownerUserId(), 0L));
+            tagsByArchive.computeIfAbsent(assignment.archiveIri(), key -> new ArrayList<>())
+                .add(new Tdb2FactStore.TagAssertion(assignment.tagId(), assignment.layer(), assignment.ownerUserId()));
+        }
+        List<PostgresTagRepository.SuppressionRow> suppressionRows = new ArrayList<>();
+        for (Suppression suppression : suppressions) {
+            String tagId = tags.values().stream()
+                .filter(tag -> tag.name().equals(suppression.tagName()))
+                .map(Tag::id)
+                .findFirst()
+                .orElse(suppression.tagName());
+            suppressionRows.add(new PostgresTagRepository.SuppressionRow(
+                suppression.archiveIri(), tagId, suppression.layer(), suppression.ownerUserId()));
+        }
+        tagRepository.replaceAll(new ArrayList<>(tags.values()), grants, assignmentRows, suppressionRows);
+        for (Map.Entry<String, List<Tdb2FactStore.TagAssertion>> entry : tagsByArchive.entrySet()) {
+            factStore.replaceTags(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private void loadHybrid() {
+        tags.clear();
+        grantsByTag.clear();
+        assignments.clear();
+        suppressions.clear();
+        for (Tag tag : tagRepository.loadTags()) {
+            tags.put(tag.id(), tag);
+            grantsByTag.putIfAbsent(tag.id(), new ArrayList<>());
+        }
+        for (PostgresTagRepository.GrantRow grant : tagRepository.loadGrants()) {
+            grantsByTag.computeIfAbsent(grant.tagId(), key -> new ArrayList<>())
+                .add(new Grant(grant.tagId(), grant.principalType(), grant.principalId()));
+        }
+        for (PostgresTagRepository.AssignmentRow assignment : tagRepository.loadAssignments()) {
+            assignments.add(new Assignment(
+                assignment.archiveIri(), assignment.tagId(), assignment.layer(), assignment.ownerUserId(), false));
+        }
+        for (PostgresTagRepository.SuppressionRow suppression : tagRepository.loadSuppressions()) {
+            Tag tag = tags.get(suppression.tagId());
+            String name = tag == null ? suppression.tagId() : tag.name();
+            suppressions.add(new Suppression(
+                suppression.archiveIri(), name, suppression.layer(), suppression.ownerUserId()));
+        }
+    }
+
     private void load() {
+        if (hybridStore != null) {
+            loadHybrid();
+            return;
+        }
         if (storeFile == null || !Files.exists(storeFile)) {
             return;
         }

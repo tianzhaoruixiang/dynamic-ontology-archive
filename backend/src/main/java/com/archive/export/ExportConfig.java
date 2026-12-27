@@ -3,6 +3,7 @@ package com.archive.export;
 import com.archive.archive.ArchiveService;
 import com.archive.ontology.OntologyService;
 import com.archive.search.SearchService;
+import com.archive.store.HybridStore;
 import com.archive.tag.TagService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -18,12 +19,9 @@ public class ExportConfig {
             ArchiveService archiveService,
             TagService tagService,
             OntologyService ontologyService,
-            @Value("${archive.storage:memory}") String storage,
+            HybridStore hybridStore,
             @Value("${archive.data-dir:./data}") String dataDir) {
-        if ("file".equalsIgnoreCase(storage)) {
-            return ExportService.persistent(
-                searchService, archiveService, tagService, ontologyService, Path.of(dataDir));
-        }
-        return ExportService.inMemory(searchService, archiveService, tagService, ontologyService);
+        return ExportService.open(
+            searchService, archiveService, tagService, ontologyService, hybridStore, Path.of(dataDir));
     }
 }

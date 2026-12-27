@@ -1,6 +1,8 @@
 package com.archive.ontology;
 
 import openllet.owlapi.OpenlletReasonerFactory;
+import com.archive.store.HybridStore;
+import com.archive.store.Tdb2OntologyStore;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Property;
@@ -80,6 +82,7 @@ public class OntologyService {
     private Model draft;
     private String version;
     private Path ontologyStoreDir;
+    private Tdb2OntologyStore tdb2Store;
     private Predicate<String> factChecker = iri -> false;
     private boolean schemaOrgRepaired;
 
@@ -116,6 +119,25 @@ public class OntologyService {
             throw new OntologyException("failed to load " + DEFAULT_RESOURCE + ": " + ex.getMessage());
         }
         return new OntologyService(model);
+    }
+
+    public static OntologyService open(HybridStore store) {
+        if (store == null) {
+            throw new IllegalArgumentException("store is required");
+        }
+        Tdb2OntologyStore ontologyStore = new Tdb2OntologyStore(store.dataset());
+        Tdb2OntologyStore.OntologySnapshot snapshot = ontologyStore.loadPublished();
+        OntologyService service;
+        if (snapshot == null) {
+            service = loadDefault();
+            ontologyStore.publish(service.published, service.version);
+        } else {
+            service = new OntologyService(snapshot.model());
+            service.version = snapshot.version();
+        }
+        service.tdb2Store = ontologyStore;
+        service.persistSchemaOrgRepairIfNeeded();
+        return service;
     }
 
     public static OntologyService persistent(Path dataDir) {
@@ -162,6 +184,16 @@ public class OntologyService {
 
     public synchronized void bindFactChecker(Predicate<String> checker) {
         this.factChecker = checker == null ? iri -> false : checker;
+    }
+
+    public synchronized void resetToDefaultPublished() {
+        OntologyService fresh = loadDefault();
+        published.removeAll();
+        published.add(fresh.published);
+        draft.removeAll();
+        draft.add(published);
+        version = "1";
+        persistPublished(published, version);
     }
 
     public synchronized String publishedVersion() {
@@ -616,7 +648,15 @@ public class OntologyService {
     }
 
     private synchronized void persistSchemaOrgRepairIfNeeded() {
-        if (!schemaOrgRepaired || ontologyStoreDir == null) {
+        if (!schemaOrgRepaired) {
+            return;
+        }
+        if (tdb2Store != null) {
+            persistPublished(published, version);
+            schemaOrgRepaired = false;
+            return;
+        }
+        if (ontologyStoreDir == null) {
             return;
         }
         Path currentFile = ontologyStoreDir.resolve("current.txt");
@@ -675,6 +715,9 @@ public class OntologyService {
     }
 
     private void persistPublished(Model model, String nextVersion) {
+        if (tdb2Store != null) {
+            tdb2Store.publish(model, nextVersion);
+        }
         if (ontologyStoreDir == null) {
             return;
         }

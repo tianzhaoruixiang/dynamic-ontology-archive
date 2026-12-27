@@ -1,5 +1,7 @@
 package com.archive.web;
 
+import com.archive.HybridSpringSupport;
+
 import com.archive.archive.ArchiveAuditRecord;
 import com.archive.archive.ArchiveService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class SearchControllerTest {
+class SearchControllerTest extends HybridSpringSupport {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired ArchiveService archiveService;

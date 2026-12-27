@@ -10,17 +10,12 @@ spring:
   sql:
     init:
       schema-locations: classpath:db/schema.sql
-      mode: never
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+      mode: always
 
 archive:
   platform:
     base-url: http://127.0.0.1:11010
     dev-grant-all: true
-  storage: memory
   data-dir: ./data
   tdb2:
     path: ./data/tdb2

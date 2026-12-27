@@ -11,8 +11,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /src/target/archive-backend-0.0.1-SNAPSHOT.jar /app/app.jar
-ENV ARCHIVE_STORAGE=file \
-    ARCHIVE_DATA_DIR=/data \
+ENV ARCHIVE_DATA_DIR=/data \
+    ARCHIVE_TDB2_PATH=/data/tdb2 \
+    ARCHIVE_DB_URL=jdbc:postgresql://postgres:5432/archive \
+    ARCHIVE_DB_USER=archive \
+    ARCHIVE_DB_PASSWORD=archive \
     ARCHIVE_PLATFORM_BASE_URL=http://platform-mocks:11010 \
     ARCHIVE_QIANXUN_BASE_URL=http://qianxun-mocks:18080 \
     ARCHIVE_MINIO_ENDPOINT=http://minio:9000 \

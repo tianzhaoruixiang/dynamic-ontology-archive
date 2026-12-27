@@ -1,6 +1,6 @@
 package com.archive.archive;
 
-record ArchiveFact(
+public record ArchiveFact(
     String propertyIri,
     Object value,
     String layer,

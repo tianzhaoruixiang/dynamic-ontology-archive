@@ -8,6 +8,7 @@ import com.archive.qianxun.QianxunClient;
 import com.archive.qianxun.QianxunOntologyExpert;
 import com.archive.qianxun.QianxunReviewExpert;
 import com.archive.qianxun.QianxunTagExpert;
+import com.archive.store.HybridStore;
 import com.archive.tag.TagService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -15,7 +16,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
@@ -27,8 +27,7 @@ public class AgentConfig {
             ArchiveService archiveService,
             TagService tagService,
             QianxunClient qianxunClient,
-            @Value("${archive.storage:memory}") String storage,
-            @Value("${archive.data-dir:./data}") String dataDir,
+            HybridStore hybridStore,
             @Value("${archive.tagging.threshold:0.90}") double threshold,
             @Value("${archive.tagging.concurrency:2}") int concurrency,
             @Value("${archive.tagging.rate-per-minute:60}") int ratePerMinute,
@@ -36,11 +35,8 @@ public class AgentConfig {
         CurrentUser taskUser = new CurrentUser(
             userId, "tagging-task", "打标任务", 10000, List.of("ADMIN"), Set.of("*"));
         TagExpert expert = new QianxunTagExpert(qianxunClient);
-        TaggingJob job = "file".equalsIgnoreCase(storage)
-            ? TaggingJob.persistent(
-                archiveService, tagService, expert, taskUser, threshold, concurrency, ratePerMinute, Path.of(dataDir))
-            : new TaggingJob(
-                archiveService, tagService, expert, taskUser, threshold, concurrency, ratePerMinute, 60_000L, null);
+        TaggingJob job = TaggingJob.open(
+            archiveService, tagService, expert, taskUser, threshold, concurrency, ratePerMinute, hybridStore);
         archiveService.setSubjectChangeListener(job::markChanged);
         tagService.setSubjectChangeListener(job::markChanged);
         job.seedNeverTaggedSubjects();

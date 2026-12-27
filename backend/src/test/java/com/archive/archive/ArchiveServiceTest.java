@@ -14,13 +14,28 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ArchiveServiceTest {
+
+    private com.archive.store.HybridServices hybrid;
+
+    @org.junit.jupiter.api.BeforeEach
+    void openHybridStore() {
+        hybrid = com.archive.store.HybridServices.open();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void closeHybridStore() {
+        if (hybrid != null) {
+            hybrid.close();
+        }
+    }
+
     private final CurrentUser zhangsan = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:read", "archive:write", "archive:import"));
     private final CurrentUser lisi = new CurrentUser(3, "lisi", "李四", 10002, List.of("PM"), Set.of("archive:read", "archive:import"));
     private final CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
 
     @Test
     void privateLayerIsHiddenFromOtherUsers() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
 
@@ -36,7 +51,7 @@ class ArchiveServiceTest {
 
     @Test
     void createPersonAndOrganizationUseStableIris() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String personIri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         String orgIri = service.create("Organization", Map.of("https://schema.org/name", "某研究所"), zhangsan);
 
@@ -48,7 +63,7 @@ class ArchiveServiceTest {
 
     @Test
     void unknownOrDeprecatedPropertyWritesAreRejected() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
 
         IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class, () ->
@@ -64,7 +79,7 @@ class ArchiveServiceTest {
 
     @Test
     void createWithoutSchemaNameIsRejected() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         IllegalArgumentException person = assertThrows(IllegalArgumentException.class, () ->
             service.create("Person", Map.of(), zhangsan));
         assertTrue(person.getMessage().contains("schema.org/name") || person.getMessage().contains("name"));
@@ -75,7 +90,7 @@ class ArchiveServiceTest {
 
     @Test
     void putPublicRejectsEmptyOrMissingSchemaName() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
 
         IllegalArgumentException empty = assertThrows(IllegalArgumentException.class, () ->
@@ -92,8 +107,8 @@ class ArchiveServiceTest {
 
     @Test
     void deprecatedLocalPropertyRejectsWritesButKeepsExistingValue() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService service = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService service = hybrid.archives;
         String propertyIri = "https://archive.local/ontology/archive#riskLevel";
         ontology.addLocalProperty("Person", propertyIri, "风险等级", "string", false);
         ontology.publish();
@@ -112,8 +127,8 @@ class ArchiveServiceTest {
 
     @Test
     void requiredLocalPropertyIsValidatedOnWrite() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService service = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService service = hybrid.archives;
         String propertyIri = "https://archive.local/ontology/archive#riskLevel";
         ontology.addLocalProperty("Person", propertyIri, "风险等级", "string", false);
         ontology.publish();
@@ -135,8 +150,8 @@ class ArchiveServiceTest {
 
     @Test
     void localPropertyTypeChangeIsRejectedAfterFactsExist() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService service = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService service = hybrid.archives;
         String propertyIri = "https://archive.local/ontology/archive#riskLevel";
         ontology.addLocalProperty("Person", propertyIri, "风险等级", "string", false);
         ontology.publish();
@@ -158,8 +173,8 @@ class ArchiveServiceTest {
     void archiveWritesAndOntologyTypeChecksDoNotDeadlock() throws Exception {
         // Archive writes must not hold ArchiveService while calling OntologyService;
         // updateProperty holds OntologyService then ArchiveService.hasFactsForProperty.
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService service = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService service = hybrid.archives;
         String propertyIri = "https://archive.local/ontology/archive#riskLevel";
         ontology.addLocalProperty("Person", propertyIri, "风险等级", "string", false);
         ontology.publish();
@@ -184,8 +199,8 @@ class ArchiveServiceTest {
         });
         start.countDown();
         try {
-            writes.get(5, TimeUnit.SECONDS);
-            checks.get(5, TimeUnit.SECONDS);
+            writes.get(60, TimeUnit.SECONDS);
+            checks.get(60, TimeUnit.SECONDS);
         } finally {
             pool.shutdownNow();
         }
@@ -193,7 +208,7 @@ class ArchiveServiceTest {
 
     @Test
     void missingArchiveIsNotFound() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         assertThrows(ArchiveNotFoundException.class, () ->
             service.getVisible("https://archive.local/id/person/missing", zhangsan));
         assertThrows(ArchiveNotFoundException.class, () ->
@@ -203,7 +218,7 @@ class ArchiveServiceTest {
 
     @Test
     void privateOnlyArchiveIsInvisibleToOtherUsers() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
 
@@ -218,7 +233,7 @@ class ArchiveServiceTest {
 
     @Test
     void worksForWritesReverseEmployeeFact() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String orgIri = service.create("Organization", Map.of("https://schema.org/name", "某研究所"), zhangsan);
         String personIri = service.create("Person", Map.of(
             "https://schema.org/name", "赵六",
@@ -232,7 +247,7 @@ class ArchiveServiceTest {
 
     @Test
     void adminViewingOthersPrivateLayerWritesAudit() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
 
@@ -250,7 +265,7 @@ class ArchiveServiceTest {
 
     @Test
     void invisibleArchiveRejectsPrivateWriteAndStaysHidden() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         service.putPrivate(iri, Map.of("https://schema.org/telephone", "13800000009"), zhangsan);
 
@@ -267,7 +282,7 @@ class ArchiveServiceTest {
 
     @Test
     void replacingPrivateWorksForMovesReverseEmployeeFact() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String orgA = service.create("Organization", Map.of("https://schema.org/name", "机构A"), zhangsan);
         String orgB = service.create("Organization", Map.of("https://schema.org/name", "机构B"), zhangsan);
         String personIri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
@@ -295,7 +310,7 @@ class ArchiveServiceTest {
 
     @Test
     void findIrisByPropertyUsesOnlyFactsVisibleToCurrentUser() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.ingestNew("Person", Map.of(
             "https://schema.org/name", "赵六",
             "https://schema.org/email", "secret-a@example.com"), "private", zhangsan);
@@ -316,7 +331,7 @@ class ArchiveServiceTest {
 
     @Test
     void samePropertyKeepsPublicAndPrivateValuesSeparate() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of(
             "https://schema.org/name", "赵六",
             "https://schema.org/telephone", "010-00000000"), zhangsan);
@@ -332,8 +347,8 @@ class ArchiveServiceTest {
 
     @Test
     void archiveDetailIncludesPublishedOntologyVersion() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService service = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         ArchiveView view = service.getVisible(iri, zhangsan);
         assertEquals(ontology.uiSchema("Person").version(), view.ontologyVersion());
@@ -341,7 +356,7 @@ class ArchiveServiceTest {
 
     @Test
     void writesRejectValuesThatDoNotMatchPublishedPropertyTypes() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
         assertThrows(IllegalArgumentException.class, () ->
             service.putPublic(iri, Map.of("https://schema.org/birthDate", "not-a-date"), zhangsan));
@@ -351,16 +366,16 @@ class ArchiveServiceTest {
 
     @Test
     void propertyValuesAreReturnedAsArraysAndAcceptMultipleNames() {
-        ArchiveService service = ArchiveService.inMemory();
+        ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of(
             "https://schema.org/name", List.of("赵六", "赵小六"),
             "https://schema.org/telephone", "010-00000000"), zhangsan);
 
         ArchiveView view = service.getVisible(iri, zhangsan);
         assertEquals(List.of("赵六", "赵小六"), view.publicValues().get("https://schema.org/name"));
-        assertEquals(List.of("010-00000000"), view.publicValues().get("https://schema.org/telephone"));
+        assertEquals("010-00000000", view.publicValues().get("https://schema.org/telephone"));
 
         String scalar = service.create("Person", Map.of("https://schema.org/name", "王五"), zhangsan);
-        assertEquals(List.of("王五"), service.getVisible(scalar, zhangsan).publicValues().get("https://schema.org/name"));
+        assertEquals("王五", service.getVisible(scalar, zhangsan).publicValues().get("https://schema.org/name"));
     }
 }

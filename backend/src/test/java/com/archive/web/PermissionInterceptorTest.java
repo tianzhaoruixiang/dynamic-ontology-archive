@@ -1,5 +1,7 @@
 package com.archive.web;
 
+import com.archive.HybridSpringSupport;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = "archive.platform.dev-grant-all=false")
 @AutoConfigureMockMvc
 @Import(PermissionInterceptorTest.ProbeConfig.class)
-class PermissionInterceptorTest {
+class PermissionInterceptorTest extends HybridSpringSupport {
     @Autowired MockMvc mvc;
 
     @Test

@@ -12,9 +12,24 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OntologyServiceTest {
+
+    private com.archive.store.HybridServices hybrid;
+
+    @org.junit.jupiter.api.BeforeEach
+    void openHybridStore() {
+        hybrid = com.archive.store.HybridServices.open();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void closeHybridStore() {
+        if (hybrid != null) {
+            hybrid.close();
+        }
+    }
+
     @Test
     void personSchemaUsesSchemaOrgName() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         UiSchema schema = service.uiSchema("Person");
         assertTrue(schema.properties().stream()
             .anyMatch(p -> p.iri().equals("https://schema.org/name") && p.required()));
@@ -24,7 +39,7 @@ class OntologyServiceTest {
 
     @Test
     void publishedLocalPropertyAppearsInSchema() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
             "风险等级", "string", false);
         service.publish();
@@ -35,7 +50,7 @@ class OntologyServiceTest {
 
     @Test
     void unpublishedLocalPropertyDoesNotAppearInSchema() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         String versionBefore = service.uiSchema("Person").version();
         service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
             "风险等级", "string", false);
@@ -46,7 +61,7 @@ class OntologyServiceTest {
 
     @Test
     void addLocalPropertyRejectsNonLocalPrefix() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
             service.addLocalProperty("Person", "https://schema.org/riskLevel",
                 "风险等级", "string", false));
@@ -55,7 +70,7 @@ class OntologyServiceTest {
 
     @Test
     void addLocalPropertyRejectsSchemaOrgSynonyms() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         assertThrows(IllegalArgumentException.class, () ->
             service.addLocalProperty("Person", "https://archive.local/ontology/archive#personName",
                 "姓名", "string", false));
@@ -69,7 +84,7 @@ class OntologyServiceTest {
 
     @Test
     void publishWithoutLabelOrRangeDoesNotSwitchVersion() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         String versionBefore = service.uiSchema("Person").version();
         service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
             " ", "string", false);
@@ -81,7 +96,7 @@ class OntologyServiceTest {
 
     @Test
     void personAndOrganizationSchemasContainSpecProperties() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         Set<String> personIris = service.uiSchema("Person").properties().stream()
             .map(UiProperty::iri).collect(Collectors.toSet());
         Set<String> orgIris = service.uiSchema("Organization").properties().stream()
@@ -101,7 +116,7 @@ class OntologyServiceTest {
 
     @Test
     void uiPropertyValueTypesMatchSpec() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         UiSchema person = service.uiSchema("Person");
         assertEquals("date", property(person, "https://schema.org/birthDate").valueType());
         assertEquals("object", property(person, "https://schema.org/worksFor").valueType());
@@ -116,7 +131,7 @@ class OntologyServiceTest {
 
     @Test
     void personCoreIdentityFieldsAreShownInList() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         UiSchema person = service.uiSchema("Person");
         assertTrue(property(person, "https://schema.org/gender").showInList());
         assertTrue(property(person, "https://schema.org/birthDate").showInList());
@@ -126,7 +141,7 @@ class OntologyServiceTest {
 
     @Test
     void allPublishedPropertiesAreMultiValuedByDefault() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         for (UiProperty property : service.uiSchema("Person").properties()) {
             assertTrue(property.multiValued(), property.iri());
         }
@@ -142,7 +157,7 @@ class OntologyServiceTest {
 
     @Test
     void uiPropertyIncludesDescription() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         UiProperty name = property(service.uiSchema("Person"), "https://schema.org/name");
         assertNotNull(name.description());
         assertFalse(name.description().isBlank());
@@ -153,7 +168,7 @@ class OntologyServiceTest {
 
     @Test
     void failedPublishCanBeRecoveredAndLaterValidPublishSucceeds() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         String versionBefore = service.uiSchema("Person").version();
         service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
             " ", "string", false);
@@ -171,7 +186,7 @@ class OntologyServiceTest {
 
     @Test
     void inconsistentDraftDoesNotPublish() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         String versionBefore = service.uiSchema("Person").version();
         service.mutateDraft(model -> model.add(OWL.Thing, OWL.equivalentClass, OWL.Nothing));
         assertThrows(RuntimeException.class, service::publish);
@@ -183,7 +198,7 @@ class OntologyServiceTest {
 
     @Test
     void sameLocalIriCanApplyToPersonThenOrganizationWithoutChangingPersonMetadata() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         String iri = "https://archive.local/ontology/archive#riskLevel";
         service.addLocalProperty("Person", iri, "风险等级", "string", false);
         service.publish();
@@ -212,7 +227,7 @@ class OntologyServiceTest {
 
     @Test
     void addingSameLocalIriWithConflictingValueTypeIsRejected() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         String iri = "https://archive.local/ontology/archive#riskLevel";
         service.addLocalProperty("Person", iri, "风险等级", "string", false);
         service.publish();
@@ -232,17 +247,16 @@ class OntologyServiceTest {
 
     @Test
     void publishedLocalPropertySurvivesReload() throws Exception {
-        Path dir = Files.createTempDirectory("archive-onto");
-        OntologyService first = OntologyService.persistent(dir);
+        OntologyService first = hybrid.ontology;
         first.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
         first.publish();
-        OntologyService second = OntologyService.persistent(dir);
+        OntologyService second = OntologyService.open(hybrid.store);
         assertTrue(second.uiSchema("Person").properties().stream().anyMatch(p -> p.iri().endsWith("riskLevel")));
     }
 
     @Test
     void deprecateHidesPropertyFromEditSchemaButKeepsHistoryFlag() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
         service.publish();
         service.deprecateProperty("https://archive.local/ontology/archive#riskLevel");
@@ -254,7 +268,7 @@ class OntologyServiceTest {
 
     @Test
     void updatePropertyChangesDisplayFieldsWithoutChangingSchemaOrgIri() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         service.updateProperty("https://schema.org/name", Map.of(
             "label", "姓名",
             "group", "身份",
@@ -278,7 +292,7 @@ class OntologyServiceTest {
 
     @Test
     void updatePropertyRejectsIriChange() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         assertThrows(IllegalArgumentException.class, () ->
             service.updateProperty("https://schema.org/name", Map.of("iri", "https://example.com/name")));
         UiProperty name = property(service.uiSchema("Person"), "https://schema.org/name");
@@ -288,7 +302,7 @@ class OntologyServiceTest {
 
     @Test
     void deprecateRejectsSchemaOrgIris() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
             service.deprecateProperty("https://schema.org/jobTitle"));
         assertTrue(ex.getMessage().contains("schema.org") || ex.getMessage().contains("local"));
@@ -298,30 +312,27 @@ class OntologyServiceTest {
 
     @Test
     void persistedSchemaOrgDeprecatedFlagIsRestoredOnLoad() throws Exception {
-        Path dir = Files.createTempDirectory("archive-onto-schema-restore");
-        OntologyService first = OntologyService.persistent(dir);
+        OntologyService first = hybrid.ontology;
         first.publish();
-        Path current = dir.resolve("ontology").resolve("current.txt");
-        String version = Files.readString(current).trim();
-        Path ttl = dir.resolve("ontology").resolve("snapshots").resolve(version).resolve("published.ttl");
-        Files.writeString(ttl, Files.readString(ttl) + """
+        String version = first.publishedVersion();
+        hybrid.store.dataset().executeWrite(() -> {
+            var model = hybrid.store.dataset().getNamedModel("https://archive.local/graph/ontology/" + version);
+            var additional = model.createResource("https://schema.org/additionalName");
+            additional.addProperty(org.apache.jena.vocabulary.RDF.type, org.apache.jena.vocabulary.OWL.DeprecatedProperty);
+            additional.addLiteral(model.createProperty("https://archive.local/ontology/archive#deprecated"), true);
+        });
 
-            schema:additionalName
-                    a owl:DeprecatedProperty ;
-                    archive:deprecated true .
-            """);
-
-        OntologyService reloaded = OntologyService.persistent(dir);
+        OntologyService reloaded = OntologyService.open(hybrid.store);
         UiProperty additionalName = property(reloaded.uiSchema("Person"), "https://schema.org/additionalName");
         assertFalse(additionalName.deprecated());
         reloaded.publish();
-        OntologyService afterPublish = OntologyService.persistent(dir);
+        OntologyService afterPublish = OntologyService.open(hybrid.store);
         assertFalse(property(afterPublish.uiSchema("Person"), "https://schema.org/additionalName").deprecated());
     }
 
     @Test
     void updatePropertyAllowsDescriptionAndLocalMultiValuedRequired() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         service.updateProperty("https://schema.org/jobTitle", Map.of("description", "当前职务"));
         String localIri = "https://archive.local/ontology/archive#riskLevel";
         service.addLocalProperty("Person", localIri, "风险等级", "string", false);
@@ -341,7 +352,7 @@ class OntologyServiceTest {
 
     @Test
     void schemaOrgPropertyRejectsMultiValuedAndRequiredChanges() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         assertThrows(IllegalArgumentException.class, () ->
             service.updateProperty("https://schema.org/jobTitle", Map.of("multiValued", true)));
         assertThrows(IllegalArgumentException.class, () ->
@@ -350,7 +361,7 @@ class OntologyServiceTest {
 
     @Test
     void localPropertyTypeCanChangeWhenNoArchiveFactsExist() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         String iri = "https://archive.local/ontology/archive#riskLevel";
         service.addLocalProperty("Person", iri, "风险等级", "string", false);
         service.publish();
@@ -361,18 +372,17 @@ class OntologyServiceTest {
 
     @Test
     void persistentReloadUsesSinglePublishedSnapshot() throws Exception {
-        Path dir = Files.createTempDirectory("archive-onto-snapshot");
-        OntologyService first = OntologyService.persistent(dir);
+        OntologyService first = hybrid.ontology;
         first.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
         first.publish();
-        OntologyService second = OntologyService.persistent(dir);
+        OntologyService second = OntologyService.open(hybrid.store);
         assertTrue(second.uiSchema("Person").properties().stream().anyMatch(p -> p.iri().endsWith("riskLevel")));
         assertEquals(first.uiSchema("Person").version(), second.uiSchema("Person").version());
     }
 
     @Test
     void unpublishedDisplayUpdateDoesNotChangePublishedSchema() {
-        OntologyService service = OntologyService.loadDefault();
+        OntologyService service = hybrid.ontology;
         service.updateProperty("https://schema.org/jobTitle", Map.of("label", "职位"));
         assertEquals("职务", property(service.uiSchema("Person"), "https://schema.org/jobTitle").label());
         service.publish();

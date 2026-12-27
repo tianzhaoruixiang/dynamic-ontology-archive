@@ -20,6 +20,21 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TaggingJobTest {
+
+    private com.archive.store.HybridServices hybrid;
+
+    @org.junit.jupiter.api.BeforeEach
+    void openHybridStore() {
+        hybrid = com.archive.store.HybridServices.open();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void closeHybridStore() {
+        if (hybrid != null) {
+            hybrid.close();
+        }
+    }
+
     @Test
     void incrementalTaggingSkipsUnchangedAndAutoAppliesHighConfidence() {
         TaggingJob job = fixture();
@@ -31,10 +46,10 @@ class TaggingJobTest {
         assertEquals(0, second.processed());
     }
 
-    private static TaggingJob fixture() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        TagService tags = TagService.inMemory(archives);
+    private TaggingJob fixture() {
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         archives.createAt(
             "https://archive.local/id/person/1",
@@ -44,7 +59,7 @@ class TaggingJobTest {
         TagExpert expert = request -> """
             {"tags":[{"name":"重点关注","newTag":true,"confidence":0.95,"evidence":"张三"}]}
             """;
-        return TaggingJob.inMemory(archives, tags, expert, admin, 0.90);
+        return TaggingJob.open(archives, tags, expert, admin, 0.90, 2, 10_000, hybrid.store);
     }
 
     @Test
@@ -171,7 +186,7 @@ class TaggingJobTest {
         TagExpert high = request -> """
             {"tags":[{"name":"待确认","newTag":false,"confidence":0.95,"evidence":"再次出现"}]}
             """;
-        TaggingJob retry = TaggingJob.inMemory(fx.archives, fx.tags, high, fx.admin, 0.90);
+        TaggingJob retry = TaggingJob.open(fx.archives, fx.tags, high, fx.admin, 0.90, 2, 10_000, hybrid.store);
         retry.markChanged(fx.iri);
         TaggingRun second = retry.runOnce();
         assertEquals(0, second.autoApplied());
@@ -202,17 +217,17 @@ class TaggingJobTest {
     @Test
     void taggingRateLimitWaitsForWindow() {
         AtomicInteger calls = new AtomicInteger();
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        TagService tags = TagService.inMemory(archives);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         archives.createAt("https://archive.local/id/person/1", "Person", Map.of("https://schema.org/name", "张三"), admin);
         archives.createAt("https://archive.local/id/person/2", "Person", Map.of("https://schema.org/name", "李四"), admin);
-        TaggingJob job = TaggingJob.inMemory(
+        TaggingJob job = TaggingJob.open(
             archives, tags, call -> {
                 calls.incrementAndGet();
                 return "{\"tags\":[]}";
-            }, admin, 0.90, 1, 1, 200);
+            }, admin, 0.90, 1, 1, 200, hybrid.store);
         job.markChanged("https://archive.local/id/person/1");
         job.markChanged("https://archive.local/id/person/2");
         long started = System.currentTimeMillis();
@@ -224,24 +239,22 @@ class TaggingJobTest {
 
     @Test
     void neverTaggedSubjectsEnterIncrementalSetOnStartupIncludingReloadedArchives() throws Exception {
-        Path dir = Files.createTempDirectory("archive-tagging");
-        OntologyService ontology = OntologyService.persistent(dir);
-        ArchiveService archives = ArchiveService.persistent(ontology, dir);
-        TagService tags = TagService.persistent(archives, dir);
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         archives.createAt("https://archive.local/id/person/1", "Person", Map.of("https://schema.org/name", "张三"), admin);
-        ArchiveService reloaded = ArchiveService.persistent(OntologyService.persistent(dir), dir);
-        TagService reloadedTags = TagService.persistent(reloaded, dir);
-        TaggingJob job = TaggingJob.persistent(
+        ArchiveService reloaded = ArchiveService.open(OntologyService.open(hybrid.store), hybrid.store);
+        TagService reloadedTags = TagService.open(reloaded, hybrid.store);
+        TaggingJob job = TaggingJob.open(
             reloaded, reloadedTags,
             call -> "{\"tags\":[{\"name\":\"重点关注\",\"newTag\":true,\"confidence\":0.95,\"evidence\":\"disk\"}]}",
-            admin, 0.90, 600, dir);
+            admin, 0.90, 2, 600, hybrid.store);
         job.seedNeverTaggedSubjects();
         assertTrue(job.changedSubjects().contains("https://archive.local/id/person/1"));
         TaggingRun run = job.runOnce();
         assertEquals(1, run.processed());
-        TaggingJob second = TaggingJob.persistent(
-            reloaded, reloadedTags, call -> "{\"tags\":[]}", admin, 0.90, 600, dir);
+        TaggingJob second = TaggingJob.open(
+            reloaded, reloadedTags, call -> "{\"tags\":[]}", admin, 0.90, 2, 600, hybrid.store);
         second.seedNeverTaggedSubjects();
         assertFalse(second.changedSubjects().contains("https://archive.local/id/person/1"));
         assertEquals(0, second.runOnce().processed());
@@ -297,16 +310,16 @@ class TaggingJobTest {
             && Long.valueOf(fx.zhangsan.userId()).equals(tag.assignmentOwnerUserId())));
     }
 
-    private static Fixture layeredFixture(TagExpert expert) {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        TagService tags = TagService.inMemory(archives);
+    private Fixture layeredFixture(TagExpert expert) {
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        TagService tags = hybrid.tags;
         CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         CurrentUser zhangsan = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:read", "archive:import"));
         CurrentUser lisi = new CurrentUser(3, "lisi", "李四", 10002, List.of("PM"), Set.of("archive:read"));
         String iri = "https://archive.local/id/person/1";
         archives.createAt(iri, "Person", Map.of("https://schema.org/name", "张三"), admin);
-        TaggingJob job = TaggingJob.inMemory(archives, tags, expert, admin, 0.90);
+        TaggingJob job = TaggingJob.open(archives, tags, expert, admin, 0.90, 2, 10_000, hybrid.store);
         return new Fixture(job, archives, tags, iri, admin, zhangsan, lisi);
     }
 

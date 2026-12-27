@@ -2,6 +2,8 @@ package com.archive.agent;
 
 import com.archive.archive.ArchiveService;
 import com.archive.platform.CurrentUser;
+import com.archive.store.HybridStore;
+import com.archive.store.PostgresTaskRepository;
 import com.archive.tag.Tag;
 import com.archive.tag.TagService;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -40,6 +42,7 @@ public class TaggingJob {
     private final int ratePerMinute;
     private final long rateWindowMs;
     private final Path storeFile;
+    private PostgresTaskRepository taskRepository;
     private final ObjectMapper mapper;
     private final Object persistLock = new Object();
     private final Set<String> changed = ConcurrentHashMap.newKeySet();
@@ -126,6 +129,49 @@ public class TaggingJob {
         return new TaggingJob(
             archiveService, tagService, expert, taskUser, threshold,
             concurrency, ratePerMinute, 60_000L, dataDir.resolve("tagging.json"));
+    }
+
+    public static TaggingJob open(
+            ArchiveService archiveService,
+            TagService tagService,
+            TagExpert expert,
+            CurrentUser taskUser,
+            double threshold,
+            int concurrency,
+            int ratePerMinute,
+            HybridStore store) {
+        if (store == null) {
+            throw new IllegalArgumentException("store is required");
+        }
+        TaggingJob job = new TaggingJob(
+            archiveService, tagService, expert, taskUser, threshold,
+            concurrency, ratePerMinute, 60_000L, null);
+        job.taskRepository = new PostgresTaskRepository(store.jdbc());
+        job.load();
+        job.seedNeverTaggedSubjects();
+        return job;
+    }
+
+    public static TaggingJob open(
+            ArchiveService archiveService,
+            TagService tagService,
+            TagExpert expert,
+            CurrentUser taskUser,
+            double threshold,
+            int concurrency,
+            int ratePerMinute,
+            long rateWindowMs,
+            HybridStore store) {
+        if (store == null) {
+            throw new IllegalArgumentException("store is required");
+        }
+        TaggingJob job = new TaggingJob(
+            archiveService, tagService, expert, taskUser, threshold,
+            concurrency, ratePerMinute, rateWindowMs, null);
+        job.taskRepository = new PostgresTaskRepository(store.jdbc());
+        job.load();
+        job.seedNeverTaggedSubjects();
+        return job;
     }
 
     public void markChanged(String iri) {
@@ -449,19 +495,25 @@ public class TaggingJob {
     }
 
     private void persist() {
+        if (taskRepository != null) {
+            synchronized (persistLock) {
+                try {
+                    StoreSnapshot snapshot = snapshot();
+                    taskRepository.saveTaggingRun("tagging-state", "active", mapper.writeValueAsString(snapshot));
+                } catch (Exception ex) {
+                    throw new IllegalStateException("failed to persist tagging state: " + ex.getMessage(), ex);
+                }
+            }
+            return;
+        }
         if (storeFile == null) {
             return;
         }
         synchronized (persistLock) {
         try {
             Files.createDirectories(storeFile.getParent());
-            StoreSnapshot snapshot = new StoreSnapshot();
-            snapshot.changed = new ArrayList<>(changed);
-            snapshot.successfullyTagged = new ArrayList<>(successfullyTagged);
-            snapshot.lastSuccessAt = lastSuccessAt == null ? null : lastSuccessAt.toString();
-            snapshot.reviews = new ArrayList<>(reviews.values());
             Path temp = storeFile.resolveSibling(storeFile.getFileName() + ".tmp");
-            mapper.writeValue(temp.toFile(), snapshot);
+            mapper.writeValue(temp.toFile(), snapshot());
             atomicReplace(temp, storeFile);
         } catch (IOException ex) {
             throw new IllegalStateException("failed to persist tagging state: " + ex.getMessage(), ex);
@@ -469,31 +521,62 @@ public class TaggingJob {
         }
     }
 
+    private StoreSnapshot snapshot() {
+        StoreSnapshot snapshot = new StoreSnapshot();
+        snapshot.changed = new ArrayList<>(changed);
+        snapshot.successfullyTagged = new ArrayList<>(successfullyTagged);
+        snapshot.lastSuccessAt = lastSuccessAt == null ? null : lastSuccessAt.toString();
+        snapshot.reviews = new ArrayList<>(reviews.values());
+        return snapshot;
+    }
+
+    public void reloadFromStore() {
+        changed.clear();
+        reviews.clear();
+        successfullyTagged.clear();
+        lastSuccessAt = null;
+        lastRun = new TaggingRun(0, 0, 0, "idle", null);
+        load();
+        seedNeverTaggedSubjects();
+    }
+
     private void load() {
-        if (storeFile == null || !Files.exists(storeFile)) {
-            return;
-        }
         try {
-            StoreSnapshot snapshot = mapper.readValue(storeFile.toFile(), StoreSnapshot.class);
-            changed.clear();
-            reviews.clear();
-            successfullyTagged.clear();
-            if (snapshot.changed != null) {
-                changed.addAll(snapshot.changed);
-            }
-            if (snapshot.successfullyTagged != null) {
-                successfullyTagged.addAll(snapshot.successfullyTagged);
-            }
-            if (snapshot.lastSuccessAt != null && !snapshot.lastSuccessAt.isBlank()) {
-                lastSuccessAt = Instant.parse(snapshot.lastSuccessAt);
-            }
-            if (snapshot.reviews != null) {
-                for (TagReview review : snapshot.reviews) {
-                    reviews.put(review.id(), review);
+            StoreSnapshot snapshot = null;
+            if (taskRepository != null) {
+                String json = taskRepository.loadTaggingRun("tagging-state");
+                if (json == null || json.isBlank()) {
+                    return;
                 }
+                snapshot = mapper.readValue(json, StoreSnapshot.class);
+            } else if (storeFile != null && Files.exists(storeFile)) {
+                snapshot = mapper.readValue(storeFile.toFile(), StoreSnapshot.class);
+            } else {
+                return;
             }
+            applySnapshot(snapshot);
         } catch (IOException ex) {
             throw new IllegalStateException("failed to load tagging state: " + ex.getMessage(), ex);
+        }
+    }
+
+    private void applySnapshot(StoreSnapshot snapshot) {
+        changed.clear();
+        reviews.clear();
+        successfullyTagged.clear();
+        if (snapshot.changed != null) {
+            changed.addAll(snapshot.changed);
+        }
+        if (snapshot.successfullyTagged != null) {
+            successfullyTagged.addAll(snapshot.successfullyTagged);
+        }
+        if (snapshot.lastSuccessAt != null && !snapshot.lastSuccessAt.isBlank()) {
+            lastSuccessAt = Instant.parse(snapshot.lastSuccessAt);
+        }
+        if (snapshot.reviews != null) {
+            for (TagReview review : snapshot.reviews) {
+                reviews.put(review.id(), review);
+            }
         }
     }
 

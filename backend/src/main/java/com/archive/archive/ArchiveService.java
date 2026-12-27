@@ -4,6 +4,10 @@ import com.archive.ontology.OntologyService;
 import com.archive.ontology.UiProperty;
 import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
+import com.archive.store.HybridStore;
+import com.archive.store.PostgresArchiveRepository;
+import com.archive.store.PostgresAuditRepository;
+import com.archive.store.Tdb2FactStore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -46,6 +50,10 @@ public class ArchiveService {
     private final Map<String, List<ArchiveFact>> factsByIri = new ConcurrentHashMap<>();
     private final List<ArchiveAuditRecord> audits = new CopyOnWriteArrayList<>();
     private final Path storeFile;
+    private final HybridStore hybridStore;
+    private final PostgresArchiveRepository archiveRepository;
+    private final PostgresAuditRepository auditRepository;
+    private final Tdb2FactStore factStore;
     private final ObjectMapper mapper;
     private volatile Runnable changeListener = () -> {
     };
@@ -57,9 +65,17 @@ public class ArchiveService {
     }
 
     private ArchiveService(OntologyService ontologyService, Path storeFile) {
+        this(ontologyService, storeFile, null);
+    }
+
+    private ArchiveService(OntologyService ontologyService, Path storeFile, HybridStore hybridStore) {
         this.ontologyService = ontologyService;
         this.ontologyService.bindFactChecker(this::hasFactsForProperty);
         this.storeFile = storeFile;
+        this.hybridStore = hybridStore;
+        this.archiveRepository = hybridStore == null ? null : new PostgresArchiveRepository(hybridStore.jdbc());
+        this.auditRepository = hybridStore == null ? null : new PostgresAuditRepository(hybridStore.jdbc());
+        this.factStore = hybridStore == null ? null : new Tdb2FactStore(hybridStore.dataset());
         this.mapper = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
             .enable(SerializationFeature.INDENT_OUTPUT);
@@ -67,6 +83,24 @@ public class ArchiveService {
 
     public static ArchiveService inMemory() {
         return new ArchiveService(OntologyService.loadDefault());
+    }
+
+    public static ArchiveService open(OntologyService ontologyService, HybridStore store) {
+        if (ontologyService == null) {
+            throw new IllegalArgumentException("ontology is required");
+        }
+        if (store == null) {
+            throw new IllegalArgumentException("store is required");
+        }
+        ArchiveService service = new ArchiveService(ontologyService, null, store);
+        service.loadHybrid();
+        return service;
+    }
+
+    public synchronized void reloadFromStore() {
+        if (hybridStore != null) {
+            loadHybrid();
+        }
     }
 
     public static ArchiveService persistent(OntologyService ontologyService, Path dataDir) {
@@ -278,6 +312,13 @@ public class ArchiveService {
             }
         }
         return false;
+    }
+
+    public synchronized List<String> findByAlignment(String type, String keyIri, String keyValue) {
+        if (archiveRepository == null) {
+            return List.of();
+        }
+        return archiveRepository.findIrisByAlignment(requireType(type), keyIri, keyValue);
     }
 
     public synchronized List<String> findIrisByProperty(
@@ -879,6 +920,13 @@ public class ArchiveService {
             persist();
         } catch (RuntimeException ex) {
             restore(backup);
+            if (hybridStore != null) {
+                try {
+                    persistHybrid();
+                } catch (RuntimeException ignored) {
+                    factStore.replaceAllFacts(factsByIri);
+                }
+            }
             throw ex;
         }
     }
@@ -897,7 +945,11 @@ public class ArchiveService {
     private static void collapseValues(Map<String, List<Object>> buckets, Map<String, Object> target) {
         for (Map.Entry<String, List<Object>> entry : buckets.entrySet()) {
             List<Object> values = entry.getValue();
-            target.put(entry.getKey(), List.copyOf(values));
+            if (values.size() == 1) {
+                target.put(entry.getKey(), values.get(0));
+            } else {
+                target.put(entry.getKey(), List.copyOf(values));
+            }
         }
     }
 
@@ -1011,6 +1063,10 @@ public class ArchiveService {
     }
 
     private void persist() {
+        if (hybridStore != null) {
+            persistHybrid();
+            return;
+        }
         if (storeFile == null) {
             return;
         }
@@ -1052,7 +1108,45 @@ public class ArchiveService {
         }
     }
 
+    private void persistHybrid() {
+        java.util.Set<String> current = new java.util.LinkedHashSet<>(subjects.keySet());
+        for (Subject subject : subjects.values()) {
+            factStore.replaceFacts(subject.iri(), new ArrayList<>(factsByIri.getOrDefault(subject.iri(), List.of())));
+            List<PostgresArchiveRepository.FactAlign> facts = new ArrayList<>();
+            for (ArchiveFact fact : factsByIri.getOrDefault(subject.iri(), List.of())) {
+                facts.add(new PostgresArchiveRepository.FactAlign(
+                    fact.propertyIri(), fact.value(), fact.layer(), fact.ownerUserId()));
+            }
+            archiveRepository.upsert(
+                new PostgresArchiveRepository.SubjectRow(
+                    subject.iri(), subject.type(), subject.displayName(), subject.createdBy()),
+                facts);
+        }
+        for (PostgresArchiveRepository.SubjectRow existing : archiveRepository.loadSubjects()) {
+            if (!current.contains(existing.iri())) {
+                archiveRepository.delete(existing.iri());
+                factStore.deleteSubject(existing.iri());
+            }
+        }
+        auditRepository.replaceArchiveAudits(new ArrayList<>(audits));
+    }
+
+    private void loadHybrid() {
+        subjects.clear();
+        factsByIri.clear();
+        audits.clear();
+        for (PostgresArchiveRepository.SubjectRow subject : archiveRepository.loadSubjects()) {
+            subjects.put(subject.iri(), new Subject(subject.iri(), subject.type(), subject.displayName(), subject.createdBy()));
+        }
+        factsByIri.putAll(factStore.readAllFacts());
+        audits.addAll(auditRepository.loadArchiveAudits());
+    }
+
     private void load() {
+        if (hybridStore != null) {
+            loadHybrid();
+            return;
+        }
         if (storeFile == null || !Files.exists(storeFile)) {
             return;
         }

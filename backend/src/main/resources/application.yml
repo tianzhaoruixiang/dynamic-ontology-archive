@@ -7,24 +7,19 @@ spring:
       max-file-size: 20MB
       max-request-size: 25MB
   datasource:
-    url: jdbc:postgresql://127.0.0.1:5432/archive
-    username: archive
-    password: archive
+    url: ${ARCHIVE_DB_URL:jdbc:postgresql://127.0.0.1:5432/archive}
+    username: ${ARCHIVE_DB_USER:archive}
+    password: ${ARCHIVE_DB_PASSWORD:archive}
     driver-class-name: org.postgresql.Driver
   sql:
     init:
       schema-locations: classpath:db/schema.sql
-      mode: never
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+      mode: always
 
 archive:
   platform:
     base-url: ${ARCHIVE_PLATFORM_BASE_URL:http://127.0.0.1:11010}
     dev-grant-all: ${ARCHIVE_PLATFORM_DEV_GRANT_ALL:true}
-  storage: ${ARCHIVE_STORAGE:file}
   data-dir: ${ARCHIVE_DATA_DIR:./data}
   tdb2:
     path: ${ARCHIVE_TDB2_PATH:./data/tdb2}

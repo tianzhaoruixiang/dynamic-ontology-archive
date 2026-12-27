@@ -6,6 +6,8 @@ import com.archive.ontology.OntologyService;
 import com.archive.ontology.UiProperty;
 import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
+import com.archive.store.HybridStore;
+import com.archive.store.PostgresArchiveRepository;
 import com.archive.tag.TagService;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,6 +40,7 @@ public class SearchService {
     private final TagService tagService;
     private final OntologyService ontologyService;
     private final Path storeFile;
+    private PostgresArchiveRepository archiveRepository;
     private final ObjectMapper mapper;
     private final Object refreshLock = new Object();
     private final Map<String, SearchDocument> documents = new LinkedHashMap<>();
@@ -74,6 +77,20 @@ public class SearchService {
         SearchService service = new SearchService(
             archiveService, tagService, ontologyService, dataDir.resolve("search.json"));
         service.load();
+        service.refreshAll();
+        return service;
+    }
+
+    public static SearchService open(
+            ArchiveService archiveService,
+            TagService tagService,
+            OntologyService ontologyService,
+            HybridStore store) {
+        if (store == null) {
+            throw new IllegalArgumentException("store is required");
+        }
+        SearchService service = new SearchService(archiveService, tagService, ontologyService, null);
+        service.archiveRepository = new PostgresArchiveRepository(store.jdbc());
         service.refreshAll();
         return service;
     }
@@ -135,8 +152,23 @@ public class SearchService {
         List<ArchiveListItem> matched = new ArrayList<>();
         List<String> privateHits = new ArrayList<>();
         synchronized (this) {
+            java.util.Set<String> postgresIris = null;
+            if (archiveRepository != null) {
+                postgresIris = new java.util.LinkedHashSet<>(archiveRepository.listIrisByType(normalizedType));
+                if (!needle.isEmpty()) {
+                    java.util.Set<String> hits = new java.util.LinkedHashSet<>(
+                        archiveRepository.findIrisByDisplayNamePrefix(normalizedType, needle));
+                    hits.addAll(archiveRepository.findIrisByAlignmentPrefix(normalizedType, needle));
+                    postgresIris.retainAll(hits);
+                }
+            }
             for (SearchDocument document : documents.values()) {
                 if (!normalizedType.equals(document.type())) {
+                    continue;
+                }
+                if (postgresIris != null && !postgresIris.contains(document.iri())
+                        && !matchesQuery(document, needle, searchable, user)
+                        && propertyFilters.isEmpty()) {
                     continue;
                 }
                 if (!isVisible(document, user)) {
@@ -419,7 +451,11 @@ public class SearchService {
         Map<String, Object> values = new LinkedHashMap<>();
         for (Map.Entry<String, List<Object>> entry : buckets.entrySet()) {
             List<Object> items = entry.getValue();
-            values.put(entry.getKey(), List.copyOf(items));
+            if (items.size() == 1) {
+                values.put(entry.getKey(), items.get(0));
+            } else {
+                values.put(entry.getKey(), List.copyOf(items));
+            }
         }
         return values;
     }

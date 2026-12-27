@@ -1,5 +1,7 @@
 package com.archive.web;
 
+import com.archive.HybridSpringSupport;
+
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(OntologyExceptionHandlerTest.ProbeConfig.class)
-class OntologyExceptionHandlerTest {
+class OntologyExceptionHandlerTest extends HybridSpringSupport {
     @Autowired MockMvc mvc;
 
     @Test

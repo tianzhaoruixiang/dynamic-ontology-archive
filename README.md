@@ -41,7 +41,7 @@
 
 ## Docker Compose 一键启动
 
-项目依赖都写在 `docker-compose.yaml`：`platform-mocks`、`qianxun-mocks`、MinIO、后端、前端。只需 Docker。
+项目依赖都写在 `docker-compose.yaml`：PostgreSQL、`platform-mocks`、`qianxun-mocks`、MinIO、后端、前端。只需 Docker。档案权威存储是 PostgreSQL（主体、对齐键、标签 ACL、任务、审计）和 Jena TDB2（本体与人物/机构事实）。
 
 ```bash
 docker compose -f docker-compose.yaml up -d --build
@@ -67,10 +67,11 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 脚本会：
 
-1. 若 `9000` 未被占用，用 Docker Compose 启动 MinIO。
-2. 若 `11010` 未被占用，编译并启动 `platform-mocks`；端口已占用时不启动第二份。
-3. 若 `18080` 未被占用，启动 `qianxun-mocks`。
-4. 启动后端 `8080` 与前端 `5173`。
+1. 若 `5432` 未被占用，用 Docker Compose 启动 PostgreSQL。
+2. 若 `9000` 未被占用，用 Docker Compose 启动 MinIO。
+3. 若 `11010` 未被占用，编译并启动 `platform-mocks`；端口已占用时不启动第二份。
+4. 若 `18080` 未被占用，启动 `qianxun-mocks`。
+5. 启动后端 `8080` 与前端 `5173`。
 
 ## 配置项
 
@@ -81,8 +82,8 @@ export PATH="$JAVA_HOME/bin:$PATH"
 | `server.port` | `8080` | 后端端口 |
 | `archive.platform.base-url` | `http://127.0.0.1:11010` | 用户平台地址 |
 | `archive.platform.dev-grant-all` | `true` | 本地给已登录用户授予档案功能权限 |
-| `archive.storage` | `file` | 运行时存储；测试使用 `memory` |
-| `archive.data-dir` | `./data` | 本地数据目录 |
+| `spring.datasource.url` | `jdbc:postgresql://127.0.0.1:5432/archive` | PostgreSQL 地址 |
+| `archive.data-dir` | `./data` | 上传原文与导出文件目录；启动时若发现旧 JSON 且新库为空会导入一次 |
 | `archive.tdb2.path` | `./data/tdb2` | Jena TDB2 路径 |
 | `archive.extract.concurrency` | `2` | 抽取并发 |
 | `archive.extract.rate-per-minute` | `60` | 抽取限流 |
@@ -110,7 +111,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 ## 运行测试
 
-后端测试依赖本机 `platform-mocks`（`11010`）。`CoreFlowIT` 的结构化抽取还需要 `qianxun-mocks`（`18080`）。
+后端测试依赖本机 `platform-mocks`（`11010`）和 Docker（Testcontainers 启动 PostgreSQL 16）。`CoreFlowIT` 的结构化抽取还需要 `qianxun-mocks`（`18080`）。
 
 ```bash
 export JAVA_HOME=/Users/zhaotianxiang/Library/Java/JavaVirtualMachines/ms-21.0.8/Contents/Home

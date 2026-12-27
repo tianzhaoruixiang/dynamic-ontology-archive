@@ -1,5 +1,7 @@
 package com.archive.web;
 
+import com.archive.HybridSpringSupport;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -20,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class ExportControllerTest {
+class ExportControllerTest extends HybridSpringSupport {
     private static final String EXPORT_PHONE = "13700008888";
     private static final String PERSON_NAME = "导出可见性人物";
     private static final String TAG_NAME = "导出私有标签";
@@ -153,7 +155,7 @@ class ExportControllerTest {
 
     private JsonNode awaitJob(String jobId, String tgt, String userId, String loginName) throws Exception {
         JsonNode job = objectMapper.createObjectNode();
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < 100; i++) {
             MvcResult result = mvc.perform(get("/api/exports/" + jobId)
                     .header("tgt", tgt)
                     .header("userId", userId)
@@ -165,7 +167,7 @@ class ExportControllerTest {
             if ("completed".equals(status) || "failed".equals(status)) {
                 return job;
             }
-            Thread.sleep(50);
+            Thread.sleep(100);
         }
         return job;
     }

@@ -23,23 +23,39 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExtractServiceTest {
 
+    private com.archive.store.HybridServices hybrid;
+
+    @org.junit.jupiter.api.BeforeEach
+    void openHybridStore() {
+        hybrid = com.archive.store.HybridServices.open();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void closeHybridStore() {
+        if (hybrid != null) {
+            hybrid.close();
+        }
+    }
+
+
     @Test
     void approvingOrganizationReviewLetsPendingRelationBeApproved() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"吴十","confidence":0.95,"evidence":"吴十"},
               {"iri":"https://schema.org/email","value":"wushi@example.com","confidence":0.95,"evidence":"mail"}
             ]}],"organizations":[{"properties":[
               {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.95,"evidence":"联合研究所"}
             ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.95}],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         CurrentUser user = importer();
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "吴十 wushi@example.com 联合研究所")), "private", user);
         assertEquals(1, result.ingested());
@@ -67,7 +83,7 @@ class ExtractServiceTest {
 
     @Test
     void highConfidenceUniqueEmailAutoIngests() {
-        ExtractService extract = ExtractService.inMemory(fakeExpertReturningPerson("赵六", "zhao@example.com", 0.95));
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, fakeExpertReturningPerson("赵六", "zhao@example.com", 0.95), hybrid.store);
         CurrentUser user = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:import"));
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六 zhao@example.com")), "private", user);
         assertEquals(1, result.ingested());
@@ -76,7 +92,7 @@ class ExtractServiceTest {
 
     @Test
     void expertFailureDoesNotFallback() {
-        ExtractService extract = ExtractService.inMemory(failingExpert());
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, failingExpert(), hybrid.store);
         CurrentUser user = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:import"));
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", user);
         assertEquals(0, result.ingested());
@@ -85,9 +101,9 @@ class ExtractServiceTest {
 
     @Test
     void expertFailureWritesNoArchive() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(failingExpert(), archives, ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, failingExpert(), hybrid.store);
         CurrentUser user = importer();
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", user);
         assertEquals("failed", result.status());
@@ -96,16 +112,16 @@ class ExtractServiceTest {
 
     @Test
     void nameOnlyDoesNotAutoMerge() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         CurrentUser writer = new CurrentUser(2, "zhangsan", "张三", 10001, List.of("DEV"),
             Set.of("archive:import", "archive:write", "archive:read"));
         archives.create("Person", Map.of("https://schema.org/name", "赵六"), writer);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.99,"evidence":"赵六"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", writer);
         assertEquals(0, result.ingested());
         assertEquals(1, result.pendingReview());
@@ -114,13 +130,13 @@ class ExtractServiceTest {
 
     @Test
     void unknownPropertyGoesToReview() {
-        ExtractService extract = ExtractService.inMemory(request -> """
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
               {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"},
               {"iri":"https://schema.org/notARealProperty","value":"x","confidence":0.99,"evidence":"x"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
-            """);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals(0, result.ingested());
         assertEquals(1, result.pendingReview());
@@ -129,7 +145,7 @@ class ExtractServiceTest {
     @Test
     void unstructuredImportCallsExpertAfterUpload() {
         AtomicInteger calls = new AtomicInteger();
-        ExtractService extract = ExtractService.inMemory(request -> {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
             calls.incrementAndGet();
             assertEquals("unstructured", request.sourceKind());
             return """
@@ -138,7 +154,7 @@ class ExtractServiceTest {
                   {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"}
                 ]}],"organizations":[],"relations":[],"unaligned":[]}
                 """;
-        });
+        }, hybrid.store);
         ExtractResult result = extract.importUnstructured("赵六 zhao@example.com".getBytes(), "resume.txt", "private", importer());
         assertEquals(1, calls.get());
         assertEquals(1, result.ingested());
@@ -146,7 +162,7 @@ class ExtractServiceTest {
 
     @Test
     void publicImportRequiresArchiveWrite() {
-        ExtractService extract = ExtractService.inMemory(fakeExpertReturningPerson("赵六", "zhao@example.com", 0.95));
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, fakeExpertReturningPerson("赵六", "zhao@example.com", 0.95), hybrid.store);
         ExtractForbiddenException ex = assertThrows(ExtractForbiddenException.class, () ->
             extract.importStructured(List.of(Map.of("text", "赵六")), "public", importer()));
         assertTrue(ex.getMessage().contains("archive:write"));
@@ -154,14 +170,14 @@ class ExtractServiceTest {
 
     @Test
     void approveWritesAndRejectKeepsReason() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.50,"evidence":"赵六"},
               {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.50,"evidence":"mail"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         CurrentUser user = importer();
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", user);
         assertEquals(1, result.pendingReview());
@@ -172,12 +188,12 @@ class ExtractServiceTest {
         ArchiveView view = archives.getVisible(archives.listVisible("Person", user).get(0).iri(), user);
         assertEquals("zhao@example.com", view.privateValues().get("https://schema.org/email"));
 
-        ExtractService extract2 = ExtractService.inMemory(request -> """
+        ExtractService extract2 = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"李四","confidence":0.40,"evidence":"李四"},
               {"iri":"https://schema.org/telephone","value":"13800000001","confidence":0.40,"evidence":"phone"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         extract2.importStructured(List.of(Map.of("text", "李四")), "private", user);
         ExtractReview second = extract2.listReviews(reviewer).get(0);
         ExtractReview rejected = extract2.reject(second.id(), "证据不足", reviewer);
@@ -188,9 +204,8 @@ class ExtractServiceTest {
 
     @Test
     void pendingRelationResolvesApprovedOrganizationMissingIndexAndIri() throws Exception {
-        Path dir = Files.createTempDirectory("extract-legacy-relation");
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = ArchiveService.persistent(ontology, dir);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         ExtractExpert expert = request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"吴十","confidence":0.95,"evidence":"吴十"},
@@ -199,7 +214,7 @@ class ExtractServiceTest {
               {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.95,"evidence":"联合研究所"}
             ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.95}],"unaligned":[]}
             """;
-        ExtractService first = ExtractService.persistent(ontology, archives, expert, null, 0.90, dir);
+        ExtractService first = ExtractService.open(hybrid.ontology, hybrid.archives, expert, hybrid.store);
         first.importStructured(List.of(Map.of("text", "吴十 wushi-legacy@example.com 联合研究所")), "private", importer());
         CurrentUser reviewer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         ExtractReview orgReview = first.listReviews(reviewer).stream()
@@ -209,9 +224,12 @@ class ExtractServiceTest {
         first.approve(orgReview.id(), reviewer);
         first.shutdown();
 
-        Path store = dir.resolve("extract.json");
         ObjectMapper mapper = new ObjectMapper();
-        JsonNode root = mapper.readTree(store.toFile());
+        String payload = hybrid.store.jdbc().query(
+            "SELECT payload::text FROM archive_extract_batch WHERE id = ?",
+            rs -> rs.next() ? rs.getString(1) : "{}",
+            "extract-snapshot");
+        JsonNode root = mapper.readTree(payload);
         for (JsonNode review : root.path("reviews")) {
             ObjectNode candidate = (ObjectNode) review.path("candidate");
             candidate.remove("index");
@@ -219,9 +237,11 @@ class ExtractServiceTest {
             candidate.remove("existingIri");
             candidate.remove("organizationIri");
         }
-        mapper.writerWithDefaultPrettyPrinter().writeValue(store.toFile(), root);
+        hybrid.store.jdbc().update(
+            "UPDATE archive_extract_batch SET payload = ?::jsonb WHERE id = ?",
+            mapper.writeValueAsString(root), "extract-snapshot");
 
-        ExtractService reloaded = ExtractService.persistent(ontology, archives, expert, null, 0.90, dir);
+        ExtractService reloaded = ExtractService.open(hybrid.ontology, hybrid.archives, expert, hybrid.store);
         ExtractReview relationReview = reloaded.listReviews(reviewer).stream()
             .filter(review -> "Relation".equals(review.type()) && "pending".equals(review.status()))
             .findFirst()
@@ -240,28 +260,28 @@ class ExtractServiceTest {
 
     @Test
     void persistedReviewsSurviveReload() throws Exception {
-        Path dir = Files.createTempDirectory("extract-store");
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = ArchiveService.persistent(ontology, dir);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         ExtractExpert expert = request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.40,"evidence":"赵六"},
               {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.40,"evidence":"mail"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
             """;
-        ExtractService first = ExtractService.persistent(ontology, archives, expert, null, 0.90, dir);
+        ExtractService first = ExtractService.open(hybrid.ontology, hybrid.archives, expert, hybrid.store);
         first.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
-        ExtractService second = ExtractService.persistent(ontology, archives, expert, null, 0.90, dir);
+        ExtractService second = ExtractService.open(hybrid.ontology, hybrid.archives, expert, hybrid.store);
         CurrentUser reviewer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         assertEquals(1, second.listReviews(reviewer).size());
-        assertTrue(Files.exists(dir.resolve("extract.json")));
+        assertNotNull(hybrid.store.jdbc().queryForObject(
+            "SELECT COUNT(*) FROM archive_extract_batch WHERE id = ?", Integer.class, "extract-snapshot"));
     }
 
     @Test
     void nonJsonExpertResponseFailsWithoutIngest() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> "not-json", archives, ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> "not-json", hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals("failed", result.status());
         assertEquals(0, archives.subjectCount());
@@ -269,14 +289,14 @@ class ExtractServiceTest {
 
     @Test
     void missingConfidenceGoesToReview() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{
               "https://schema.org/name":"赵六",
               "https://schema.org/email":"zhao@example.com"
             }],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals(0, result.ingested());
         assertEquals(1, result.pendingReview());
@@ -285,8 +305,8 @@ class ExtractServiceTest {
 
     @Test
     void conflictingIdentityKeysGoToReview() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         archives.create("Person", Map.of(
             "https://schema.org/name", "赵六",
@@ -294,13 +314,13 @@ class ExtractServiceTest {
         archives.create("Person", Map.of(
             "https://schema.org/name", "钱七",
             "https://schema.org/email", "qian@example.com"), writer);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.99,"evidence":"赵六"},
               {"iri":"https://schema.org/identifier","value":"ID-1","confidence":0.99,"evidence":"id"},
               {"iri":"https://schema.org/email","value":"qian@example.com","confidence":0.99,"evidence":"mail"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals(0, result.ingested());
         assertEquals(1, result.pendingReview());
@@ -309,14 +329,14 @@ class ExtractServiceTest {
 
     @Test
     void missingRequiredJsonArraysFailWithoutIngest() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
               {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"}
             ]}],"organizations":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals("failed", result.status());
         assertEquals(0, result.ingested());
@@ -325,15 +345,15 @@ class ExtractServiceTest {
 
     @Test
     void jsonSurroundedByProseFailsWithoutIngest() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             here is the result:
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
               {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals("failed", result.status());
         assertEquals(0, archives.subjectCount());
@@ -341,9 +361,9 @@ class ExtractServiceTest {
 
     @Test
     void lowConfidenceRelationGoesToReview() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
               {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"}
@@ -354,7 +374,7 @@ class ExtractServiceTest {
             ]}],
             "relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.40}],
             "unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals(2, result.ingested());
         assertEquals(1, result.pendingReview());
@@ -365,14 +385,14 @@ class ExtractServiceTest {
 
     @Test
     void autoIngestConstraintFailureRollsBackBatch() {
-        OntologyService ontology = OntologyService.loadDefault();
+        OntologyService ontology = hybrid.ontology;
         ontology.addLocalProperty(
             "Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
         ontology.publish();
         ontology.updateProperty("https://archive.local/ontology/archive#riskLevel", Map.of("required", true));
         ontology.publish();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[
               {"properties":[
                 {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
@@ -383,7 +403,7 @@ class ExtractServiceTest {
                 {"iri":"https://schema.org/email","value":"qian@example.com","confidence":0.95,"evidence":"mail"}
               ]}
             ],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals("failed", result.status());
         assertEquals(0, result.ingested());
@@ -392,30 +412,30 @@ class ExtractServiceTest {
 
     @Test
     void orgLeiCodeMatchAttachesAndNameOnlyDoesNotMerge() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         String leiOrg = archives.create("Organization", Map.of(
             "https://schema.org/name", "某研究所",
             "https://schema.org/leiCode", "LEI-AAA"), writer);
         archives.create("Organization", Map.of("https://schema.org/name", "同名机构"), writer);
-        ExtractService matched = ExtractService.inMemory(request -> """
+        ExtractService matched = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[],"organizations":[{"properties":[
               {"iri":"https://schema.org/name","value":"某研究所","confidence":0.95,"evidence":"org"},
               {"iri":"https://schema.org/leiCode","value":"LEI-AAA","confidence":0.95,"evidence":"lei"}
             ]}],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult matchResult = matched.importStructured(List.of(Map.of("text", "某研究所")), "private", importer());
         assertEquals(1, matchResult.ingested());
         assertEquals(2, archives.subjectCount());
         ArchiveView view = archives.getVisible(leiOrg, importer());
         assertEquals("LEI-AAA", view.privateValues().get("https://schema.org/leiCode"));
 
-        ExtractService nameOnly = ExtractService.inMemory(request -> """
+        ExtractService nameOnly = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[],"organizations":[{"properties":[
               {"iri":"https://schema.org/name","value":"同名机构","confidence":0.99,"evidence":"org"}
             ]}],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult nameResult = nameOnly.importStructured(List.of(Map.of("text", "同名机构")), "private", importer());
         assertEquals(0, nameResult.ingested());
         assertEquals(1, nameResult.pendingReview());
@@ -424,8 +444,8 @@ class ExtractServiceTest {
 
     @Test
     void orgConflictingKeysGoToReview() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         archives.create("Organization", Map.of(
             "https://schema.org/name", "甲机构",
@@ -433,13 +453,13 @@ class ExtractServiceTest {
         archives.create("Organization", Map.of(
             "https://schema.org/name", "乙机构",
             "https://schema.org/taxID", "TAX-B"), writer);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[],"organizations":[{"properties":[
               {"iri":"https://schema.org/name","value":"甲机构","confidence":0.99,"evidence":"org"},
               {"iri":"https://schema.org/leiCode","value":"LEI-A","confidence":0.99,"evidence":"lei"},
               {"iri":"https://schema.org/taxID","value":"TAX-B","confidence":0.99,"evidence":"tax"}
             ]}],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "甲机构")), "private", importer());
         assertEquals(0, result.ingested());
         assertEquals(1, result.pendingReview());
@@ -486,8 +506,8 @@ class ExtractServiceTest {
             QianxunProperties properties = new QianxunProperties();
             properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
             properties.setExtractProfile("extract-expert");
-            OntologyService ontology = OntologyService.loadDefault();
-            ArchiveService archives = new ArchiveService(ontology);
+            OntologyService ontology = hybrid.ontology;
+            ArchiveService archives = hybrid.archives;
             ExtractService extract = ExtractService.fromQianxun(
                 ontology, archives, new QianxunClient(properties), null, null, false);
             ExtractResult result = extract.importUnstructured(
@@ -523,8 +543,8 @@ class ExtractServiceTest {
             QianxunProperties properties = new QianxunProperties();
             properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
             properties.setExtractProfile("extract-expert");
-            OntologyService ontology = OntologyService.loadDefault();
-            ArchiveService archives = new ArchiveService(ontology);
+            OntologyService ontology = hybrid.ontology;
+            ArchiveService archives = hybrid.archives;
             ExtractService extract = ExtractService.fromQianxun(
                 ontology, archives, new QianxunClient(properties), null, null, false);
             ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
@@ -537,19 +557,19 @@ class ExtractServiceTest {
 
     @Test
     void constraintFailureRollsBackWritesAndBatchReviews() {
-        OntologyService ontology = OntologyService.loadDefault();
+        OntologyService ontology = hybrid.ontology;
         ontology.addLocalProperty(
             "Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
         ontology.publish();
         ontology.updateProperty("https://archive.local/ontology/archive#riskLevel", Map.of("required", true));
         ontology.publish();
-        ArchiveService archives = new ArchiveService(ontology);
+        ArchiveService archives = hybrid.archives;
         CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         archives.create("Person", Map.of(
             "https://schema.org/name", "已有人物",
             "https://archive.local/ontology/archive#riskLevel", "low"), writer);
         int before = archives.subjectCount();
-        ExtractService extract = ExtractService.inMemory(request -> """
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[
               {"properties":[
                 {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
@@ -566,7 +586,7 @@ class ExtractServiceTest {
                 {"iri":"https://schema.org/email","value":"sun@example.com","confidence":0.95,"evidence":"mail"}
               ]}
             ],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals("failed", result.status());
         assertEquals(0, result.ingested());
@@ -583,21 +603,21 @@ class ExtractServiceTest {
 
     @Test
     void privateEmailOfOtherUserDoesNotAutoMerge() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         CurrentUser userA = importer();
         CurrentUser userB = new CurrentUser(3, "lisi", "李四", 10002, List.of("PM"),
             Set.of("archive:import", "archive:read"));
-        ExtractService extractA = ExtractService.inMemory(
-            fakeExpertReturningPerson("赵六", "secret-a@example.com", 0.95), archives, ontology);
+        ExtractService extractA = ExtractService.open(hybrid.ontology, hybrid.archives, 
+            fakeExpertReturningPerson("赵六", "secret-a@example.com", 0.95), hybrid.store);
         ExtractResult first = extractA.importStructured(
             List.of(Map.of("text", "赵六 secret-a@example.com")), "private", userA);
         assertEquals(1, first.ingested());
         assertEquals(1, archives.subjectCount());
         String iriA = archives.listVisible("Person", userA).get(0).iri();
 
-        ExtractService extractB = ExtractService.inMemory(
-            fakeExpertReturningPerson("赵六", "secret-a@example.com", 0.95), archives, ontology);
+        ExtractService extractB = ExtractService.open(hybrid.ontology, hybrid.archives, 
+            fakeExpertReturningPerson("赵六", "secret-a@example.com", 0.95), hybrid.store);
         ExtractResult second = extractB.importStructured(
             List.of(Map.of("text", "赵六 secret-a@example.com")), "private", userB);
         assertEquals(1, second.ingested());
@@ -610,14 +630,14 @@ class ExtractServiceTest {
 
     @Test
     void reviewerCannotSeeAnotherUsersPrivateExtractReview() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
-        ExtractService extract = ExtractService.inMemory(request -> """
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.40,"evidence":"赵六"},
               {"iri":"https://schema.org/email","value":"secret-private@example.com","confidence":0.40,"evidence":"mail"}
             ]}],"organizations":[],"relations":[],"unaligned":[]}
-            """, archives, ontology);
+            """, hybrid.store);
         extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
 
         CurrentUser otherReviewer = new CurrentUser(
@@ -635,14 +655,14 @@ class ExtractServiceTest {
 
     @Test
     void uniqueEmailMatchAttachesToExistingPerson() {
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = new ArchiveService(ontology);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         String iri = archives.create("Person", Map.of(
             "https://schema.org/name", "赵六",
             "https://schema.org/email", "zhao@example.com"), writer);
-        ExtractService extract = ExtractService.inMemory(
-            fakeExpertReturningPerson("赵六", "zhao@example.com", 0.95), archives, ontology);
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, 
+            fakeExpertReturningPerson("赵六", "zhao@example.com", 0.95), hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
         assertEquals(1, result.ingested());
         assertEquals(1, archives.subjectCount());

@@ -24,6 +24,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExtractBatchTest {
 
+    private com.archive.store.HybridServices hybrid;
+
+    @org.junit.jupiter.api.BeforeEach
+    void openHybridStore() {
+        hybrid = com.archive.store.HybridServices.open();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void closeHybridStore() {
+        if (hybrid != null) {
+            hybrid.close();
+        }
+    }
+
+
     private final CurrentUser zhangsan = new CurrentUser(
         2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:import", "archive:read"));
     private final CurrentUser lisi = new CurrentUser(
@@ -33,7 +48,7 @@ class ExtractBatchTest {
 
     @Test
     void batchReturnsIdImmediatelyAndIsolatesFailures() {
-        ExtractService extract = ExtractService.inMemory(mixedExpert());
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, mixedExpert(), hybrid.store);
         String batchId = extract.submitBatch(List.of(item("ok"), item("bad")), "private", zhangsan);
         assertNotNull(batchId);
         extract.await(batchId);
@@ -45,14 +60,14 @@ class ExtractBatchTest {
 
     @Test
     void submitBatchReturnsWithoutWaitingForExpert() {
-        ExtractService extract = ExtractService.inMemory(request -> {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
             try {
                 Thread.sleep(4_000);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
             }
             return personJson();
-        });
+        }, hybrid.store);
         long started = System.currentTimeMillis();
         String batchId = extract.submitBatch(List.of(item("ok")), "private", zhangsan);
         long elapsed = System.currentTimeMillis() - started;
@@ -64,10 +79,10 @@ class ExtractBatchTest {
     @Test
     void requestThreadDoesNotCallExpert() {
         AtomicReference<Thread> expertThread = new AtomicReference<>();
-        ExtractService extract = ExtractService.inMemory(request -> {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
             expertThread.set(Thread.currentThread());
             return personJson();
-        });
+        }, hybrid.store);
         String batchId = extract.submitBatch(List.of(item("ok")), "private", zhangsan);
         extract.await(batchId);
         assertNotNull(expertThread.get());
@@ -76,7 +91,7 @@ class ExtractBatchTest {
 
     @Test
     void onlyImporterOrAdminCanReadProgress() {
-        ExtractService extract = ExtractService.inMemory(request -> personJson());
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> personJson(), hybrid.store);
         String batchId = extract.submitBatch(List.of(item("ok")), "private", zhangsan);
         extract.await(batchId);
         assertEquals(batchId, extract.progress(batchId, zhangsan).batchId());
@@ -87,12 +102,12 @@ class ExtractBatchTest {
     @Test
     void retryFailedItemsAfterExpertRecovers() {
         AtomicInteger calls = new AtomicInteger();
-        ExtractService extract = ExtractService.inMemory(request -> {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
             if (calls.incrementAndGet() == 1) {
                 throw new ExtractExpertException("temporary expert failure");
             }
             return personJson();
-        }, 2, 10_000, 0);
+        }, hybrid.store, 2, 10_000, 0, 100_000);
         String batchId = extract.submitBatch(List.of(item("ok")), "private", zhangsan);
         extract.await(batchId);
         assertEquals(1, extract.progress(batchId).failed());
@@ -127,7 +142,7 @@ class ExtractBatchTest {
     void retryWhileRunningDoesNotMarkBatchTerminalEarly() throws Exception {
         CountDownLatch slowStarted = new CountDownLatch(2);
         CountDownLatch releaseSlow = new CountDownLatch(1);
-        ExtractService extract = ExtractService.inMemory(request -> {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
             String payload = request.payload() == null ? "" : request.payload();
             if (payload.contains("bad")) {
                 throw new ExtractExpertException("bad item");
@@ -142,7 +157,7 @@ class ExtractBatchTest {
                 throw new ExtractExpertException("slow item interrupted");
             }
             return personJson();
-        }, 3, 10_000, 0);
+        }, hybrid.store, 3, 10_000, 0, 100_000);
         String batchId = extract.submitBatch(
             List.of(item("bad"), item("slow-a"), item("slow-b")), "private", zhangsan);
         assertTrue(slowStarted.await(5, TimeUnit.SECONDS));
@@ -161,13 +176,13 @@ class ExtractBatchTest {
 
     @Test
     void itemRollbackDoesNotWipeSiblingArchiveWrites() {
-        OntologyService ontology = OntologyService.loadDefault();
+        OntologyService ontology = hybrid.ontology;
         ontology.addLocalProperty(
             "Person", "https://archive.local/ontology/archive#riskLevel", "风险等级", "string", false);
         ontology.publish();
         ontology.updateProperty("https://archive.local/ontology/archive#riskLevel", Map.of("required", true));
         ontology.publish();
-        ArchiveService archives = new ArchiveService(ontology);
+        ArchiveService archives = hybrid.archives;
         CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         archives.create("Person", Map.of(
             "https://schema.org/name", "已有人物",
@@ -212,12 +227,11 @@ class ExtractBatchTest {
 
     @Test
     void unfinishedBatchResumesAfterReload() throws Exception {
-        Path dir = Files.createTempDirectory("extract-resume");
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = ArchiveService.persistent(ontology, dir);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch hold = new CountDownLatch(1);
-        ExtractService first = ExtractService.persistent(ontology, archives, request -> {
+        ExtractService first = ExtractService.open(ontology, archives, request -> {
             started.countDown();
             try {
                 hold.await(15, TimeUnit.SECONDS);
@@ -225,11 +239,11 @@ class ExtractBatchTest {
                 Thread.currentThread().interrupt();
             }
             return personJson();
-        }, null, 0.90, dir);
+        }, hybrid.store);
         String batchId = first.submitBatch(List.of(item("ok")), "private", zhangsan);
         assertTrue(started.await(5, TimeUnit.SECONDS));
-        ExtractService second = ExtractService.persistent(
-            ontology, archives, request -> personJson(), null, 0.90, dir);
+        ExtractService second = ExtractService.open(
+            ontology, archives, request -> personJson(), hybrid.store);
         second.await(batchId);
         BatchProgress progress = second.progress(batchId);
         assertTrue(isTerminal(progress.status()), "reloaded batch stayed " + progress.status());
@@ -240,13 +254,17 @@ class ExtractBatchTest {
     @Test
     void persistDoesNotRewriteUploadBytesIntoExtractJson() throws Exception {
         Path dir = Files.createTempDirectory("extract-bytes");
-        OntologyService ontology = OntologyService.loadDefault();
-        ArchiveService archives = ArchiveService.persistent(ontology, dir);
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
         byte[] original = "ORIGINAL-RESUME-BYTES-XYZ".getBytes(StandardCharsets.UTF_8);
-        ExtractService extract = ExtractService.persistent(
-            ontology, archives, request -> personJson(), null, 0.90, dir);
+        ExtractService extract = ExtractService.open(
+            ontology, archives, request -> personJson(), null, null, hybrid.store, dir.resolve("uploads"),
+            0.90, 2, 10_000, 1, 100_000);
         ExtractResult result = extract.importUnstructured(original, "resume.txt", "private", zhangsan);
-        String json = Files.readString(dir.resolve("extract.json"));
+        String json = hybrid.store.jdbc().query(
+            "SELECT payload::text FROM archive_extract_batch WHERE id = ?",
+            rs -> rs.next() ? rs.getString(1) : "",
+            "extract-snapshot");
         assertFalse(json.contains("ORIGINAL-RESUME-BYTES-XYZ"));
         assertFalse(json.contains("\"content\""));
         assertTrue(Files.walk(dir).anyMatch(path -> path.getFileName().toString().contains("resume")));
@@ -304,8 +322,8 @@ class ExtractBatchTest {
         CountDownLatch firstStarted = new CountDownLatch(1);
         CountDownLatch releaseFirst = new CountDownLatch(1);
         ExtractService extract = new ExtractService(
-            OntologyService.loadDefault(),
-            new ArchiveService(OntologyService.loadDefault()),
+            hybrid.ontology,
+            hybrid.archives,
             request -> {
                 firstStarted.countDown();
                 long deadline = System.currentTimeMillis() + 10_000;
@@ -371,7 +389,7 @@ class ExtractBatchTest {
 
     @Test
     void batchIsRejectedWhenQueueCapacityIsExceeded() {
-        ExtractService extract = ExtractService.inMemory(request -> personJson(), 1, 600, 0, 1);
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> personJson(), hybrid.store, 1, 600, 0, 1);
         String first = extract.submitBatch(List.of(item("ok")), "private", zhangsan);
         assertNotNull(first);
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->

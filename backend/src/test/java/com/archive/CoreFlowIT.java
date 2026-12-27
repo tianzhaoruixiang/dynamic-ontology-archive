@@ -1,5 +1,7 @@
 package com.archive;
 
+import com.archive.HybridSpringSupport;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -24,7 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class CoreFlowIT {
+class CoreFlowIT extends HybridSpringSupport {
     private static final String RISK_LEVEL = "https://archive.local/ontology/archive#riskLevel";
     private static final String NAME = "https://schema.org/name";
     private static final String TELEPHONE = "https://schema.org/telephone";

@@ -1,5 +1,7 @@
 package com.archive.web;
 
+import com.archive.HybridSpringSupport;
+
 import com.archive.agent.AgentAssistService;
 import com.archive.agent.OntologySuggestion;
 import com.archive.agent.ReviewAssistSuggestion;
@@ -25,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class AgentControllerTest {
+class AgentControllerTest extends HybridSpringSupport {
     @Autowired MockMvc mvc;
     @MockBean TaggingJob taggingJob;
     @MockBean AgentAssistService assistService;
