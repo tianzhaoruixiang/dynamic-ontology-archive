@@ -118,6 +118,10 @@ test('shows object values as option names and edits them with Select', () => {
   expect(readonly.text()).toContain('任职机构')
   expect(readonly.text()).toContain('某研究所')
   expect(readonly.text()).not.toContain('https://archive.local/id/org/1')
+  const related = readonly.find('a')
+  expect(related.exists()).toBe(true)
+  expect(related.attributes('href')).toContain('/archives/')
+  expect(related.attributes('href')).toContain(encodeURIComponent('https://archive.local/id/org/1'))
 
   const editable = mount(SchemaForm, {
     props: {
@@ -128,4 +132,18 @@ test('shows object values as option names and edits them with Select', () => {
     }
   })
   expect(editable.find('.ant-select').exists()).toBe(true)
+})
+
+test('editable scalar fields accept multiple values by default', () => {
+  const wrapper = mount(SchemaForm, {
+    props: {
+      schema: briefSchema,
+      values: {
+        'https://schema.org/name': ['赵六'],
+        'https://archive.local/ontology/archive#riskLevel': ['高']
+      },
+      readonly: false
+    }
+  })
+  expect(wrapper.findAll('.ant-select').length).toBeGreaterThanOrEqual(2)
 })

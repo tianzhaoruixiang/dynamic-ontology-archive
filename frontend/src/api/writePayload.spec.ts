@@ -13,6 +13,6 @@ test('saving filters out deprecated properties', () => {
     'https://schema.org/name': '赵六',
     'https://schema.org/award': '旧奖'
   })).toEqual({
-    'https://schema.org/name': '赵六'
+    'https://schema.org/name': ['赵六']
   })
 })

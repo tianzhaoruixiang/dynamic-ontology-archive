@@ -1,42 +1,54 @@
 <template>
   <div class="page-card">
-    <h2>本体管理</h2>
-    <p>新增本地扩展属性后发布，档案页刷新即可按新模式渲染，无需改前端代码。</p>
+    <GovernanceNav show-back />
+    <div class="page-hero">
+      <div>
+        <h1>本体管理</h1>
+        <p class="page-lead">新增本地扩展属性后发布，档案页刷新即可按新模式渲染，无需改前端代码。</p>
+      </div>
+    </div>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-alert v-if="success" type="success" :message="success" show-icon style="margin-bottom: 16px" />
-    <a-form layout="vertical" style="max-width: 520px; margin-bottom: 16px">
-      <a-form-item label="本体建议原文">
-        <a-textarea v-model:value="suggestSource" :rows="3" placeholder="粘贴未对齐原文，专家只返回建议，不会发布本体" />
-      </a-form-item>
-      <a-button :loading="suggesting" @click="suggest">获取本体建议</a-button>
-      <ul v-if="suggestions.length" style="margin-top: 12px">
-        <li v-for="item in suggestions" :key="item.iri + item.label">
-          {{ item.action }} {{ item.type }} {{ item.label }}（{{ item.iri }}）：{{ item.reason }}
-        </li>
-      </ul>
-    </a-form>
-    <a-form layout="vertical" style="max-width: 520px">
-      <a-form-item label="类型">
-        <a-select v-model:value="form.type" :options="typeOptions" />
-      </a-form-item>
-      <a-form-item label="属性 IRI">
-        <a-input v-model:value="form.iri" placeholder="https://archive.local/ontology/archive#riskLevel" />
-      </a-form-item>
-      <a-form-item label="显示名">
-        <a-input v-model:value="form.label" placeholder="风险等级" />
-      </a-form-item>
-      <a-form-item label="值类型">
-        <a-select v-model:value="form.valueType" :options="valueTypeOptions" />
-      </a-form-item>
-      <a-form-item label="多值">
-        <a-switch v-model:checked="form.multiValued" />
-      </a-form-item>
-      <a-space>
-        <a-button type="primary" :loading="saving" @click="addProperty">新增属性</a-button>
-        <a-button :loading="publishing" @click="publish">发布</a-button>
-      </a-space>
-    </a-form>
-    <a-divider />
+    <div class="import-grid" style="margin-bottom: 20px">
+      <section class="home-panel">
+        <h2>本体建议</h2>
+        <a-form layout="vertical">
+          <a-form-item label="本体建议原文">
+            <a-textarea v-model:value="suggestSource" :rows="5" placeholder="粘贴未对齐原文，专家只返回建议，不会发布本体" />
+          </a-form-item>
+          <a-button :loading="suggesting" @click="suggest">获取本体建议</a-button>
+          <ul v-if="suggestions.length" style="margin-top: 12px">
+            <li v-for="item in suggestions" :key="item.iri + item.label">
+              {{ item.action }} {{ item.type }} {{ item.label }}（{{ item.iri }}）：{{ item.reason }}
+            </li>
+          </ul>
+        </a-form>
+      </section>
+      <section class="home-panel">
+        <h2>新增本地属性</h2>
+        <a-form layout="vertical">
+          <a-form-item label="类型">
+            <a-select v-model:value="form.type" :options="typeOptions" />
+          </a-form-item>
+          <a-form-item label="属性 IRI">
+            <a-input v-model:value="form.iri" placeholder="https://archive.local/ontology/archive#riskLevel" />
+          </a-form-item>
+          <a-form-item label="显示名">
+            <a-input v-model:value="form.label" placeholder="风险等级" />
+          </a-form-item>
+          <a-form-item label="值类型">
+            <a-select v-model:value="form.valueType" :options="valueTypeOptions" />
+          </a-form-item>
+          <a-form-item label="多值">
+            <a-switch v-model:checked="form.multiValued" disabled />
+          </a-form-item>
+          <a-space>
+            <a-button type="primary" :loading="saving" @click="addProperty">新增属性</a-button>
+            <a-button :loading="publishing" @click="publish">发布</a-button>
+          </a-space>
+        </a-form>
+      </section>
+    </div>
     <h3>当前已发布模式</h3>
     <a-table
       :columns="schemaColumns"
@@ -71,7 +83,7 @@
           <a-switch
             v-model:checked="record.multiValued"
             size="small"
-            :disabled="!isLocalProperty(record.iri)"
+            disabled
           />
         </template>
         <template v-else-if="column.key === 'required'">
@@ -116,6 +128,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import GovernanceNav from '../components/GovernanceNav.vue'
 import {
   addOntologyProperty,
   ApiError,
@@ -145,7 +158,7 @@ const form = reactive({
   iri: 'https://archive.local/ontology/archive#riskLevel',
   label: '风险等级',
   valueType: 'string',
-  multiValued: false
+  multiValued: true
 })
 
 const typeOptions = [

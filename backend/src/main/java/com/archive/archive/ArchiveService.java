@@ -251,20 +251,23 @@ public class ArchiveService {
         }
     }
 
-    public synchronized ArchiveView getVisible(String iri, CurrentUser user) {
-        Subject subject = requireVisible(iri, user);
-        List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
-        ArchiveView view = VisibilityFilter.apply(iri, subject.type(), facts, user);
-        MemoryState backup = capture();
-        if (recordAdminPrivateViews(iri, user, view)) {
-            try {
-                persist();
-            } catch (RuntimeException ex) {
-                restore(backup);
-                throw ex;
+    public ArchiveView getVisible(String iri, CurrentUser user) {
+        ArchiveView view;
+        synchronized (this) {
+            Subject subject = requireVisible(iri, user);
+            List<ArchiveFact> facts = factsByIri.getOrDefault(iri, List.of());
+            view = VisibilityFilter.apply(iri, subject.type(), facts, user);
+            MemoryState backup = capture();
+            if (recordAdminPrivateViews(iri, user, view)) {
+                try {
+                    persist();
+                } catch (RuntimeException ex) {
+                    restore(backup);
+                    throw ex;
+                }
             }
         }
-        return view;
+        return view.withOntologyVersion(ontologyService.publishedVersion());
     }
 
     public synchronized boolean hasOwnedPrivateLayer(String iri, long userId) {
@@ -379,6 +382,71 @@ public class ArchiveService {
         return iri != null && subjects.containsKey(iri);
     }
 
+    public synchronized boolean urlVisibleTo(String url, CurrentUser user) {
+        if (url == null || url.isBlank() || user == null) {
+            return false;
+        }
+        boolean referenced = false;
+        for (Subject subject : subjects.values()) {
+            List<ArchiveFact> facts = factsByIri.getOrDefault(subject.iri(), List.of());
+            for (ArchiveFact fact : facts) {
+                if (url.equals(String.valueOf(fact.value()))) {
+                    referenced = true;
+                    break;
+                }
+            }
+            if (!referenced) {
+                continue;
+            }
+            ArchiveView view = VisibilityFilter.apply(subject.iri(), subject.type(), facts, user);
+            if (containsUrl(view.publicValues(), url) || containsUrl(view.privateValues(), url)) {
+                return true;
+            }
+            if (user.isAdmin() && view.adminPrivateByUser() != null) {
+                for (Map<String, Object> values : view.adminPrivateByUser().values()) {
+                    if (containsUrl(values, url)) {
+                        return true;
+                    }
+                }
+            }
+            referenced = false;
+        }
+        return false;
+    }
+
+    public synchronized boolean urlReferenced(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        for (List<ArchiveFact> facts : factsByIri.values()) {
+            for (ArchiveFact fact : facts) {
+                if (url.equals(String.valueOf(fact.value()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsUrl(Map<String, Object> values, String url) {
+        if (values == null) {
+            return false;
+        }
+        for (Object value : values.values()) {
+            if (url.equals(String.valueOf(value))) {
+                return true;
+            }
+            if (value instanceof Collection<?> collection) {
+                for (Object item : collection) {
+                    if (url.equals(String.valueOf(item))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     public String ingestNew(String type, Map<String, Object> values, String layer, CurrentUser user) {
         String normalizedType = requireType(type);
         String normalizedLayer = requireLayer(layer);
@@ -460,7 +528,12 @@ public class ArchiveService {
             }
             List<ArchiveFact> facts = factsByIri.getOrDefault(subject.iri(), List.of());
             ArchiveView view = VisibilityFilter.apply(subject.iri(), subject.type(), facts, user);
-            views.add(new ArchiveListItem(subject.iri(), subject.type(), view.publicValues()));
+            views.add(new ArchiveListItem(
+                subject.iri(),
+                subject.type(),
+                view.publicValues(),
+                visibleDisplayName(view, user)
+            ));
         }
         views.sort((left, right) -> left.iri().compareTo(right.iri()));
         return views;
@@ -709,6 +782,68 @@ public class ArchiveService {
             if (property.deprecated()) {
                 throw new IllegalArgumentException("deprecated property IRI: " + iri);
             }
+            validateValueType(property, values.get(iri));
+        }
+    }
+
+    private void validateValueType(UiProperty property, Object value) {
+        if (value == null) {
+            return;
+        }
+        if (value instanceof Collection<?> collection) {
+            for (Object item : collection) {
+                validateScalarType(property, item);
+            }
+            return;
+        }
+        validateScalarType(property, value);
+    }
+
+    private void validateScalarType(UiProperty property, Object value) {
+        if (value == null) {
+            return;
+        }
+        String type = property.valueType() == null ? "string" : property.valueType();
+        switch (type) {
+            case "number" -> {
+                if (!(value instanceof Number) && !isNumeric(String.valueOf(value))) {
+                    throw new IllegalArgumentException(property.iri() + " must be a number");
+                }
+            }
+            case "boolean" -> {
+                if (!(value instanceof Boolean)
+                    && !"true".equalsIgnoreCase(String.valueOf(value))
+                    && !"false".equalsIgnoreCase(String.valueOf(value))) {
+                    throw new IllegalArgumentException(property.iri() + " must be a boolean");
+                }
+            }
+            case "date" -> {
+                try {
+                    java.time.LocalDate.parse(String.valueOf(value));
+                } catch (RuntimeException ex) {
+                    throw new IllegalArgumentException(property.iri() + " must be a date");
+                }
+            }
+            case "object" -> {
+                String text = String.valueOf(value);
+                if (!text.startsWith("https://archive.local/id/")) {
+                    throw new IllegalArgumentException(property.iri() + " must be an archive IRI");
+                }
+            }
+            default -> {
+                if (!(value instanceof String) && !(value instanceof Number) && !(value instanceof Boolean)) {
+                    throw new IllegalArgumentException(property.iri() + " must be a string");
+                }
+            }
+        }
+    }
+
+    private static boolean isNumeric(String value) {
+        try {
+            Double.parseDouble(value);
+            return true;
+        } catch (NumberFormatException ex) {
+            return false;
         }
     }
 
@@ -762,11 +897,7 @@ public class ArchiveService {
     private static void collapseValues(Map<String, List<Object>> buckets, Map<String, Object> target) {
         for (Map.Entry<String, List<Object>> entry : buckets.entrySet()) {
             List<Object> values = entry.getValue();
-            if (values.size() == 1) {
-                target.put(entry.getKey(), values.get(0));
-            } else {
-                target.put(entry.getKey(), List.copyOf(values));
-            }
+            target.put(entry.getKey(), List.copyOf(values));
         }
     }
 
@@ -811,6 +942,26 @@ public class ArchiveService {
             return items;
         }
         return List.of(value);
+    }
+
+    private static String visibleDisplayName(ArchiveView view, CurrentUser user) {
+        String publicName = displayName(view.publicValues());
+        if (!publicName.isBlank()) {
+            return publicName;
+        }
+        String ownPrivateName = displayName(view.privateValues());
+        if (!ownPrivateName.isBlank()) {
+            return ownPrivateName;
+        }
+        if (user != null && user.isAdmin() && view.adminPrivateByUser() != null) {
+            for (Map<String, Object> values : view.adminPrivateByUser().values()) {
+                String name = displayName(values);
+                if (!name.isBlank()) {
+                    return name;
+                }
+            }
+        }
+        return "";
     }
 
     private static String displayName(Map<String, Object> values) {

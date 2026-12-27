@@ -35,8 +35,8 @@ public class AgentController {
 
     @GetMapping("/api/agents/tag-reviews")
     @RequirePermission("tag:review")
-    public Map<String, Object> listTagReviews() {
-        return envelope(taggingJob.listReviews());
+    public Map<String, Object> listTagReviews(HttpServletRequest request) {
+        return envelope(taggingJob.listReviews(currentUser(request)));
     }
 
     @PostMapping("/api/agents/tag-reviews/{id}/approve")

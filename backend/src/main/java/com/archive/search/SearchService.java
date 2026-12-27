@@ -124,9 +124,11 @@ public class SearchService {
         int normalizedPage = page <= 0 ? 1 : page;
         int normalizedSize = size <= 0 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
         String needle = normalize(q);
-        String tagId = tag == null || tag.isBlank() ? null : tag.trim();
-        if (tagId != null && !tagService.canSee(tagId, user)) {
-            return new SearchPage(List.of(), 0, normalizedPage, normalizedSize);
+        List<String> tagIds = parseTagIds(tag);
+        for (String tagId : tagIds) {
+            if (!tagService.canSee(tagId, user)) {
+                return new SearchPage(List.of(), 0, normalizedPage, normalizedSize);
+            }
         }
         Map<String, String> propertyFilters = filters == null ? Map.of() : filters;
         Set<String> searchable = searchableIris(normalizedType);
@@ -146,15 +148,26 @@ public class SearchService {
                 if (!matchesFilters(document, propertyFilters, searchable, user)) {
                     continue;
                 }
-                if (!matchesTag(document, tagId, user)) {
+                if (!matchesTags(document, tagIds, user)) {
                     continue;
                 }
                 if (!matchesRelated(document, relatedIri, user)) {
                     continue;
                 }
-                matched.add(new ArchiveListItem(document.iri(), document.type(), publicValues(document)));
+                Map<String, Object> values = publicValues(document);
+                VisibleDisplayName visibleName = visibleDisplayName(document, user, values);
+                matched.add(new ArchiveListItem(
+                    document.iri(),
+                    document.type(),
+                    values,
+                    visibleName.value()
+                ));
+                if (visibleName.fromOthersPrivate()) {
+                    privateHits.add(document.iri());
+                }
                 if (user.isAdmin() && dependsOnOthersPrivateFacts(
-                        document, needle, propertyFilters, relatedIri, searchable, user)) {
+                        document, needle, propertyFilters, relatedIri, searchable, user)
+                    && !privateHits.contains(document.iri())) {
                     privateHits.add(document.iri());
                 }
             }
@@ -286,6 +299,29 @@ public class SearchService {
         return true;
     }
 
+    private static List<String> parseTagIds(String tag) {
+        if (tag == null || tag.isBlank()) {
+            return List.of();
+        }
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (String part : tag.split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                ids.add(trimmed);
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    private static boolean matchesTags(SearchDocument document, List<String> tagIds, CurrentUser user) {
+        for (String tagId : tagIds) {
+            if (!matchesTag(document, tagId, user)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean matchesTag(SearchDocument document, String tagId, CurrentUser user) {
         if (tagId == null) {
             return true;
@@ -329,6 +365,50 @@ public class SearchService {
         return false;
     }
 
+    private static VisibleDisplayName visibleDisplayName(
+            SearchDocument document, CurrentUser user, Map<String, Object> publicValues) {
+        String publicName = firstName(publicValues.get("https://schema.org/name"));
+        if (!publicName.isBlank()) {
+            return new VisibleDisplayName(publicName, false);
+        }
+        String ownPrivateName = "";
+        String othersPrivateName = "";
+        for (ArchiveService.IndexedFact fact : document.facts()) {
+            if (!"https://schema.org/name".equals(fact.propertyIri()) || !fact.isPrivate()) {
+                continue;
+            }
+            String name = firstName(fact.value());
+            if (name.isBlank()) {
+                continue;
+            }
+            if (fact.ownerUserId() != null && fact.ownerUserId() == user.userId()) {
+                ownPrivateName = name;
+            } else if (user.isAdmin() && fact.ownerUserId() != null) {
+                othersPrivateName = name;
+            }
+        }
+        if (!ownPrivateName.isBlank()) {
+            return new VisibleDisplayName(ownPrivateName, false);
+        }
+        if (!othersPrivateName.isBlank()) {
+            return new VisibleDisplayName(othersPrivateName, true);
+        }
+        return new VisibleDisplayName("", false);
+    }
+
+    private static String firstName(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof List<?> list && !list.isEmpty()) {
+            return String.valueOf(list.get(0)).trim();
+        }
+        return String.valueOf(value).trim();
+    }
+
+    private record VisibleDisplayName(String value, boolean fromOthersPrivate) {
+    }
+
     private static Map<String, Object> publicValues(SearchDocument document) {
         Map<String, List<Object>> buckets = new LinkedHashMap<>();
         for (ArchiveService.IndexedFact fact : document.facts()) {
@@ -339,7 +419,7 @@ public class SearchService {
         Map<String, Object> values = new LinkedHashMap<>();
         for (Map.Entry<String, List<Object>> entry : buckets.entrySet()) {
             List<Object> items = entry.getValue();
-            values.put(entry.getKey(), items.size() == 1 ? items.get(0) : List.copyOf(items));
+            values.put(entry.getKey(), List.copyOf(items));
         }
         return values;
     }

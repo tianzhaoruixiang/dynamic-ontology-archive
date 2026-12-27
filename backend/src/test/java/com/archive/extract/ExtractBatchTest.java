@@ -369,6 +369,17 @@ class ExtractBatchTest {
         return Map.of("text", text);
     }
 
+    @Test
+    void batchIsRejectedWhenQueueCapacityIsExceeded() {
+        ExtractService extract = ExtractService.inMemory(request -> personJson(), 1, 600, 0, 1);
+        String first = extract.submitBatch(List.of(item("ok")), "private", zhangsan);
+        assertNotNull(first);
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
+            extract.submitBatch(List.of(item("ok"), item("ok")), "private", zhangsan));
+        assertTrue(ex.getMessage().contains("队列"));
+        extract.await(first);
+    }
+
     private static String personJson() {
         return """
             {"persons":[{"properties":[

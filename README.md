@@ -12,19 +12,22 @@
 | platform-mocks | http://127.0.0.1:11010 |
 | 平台登录页 | http://127.0.0.1:11010/qianxun/login |
 | qianxun-mocks | http://127.0.0.1:18080 |
+| MinIO API | http://127.0.0.1:9000 |
+| MinIO 控制台 | http://127.0.0.1:9001 |
 
 前端开发代理把 `/api` 转到 `http://127.0.0.1:8080`。
 
 常用页面：
 
 - 登录：`/login`
-- 人物档案：`/persons`
+- 人物档案：`/persons`（治理入口在本页「治理」按钮展开）
 - 机构档案：`/orgs`
-- 检索：`/search`
+- 检索：顶栏搜索，或 `/search`
 - 标签：`/tags`
 - 导入：`/import`
 - 审核：`/reviews`
 - 本体管理：`/ontology`
+- 导出：人物/机构列表页的「导出」按钮，提交异步任务后下载 CSV
 
 ## 测试账号
 
@@ -36,9 +39,25 @@
 | zhangsan | 2 | mock-tgt-zhangsan | DEV |
 | lisi | 3 | mock-tgt-lisi | PM |
 
+## Docker Compose 一键启动
+
+项目依赖都写在 `docker-compose.yaml`：`platform-mocks`、`qianxun-mocks`、MinIO、后端、前端。只需 Docker。
+
+```bash
+docker compose -f docker-compose.yaml up -d --build
+```
+
+启动后打开 http://127.0.0.1:5173 。停止：
+
+```bash
+docker compose -f docker-compose.yaml down
+```
+
+端口可用环境变量覆盖，见 `.env.example`。若本机端口已被占用，先改端口再启动。
+
 ## 本地启动
 
-需要 Java 21、Maven、Node.js 18+。
+需要 Java 21、Maven、Node.js 18+、Docker。人物头像上传到 MinIO，档案中保存 `/api/avatars/{id}`，页面按当前身份鉴权后展示。
 
 ```bash
 export JAVA_HOME=/Users/zhaotianxiang/Library/Java/JavaVirtualMachines/ms-21.0.8/Contents/Home
@@ -48,9 +67,10 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 脚本会：
 
-1. 若 `11010` 未被占用，编译并启动 `platform-mocks`；端口已占用时不启动第二份。
-2. 若 `18080` 未被占用，启动 `qianxun-mocks`。
-3. 启动后端 `8080` 与前端 `5173`。
+1. 若 `9000` 未被占用，用 Docker Compose 启动 MinIO。
+2. 若 `11010` 未被占用，编译并启动 `platform-mocks`；端口已占用时不启动第二份。
+3. 若 `18080` 未被占用，启动 `qianxun-mocks`。
+4. 启动后端 `8080` 与前端 `5173`。
 
 ## 配置项
 
@@ -73,12 +93,20 @@ export PATH="$JAVA_HOME/bin:$PATH"
 | `archive.tagging.rate-per-minute` | `60` | 打标限流 |
 | `archive.tagging.user-id` | `1` | 公开层打标任务身份 |
 | `archive.qianxun.base-url` | `http://127.0.0.1:18080` | 千寻服务地址 |
-| `archive.qianxun.extract-profile` | `extract-expert` | 抽取专家标识 |
+| `archive.qianxun.extract-profile` | `extract-expert` | 抽取专家标识；留空或专家不可用时，结构化抽取改走大模型 |
+| `archive.llm.base-url` | `https://api.deepseek.com` | 结构化抽取回退大模型地址 |
+| `archive.llm.model` | `deepseek-chat` | 结构化抽取回退模型 |
+| `archive.llm.api-key` | 空 | 通过环境变量 `ARCHIVE_LLM_API_KEY` 配置，不要写入仓库 |
 | `archive.qianxun.tag-profile` | `tag-expert` | 标签专家标识 |
 | `archive.qianxun.ontology-profile` | `ontology-expert` | 本体建议专家标识 |
 | `archive.qianxun.review-profile` | `review-expert` | 审核辅助专家标识 |
 | `archive.qianxun.timeout-ms` | `30000` | 千寻调用超时 |
 | `archive.qianxun.auto-ingest-threshold` | `0.90` | 自动入库置信度阈值 |
+| `archive.minio.enabled` | `true` | 是否把人物头像写入 MinIO；测试环境关闭后改用内存对象存储 |
+| `archive.minio.endpoint` | `http://127.0.0.1:9000` | MinIO 地址 |
+| `archive.minio.access-key` | `archive` | MinIO 访问键 |
+| `archive.minio.secret-key` | `archive-secret` | MinIO 密钥 |
+| `archive.minio.bucket` | `archive-avatars` | 头像桶名 |
 
 ## 运行测试
 

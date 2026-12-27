@@ -34,6 +34,12 @@ archive:
     concurrency: 2
     rate-per-minute: 600
     user-id: 1
+  minio:
+    enabled: false
+    endpoint: http://127.0.0.1:9000
+    access-key: archive
+    secret-key: archive-secret
+    bucket: archive-avatars
   qianxun:
     base-url: http://127.0.0.1:18080
     extract-profile: extract-expert

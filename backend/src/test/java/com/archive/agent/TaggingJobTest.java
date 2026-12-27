@@ -264,6 +264,25 @@ class TaggingJobTest {
     }
 
     @Test
+    void reviewerCannotSeeAnotherUsersPrivateTagReview() {
+        Fixture fx = layeredFixture(request -> """
+            {"tags":[{"name":"待确认","newTag":true,"confidence":0.40,"evidence":"弱依据"}]}
+            """);
+        fx.archives.putPrivate(fx.iri, Map.of("https://schema.org/telephone", "13800000009"), fx.zhangsan);
+        fx.job.markChanged(fx.iri);
+        fx.job.runOnce();
+
+        CurrentUser otherReviewer = new CurrentUser(
+            3, "lisi", "李四", 10002, List.of("PM"), Set.of("tag:review", "archive:read"));
+        List<TagReview> visibleToOther = fx.job.listReviews(otherReviewer);
+        assertTrue(visibleToOther.stream().noneMatch(review ->
+            "private".equals(review.layer()) && Long.valueOf(fx.zhangsan.userId()).equals(review.ownerUserId())));
+        assertTrue(fx.job.listReviews(fx.zhangsan).stream().anyMatch(review ->
+            "private".equals(review.layer()) && Long.valueOf(fx.zhangsan.userId()).equals(review.ownerUserId())));
+        assertTrue(fx.job.listReviews(fx.admin).stream().anyMatch(review -> "private".equals(review.layer())));
+    }
+
+    @Test
     void visibleArchiveTagsExposeAssignmentLayerAndOwner() {
         Fixture fx = layeredFixture(request -> """
             {"tags":[{"name":"重点关注","newTag":true,"confidence":0.95,"evidence":"layer"}]}

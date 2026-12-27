@@ -54,6 +54,8 @@ public class ExtractService {
     private final Map<String, List<ItemRecord>> items = new ConcurrentHashMap<>();
     private final ExtractQueue queue;
     private final int maxRetries;
+    private final int queueCapacity;
+    private final java.util.concurrent.atomic.AtomicInteger outstanding = new java.util.concurrent.atomic.AtomicInteger();
 
     public ExtractService(
             OntologyService ontologyService,
@@ -80,6 +82,23 @@ public class ExtractService {
             int concurrency,
             int ratePerMinute,
             int maxRetries) {
+        this(ontologyService, archiveService, expert, qianxunExpert, platformClient, threshold,
+            storeFile, uploadDir, concurrency, ratePerMinute, maxRetries, 100_000);
+    }
+
+    public ExtractService(
+            OntologyService ontologyService,
+            ArchiveService archiveService,
+            ExtractExpert expert,
+            QianxunExtractExpert qianxunExpert,
+            PlatformClient platformClient,
+            double threshold,
+            Path storeFile,
+            Path uploadDir,
+            int concurrency,
+            int ratePerMinute,
+            int maxRetries,
+            int queueCapacity) {
         this.ontologyService = ontologyService;
         this.archiveService = archiveService;
         this.expert = expert;
@@ -90,6 +109,7 @@ public class ExtractService {
         this.uploadDir = uploadDir;
         this.queue = new ExtractQueue(concurrency, ratePerMinute);
         this.maxRetries = Math.max(0, maxRetries);
+        this.queueCapacity = Math.max(1, queueCapacity);
         this.mapper = new ObjectMapper()
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
@@ -107,10 +127,15 @@ public class ExtractService {
     }
 
     public static ExtractService inMemory(ExtractExpert expert, int concurrency, int ratePerMinute, int maxRetries) {
+        return inMemory(expert, concurrency, ratePerMinute, maxRetries, 100_000);
+    }
+
+    public static ExtractService inMemory(
+            ExtractExpert expert, int concurrency, int ratePerMinute, int maxRetries, int queueCapacity) {
         OntologyService ontology = OntologyService.loadDefault();
         return new ExtractService(
             ontology, new ArchiveService(ontology), expert, null, null, 0.90, null, null,
-            concurrency, ratePerMinute, maxRetries);
+            concurrency, ratePerMinute, maxRetries, queueCapacity);
     }
 
     public static ExtractService persistent(
@@ -158,6 +183,7 @@ public class ExtractService {
         requireImportPermission(layer, user);
         String batchId = UUID.randomUUID().toString();
         List<Map<String, Object>> source = records == null ? List.of() : records;
+        requireQueueCapacity(source.size());
         List<ItemRecord> batchItems = new ArrayList<>();
         for (int i = 0; i < source.size(); i++) {
             Map<String, Object> record = source.get(i) == null ? Map.of() : new LinkedHashMap<>(source.get(i));
@@ -182,6 +208,7 @@ public class ExtractService {
 
     public String submitUnstructured(byte[] content, String filename, String layer, CurrentUser user) {
         requireImportPermission(layer, user);
+        requireQueueCapacity(1);
         String batchId = UUID.randomUUID().toString();
         byte[] bytes = content == null ? new byte[0] : content;
         String name = filename == null || filename.isBlank() ? "upload.bin" : filename;
@@ -200,7 +227,17 @@ public class ExtractService {
 
     private void enqueue(ItemRecord item, CurrentUser user) {
         persistItem(item);
+        outstanding.incrementAndGet();
         queue.submit(() -> processItem(item, user), () -> failInterrupted(item, user));
+    }
+
+    private void requireQueueCapacity(int incoming) {
+        if (incoming <= 0) {
+            return;
+        }
+        if (outstanding.get() + incoming > queueCapacity) {
+            throw new IllegalArgumentException("抽取队列已满，请稍后重试或等待当前批次完成");
+        }
     }
 
     private void failInterrupted(ItemRecord item, CurrentUser user) {
@@ -258,13 +295,16 @@ public class ExtractService {
         synchronized (this) {
             for (ItemRecord item : batchItems) {
                 if ("failed".equals(item.status)) {
-                    item.status = "queued";
-                    item.error = null;
                     failedItems.add(item);
                 }
             }
             if (failedItems.isEmpty()) {
                 return batchId;
+            }
+            requireQueueCapacity(failedItems.size());
+            for (ItemRecord item : failedItems) {
+                item.status = "queued";
+                item.error = null;
             }
             batch.failed = Math.max(0, batch.failed - failedItems.size());
             batch.remaining = openCount(batchId);
@@ -295,7 +335,7 @@ public class ExtractService {
         requireReviewPermission(user);
         List<ExtractReview> items = new ArrayList<>();
         for (ReviewRecord review : reviews.values()) {
-            if ("pending".equals(review.status)) {
+            if ("pending".equals(review.status) && canSeeReview(review, user)) {
                 items.add(review.toView());
             }
         }
@@ -307,11 +347,19 @@ public class ExtractService {
         requireReviewPermission(user);
         synchronized (this) {
             ReviewRecord review = requireReview(reviewId);
+            requireVisibleReview(review, user);
             if (!"pending".equals(review.status)) {
                 throw new IllegalArgumentException("review is not pending");
             }
             CurrentUser owner = ownerUser(review);
-            ingestCandidate(review.type, review.layer, review.candidate, owner, true);
+            String approvedIri = ingestCandidate(review.type, review.layer, review.candidate, owner, true, review.batchId);
+            if (approvedIri != null && !approvedIri.isBlank()) {
+                review.candidate.put("approvedIri", approvedIri);
+                if (review.candidate.get("existingIri") == null) {
+                    review.candidate.put("existingIri", approvedIri);
+                }
+                backfillPendingRelations(review, approvedIri);
+            }
             review.status = "approved";
             review.decidedAt = Instant.now();
             persist();
@@ -326,6 +374,7 @@ public class ExtractService {
         }
         synchronized (this) {
             ReviewRecord review = requireReview(reviewId);
+            requireVisibleReview(review, user);
             if (!"pending".equals(review.status)) {
                 throw new IllegalArgumentException("review is not pending");
             }
@@ -414,6 +463,7 @@ public class ExtractService {
                 batch.failed += counts.failed;
             }
             batch.remaining = openCount(item.batchId);
+            outstanding.updateAndGet(value -> Math.max(0, value - 1));
             persistItem(item);
             persistMeta();
             if (batch.remaining == 0) {
@@ -442,6 +492,9 @@ public class ExtractService {
     }
 
     private String uploadToExpert(long userId, String filename, byte[] content) {
+        if (expert instanceof FallbackExtractExpert fallback) {
+            return fallback.upload(userId, filename, content);
+        }
         if (qianxunExpert != null) {
             return qianxunExpert.upload(userId, filename, content);
         }
@@ -491,6 +544,7 @@ public class ExtractService {
             candidate.put("organizationIri", orgIri);
             candidate.put("property", property);
             candidate.put("confidence", relation.confidence);
+            candidate.put("batchId", batchId);
             boolean knownProperty = (SCHEMA_NS + "worksFor").equals(property)
                 || (SCHEMA_NS + "alumniOf").equals(property)
                 || (SCHEMA_NS + "affiliation").equals(property);
@@ -544,10 +598,11 @@ public class ExtractService {
                 propertyIssue = true;
                 continue;
             }
-            putValue(accepted, iri, property.value, definition.multiValued());
+            putValue(accepted, iri, property.value, true);
         }
         Alignment alignment = align(type, accepted, user);
         Map<String, Object> candidate = candidateMap(type, entity, accepted, held, alignment);
+        candidate.put("index", index);
         if (!alignment.auto || propertyIssue || accepted.isEmpty() || !hasName(accepted)) {
             String reason = !alignment.auto
                 ? alignment.reason
@@ -574,20 +629,29 @@ public class ExtractService {
         return counts;
     }
 
-    private void ingestCandidate(String type, String layer, Map<String, Object> candidate, CurrentUser user, boolean approved) {
+    private String ingestCandidate(
+            String type, String layer, Map<String, Object> candidate, CurrentUser user, boolean approved, String batchId) {
+        if (batchId != null && candidate.get("batchId") == null) {
+            candidate.put("batchId", batchId);
+        }
         if ("Unaligned".equals(type)) {
-            return;
+            return null;
         }
         if ("Relation".equals(type)) {
-            Object personIri = candidate.get("personIri");
-            Object orgIri = candidate.get("organizationIri");
+            Object personIri = firstNonBlank(
+                candidate.get("personIri"), resolveReviewedIri(candidate, "personIndex", "Person", batchId, user));
+            Object orgIri = firstNonBlank(
+                candidate.get("organizationIri"),
+                resolveReviewedIri(candidate, "organizationIndex", "Organization", batchId, user));
             Object property = candidate.get("property");
             if (personIri == null || orgIri == null || property == null) {
                 throw new IllegalArgumentException("review candidate has no values");
             }
+            candidate.put("personIri", String.valueOf(personIri));
+            candidate.put("organizationIri", String.valueOf(orgIri));
             archiveService.ingestExisting(
                 String.valueOf(personIri), Map.of(String.valueOf(property), String.valueOf(orgIri)), layer, user);
-            return;
+            return String.valueOf(personIri);
         }
         Map<String, Object> values = reviewValues(type, candidate);
         if (values.isEmpty()) {
@@ -596,9 +660,87 @@ public class ExtractService {
         String existing = candidate.get("existingIri") == null ? null : String.valueOf(candidate.get("existingIri"));
         if (existing != null && !existing.isBlank() && archiveService.hasSubject(existing)) {
             archiveService.ingestExisting(existing, values, layer, user);
+            return existing;
+        }
+        return archiveService.ingestNew(type, values, layer, user);
+    }
+
+    private void backfillPendingRelations(ReviewRecord approved, String iri) {
+        if (!"Person".equals(approved.type) && !"Organization".equals(approved.type)) {
             return;
         }
-        archiveService.ingestNew(type, values, layer, user);
+        Object index = approved.candidate.get("index");
+        if (index == null) {
+            return;
+        }
+        String indexKey = "Person".equals(approved.type) ? "personIndex" : "organizationIndex";
+        String iriKey = "Person".equals(approved.type) ? "personIri" : "organizationIri";
+        for (ReviewRecord review : reviews.values()) {
+            if (!"Relation".equals(review.type) || !"pending".equals(review.status)) {
+                continue;
+            }
+            if (!approved.batchId.equals(review.batchId)) {
+                continue;
+            }
+            if (!String.valueOf(index).equals(String.valueOf(review.candidate.get(indexKey)))) {
+                continue;
+            }
+            if (review.candidate.get(iriKey) == null || String.valueOf(review.candidate.get(iriKey)).isBlank()
+                || "null".equals(String.valueOf(review.candidate.get(iriKey)))) {
+                review.candidate.put(iriKey, iri);
+            }
+        }
+    }
+
+    private String resolveReviewedIri(
+            Map<String, Object> relation, String indexKey, String type, String batchId, CurrentUser user) {
+        Object index = relation.get(indexKey);
+        if (index == null) {
+            return null;
+        }
+        Object relationBatchId = firstNonBlank(relation.get("batchId"), batchId);
+        List<ReviewRecord> approved = new ArrayList<>();
+        for (ReviewRecord review : reviews.values()) {
+            if (!type.equals(review.type) || !"approved".equals(review.status)) {
+                continue;
+            }
+            if (relationBatchId != null && !String.valueOf(relationBatchId).equals(review.batchId)) {
+                continue;
+            }
+            approved.add(review);
+        }
+        for (ReviewRecord review : approved) {
+            Object reviewIndex = review.candidate.get("index");
+            boolean indexMatches = reviewIndex != null
+                ? String.valueOf(index).equals(String.valueOf(reviewIndex))
+                : approved.size() == 1 && "0".equals(String.valueOf(index));
+            if (!indexMatches) {
+                continue;
+            }
+            Object iri = firstNonBlank(review.candidate.get("approvedIri"), review.candidate.get("existingIri"));
+            if (iri != null) {
+                return String.valueOf(iri);
+            }
+            Object name = reviewValues(type, review.candidate).get(SCHEMA_NS + "name");
+            if (name == null || String.valueOf(name).isBlank() || user == null) {
+                continue;
+            }
+            List<String> matches = archiveService.findIrisByProperty(type, SCHEMA_NS + "name", name, user);
+            if (matches.size() == 1) {
+                return matches.get(0);
+            }
+        }
+        return null;
+    }
+
+    private static Object firstNonBlank(Object first, Object second) {
+        if (first != null && !String.valueOf(first).isBlank() && !"null".equals(String.valueOf(first))) {
+            return first;
+        }
+        if (second != null && !String.valueOf(second).isBlank() && !"null".equals(String.valueOf(second))) {
+            return second;
+        }
+        return null;
     }
 
     private Alignment align(String type, Map<String, Object> values, CurrentUser user) {
@@ -846,6 +988,25 @@ public class ExtractService {
         }
     }
 
+    private boolean canSeeReview(ReviewRecord review, CurrentUser user) {
+        if (user == null) {
+            return false;
+        }
+        if (user.isAdmin()) {
+            return true;
+        }
+        if (!"private".equalsIgnoreCase(review.layer)) {
+            return true;
+        }
+        return review.ownerUserId == user.userId();
+    }
+
+    private void requireVisibleReview(ReviewRecord review, CurrentUser user) {
+        if (!canSeeReview(review, user)) {
+            throw new ExtractForbiddenException("permission denied");
+        }
+    }
+
     private boolean hasPermission(CurrentUser user, String permission) {
         if (user.isAdmin()) {
             return true;
@@ -889,9 +1050,6 @@ public class ExtractService {
             return false;
         }
         if (value instanceof List<?> list) {
-            if (!property.multiValued() && list.size() > 1) {
-                return false;
-            }
             for (Object item : list) {
                 if (!typeValid(property, item)) {
                     return false;
@@ -923,10 +1081,6 @@ public class ExtractService {
     }
 
     private static void putValue(Map<String, Object> target, String iri, Object value, boolean multiValued) {
-        if (!multiValued) {
-            target.put(iri, value);
-            return;
-        }
         Object existing = target.get(iri);
         List<Object> values = new ArrayList<>();
         if (existing instanceof List<?> list) {
@@ -1059,7 +1213,7 @@ public class ExtractService {
                 if (!typeValid(definition, value)) {
                     continue;
                 }
-                putValue(values, iri, value, definition.multiValued());
+                putValue(values, iri, value, true);
             }
         }
         return values;
@@ -1255,19 +1409,52 @@ public class ExtractService {
             int concurrency,
             int ratePerMinute,
             int maxRetries) {
+        return fromQianxun(ontology, archives, client, platformClient, dataDir, persistent,
+            concurrency, ratePerMinute, maxRetries, 100_000);
+    }
+
+    public static ExtractService fromQianxun(
+            OntologyService ontology,
+            ArchiveService archives,
+            QianxunClient client,
+            PlatformClient platformClient,
+            Path dataDir,
+            boolean persistent,
+            int concurrency,
+            int ratePerMinute,
+            int maxRetries,
+            int queueCapacity) {
+        return fromQianxun(
+            ontology, archives, client, platformClient, dataDir, persistent,
+            concurrency, ratePerMinute, maxRetries, queueCapacity, new com.archive.qianxun.LlmProperties());
+    }
+
+    public static ExtractService fromQianxun(
+            OntologyService ontology,
+            ArchiveService archives,
+            QianxunClient client,
+            PlatformClient platformClient,
+            Path dataDir,
+            boolean persistent,
+            int concurrency,
+            int ratePerMinute,
+            int maxRetries,
+            int queueCapacity,
+            com.archive.qianxun.LlmProperties llmProperties) {
         QianxunExtractExpert qianxunExpert = new QianxunExtractExpert(client);
+        FallbackExtractExpert extractExpert = new FallbackExtractExpert(client, llmProperties);
         double threshold = client.properties().getAutoIngestThreshold();
         if (persistent) {
             ExtractService service = new ExtractService(
-                ontology, archives, qianxunExpert, qianxunExpert, platformClient, threshold,
+                ontology, archives, extractExpert, qianxunExpert, platformClient, threshold,
                 dataDir.resolve("extract.json"), dataDir.resolve("uploads"),
-                concurrency, ratePerMinute, maxRetries);
+                concurrency, ratePerMinute, maxRetries, queueCapacity);
             service.load();
             return service;
         }
         return new ExtractService(
-            ontology, archives, qianxunExpert, qianxunExpert, platformClient, threshold, null, null,
-            concurrency, ratePerMinute, maxRetries);
+            ontology, archives, extractExpert, qianxunExpert, platformClient, threshold, null, null,
+            concurrency, ratePerMinute, maxRetries, queueCapacity);
     }
 
     private static final class ParsedExtraction {

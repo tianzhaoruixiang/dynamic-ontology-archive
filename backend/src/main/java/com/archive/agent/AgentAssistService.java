@@ -79,6 +79,12 @@ public class AgentAssistService {
             prompt.put("reviewId", reviewId);
             if ("tag".equals(normalizedKind)) {
                 TagReview review = taggingJob.review(reviewId);
+                boolean visible = taggingJob.listReviews(user).stream().anyMatch(item -> reviewId.equals(item.id()))
+                    || user.isAdmin();
+                if (!visible && "private".equalsIgnoreCase(review.layer())
+                    && (review.ownerUserId() == null || review.ownerUserId() != user.userId())) {
+                    throw new IllegalArgumentException("tag review not found");
+                }
                 prompt.put("review", review);
             } else {
                 ExtractReview review = findExtractReview(user, reviewId);

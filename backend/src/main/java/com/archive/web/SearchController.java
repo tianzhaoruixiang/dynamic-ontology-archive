@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -30,7 +31,7 @@ public class SearchController {
     public Map<String, Object> search(
             @RequestParam String type,
             @RequestParam(required = false) String q,
-            @RequestParam(required = false) String tag,
+            @RequestParam(required = false) List<String> tag,
             @RequestParam(required = false) String org,
             @RequestParam(required = false) String person,
             @RequestParam(required = false) String filters,
@@ -39,8 +40,15 @@ public class SearchController {
             HttpServletRequest request) {
         String related = "Organization".equals(type) ? person : org;
         SearchPage result = searchService.search(
-            type, q, tag, related, parseFilters(filters), page, size, currentUser(request));
+            type, q, joinTags(tag), related, parseFilters(filters), page, size, currentUser(request));
         return envelope(result);
+    }
+
+    private static String joinTags(List<String> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return null;
+        }
+        return String.join(",", tags);
     }
 
     private Map<String, String> parseFilters(String filters) {

@@ -14,6 +14,7 @@ const router = createRouter({
   routes: [
     { path: '/login', name: 'login', component: LoginPage },
     { path: '/', redirect: '/persons' },
+    { path: '/home', redirect: '/persons' },
     { path: '/persons', name: 'persons', component: ArchiveListPage, props: { type: 'Person' } },
     { path: '/orgs', name: 'orgs', component: ArchiveListPage, props: { type: 'Organization' } },
     { path: '/archives/:iri(.*)', name: 'archive-detail', component: ArchiveDetailPage, props: true },

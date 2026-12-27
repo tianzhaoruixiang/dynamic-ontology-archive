@@ -1,8 +1,12 @@
 package com.archive.platform;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import java.util.List;
 import java.util.Set;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record CurrentUser(
     long userId,
     String loginName,
@@ -28,6 +32,7 @@ public record CurrentUser(
         userGroups = userGroups == null ? List.of() : List.copyOf(userGroups);
     }
 
+    @JsonIgnore
     public boolean isAdmin() {
         return roles.contains("ADMIN") || permissions.contains("*");
     }

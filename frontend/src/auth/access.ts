@@ -40,6 +40,15 @@ export function canOpenReviews(user: CurrentUser | null | undefined): boolean {
   return canReviewExtract(user) || canReviewTags(user)
 }
 
+export function canRunAgents(user: CurrentUser | null | undefined): boolean {
+  if (!user) {
+    return false
+  }
+  return user.roles.includes('ADMIN')
+    || user.permissions.includes('*')
+    || user.permissions.includes('agent:run')
+}
+
 export function canManageTags(user: CurrentUser | null | undefined): boolean {
   if (!user) {
     return false

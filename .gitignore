@@ -9,3 +9,6 @@ qianxun-mocks/node_modules/
 *.iml
 data/
 backend/data/
+backend/application-local.yml
+.env
+.env.local

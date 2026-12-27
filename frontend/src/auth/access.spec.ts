@@ -1,4 +1,4 @@
-import { canManageOntology, canReviewExtract, canReviewTags, resolveOntologyNavigation } from './access'
+import { canManageOntology, canReviewExtract, canReviewTags, canRunAgents, resolveOntologyNavigation } from './access'
 
 test('only ADMIN, *, or ontology:manage can open ontology admin', () => {
   expect(canManageOntology({
@@ -78,4 +78,31 @@ test('extract and tag review permissions stay independent', () => {
   expect(canReviewTags(extractOnly)).toBe(false)
   expect(canReviewExtract(tagOnly)).toBe(false)
   expect(canReviewTags(tagOnly)).toBe(true)
+})
+
+test('only ADMIN, *, or agent:run can trigger tagging or assist agents', () => {
+  expect(canRunAgents({
+    userId: 1,
+    loginName: 'admin',
+    trueName: '管理员',
+    departmentId: 1,
+    roles: ['ADMIN'],
+    permissions: ['*']
+  })).toBe(true)
+  expect(canRunAgents({
+    userId: 9,
+    loginName: 'tag-reviewer',
+    trueName: '打标审核',
+    departmentId: 2,
+    roles: ['DEV'],
+    permissions: ['tag:review']
+  })).toBe(false)
+  expect(canRunAgents({
+    userId: 4,
+    loginName: 'agent',
+    trueName: '智能体操作员',
+    departmentId: 2,
+    roles: ['DEV'],
+    permissions: ['agent:run']
+  })).toBe(true)
 })

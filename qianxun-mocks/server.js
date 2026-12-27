@@ -99,20 +99,39 @@ function completion(model, content) {
   }
 }
 
-function extractFromPrompt(prompt) {
-  let source = prompt
+function extractSource(prompt) {
   const fileMatch = prompt.match(/"fileId"\s*:\s*"([^"]+)"/)
   if (fileMatch && files.has(fileMatch[1])) {
-    source += '\n' + files.get(fileMatch[1]).content
+    return files.get(fileMatch[1]).content
   }
+  const texts = []
+  const textPattern = /"text"\s*:\s*"((?:\\.|[^"\\])*)"/g
+  let match
+  while ((match = textPattern.exec(prompt))) {
+    texts.push(match[1].replace(/\\n/g, '\n').replace(/\\"/g, '"'))
+  }
+  return texts.length ? texts.join('\n') : prompt
+}
+
+function personNameFrom(source) {
+  const stop = new Set(['简历', '人物', '档案', '机构', '任职', '验收', '显示', '附加', '基本', '信息', '联系', '方式', '抽取', '导入'])
+  const matches = source.match(/[\u4e00-\u9fa5]{2,4}/g) || []
+  return matches.find((item) => !stop.has(item)) || null
+}
+
+function extractFromPrompt(prompt) {
+  const source = extractSource(prompt)
   const emailMatch = source.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)
-  const phoneMatch = source.match(/1\d{10}/)
-  const nameMatch = source.match(/[\u4e00-\u9fa5]{2,4}/)
+  const phoneMatch = source.match(/(?<!\d)1\d{10}(?!\d)/)
+  const nameMatch = personNameFrom(source)
+  const orgMatch = source.match(/(?:任职于|就职于|毕业于)?([\u4e00-\u9fa5A-Za-z0-9]{2,16}(?:机构|公司|大学|研究所|集团))/)
   const persons = []
+  const organizations = []
+  const relations = []
   if (emailMatch || phoneMatch || nameMatch) {
     const properties = []
     if (nameMatch) {
-      properties.push(prop('https://schema.org/name', nameMatch[0], 0.95, nameMatch[0]))
+      properties.push(prop('https://schema.org/name', nameMatch, 0.95, nameMatch))
     }
     if (emailMatch) {
       properties.push(prop('https://schema.org/email', emailMatch[0], 0.95, emailMatch[0]))
@@ -122,7 +141,21 @@ function extractFromPrompt(prompt) {
     }
     persons.push({ properties })
   }
-  return { persons, organizations: [], relations: [], unaligned: [] }
+  if (orgMatch) {
+    const orgName = orgMatch[1] || orgMatch[0]
+    organizations.push({
+      properties: [prop('https://schema.org/name', orgName, 0.95, orgName)]
+    })
+    if (persons.length) {
+      relations.push({
+        personIndex: 0,
+        organizationIndex: 0,
+        property: 'https://schema.org/worksFor',
+        confidence: 0.95
+      })
+    }
+  }
+  return { persons, organizations, relations, unaligned: [] }
 }
 
 function prop(iri, value, confidence, evidence) {

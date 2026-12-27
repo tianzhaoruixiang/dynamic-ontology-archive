@@ -6,6 +6,9 @@ import com.archive.ontology.OntologyService;
 import com.archive.platform.CurrentUser;
 import com.archive.qianxun.QianxunClient;
 import com.archive.qianxun.QianxunProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +27,43 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExtractServiceTest {
+
+    @Test
+    void approvingOrganizationReviewLetsPendingRelationBeApproved() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"吴十","confidence":0.95,"evidence":"吴十"},
+              {"iri":"https://schema.org/email","value":"wushi@example.com","confidence":0.95,"evidence":"mail"}
+            ]}],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.95,"evidence":"联合研究所"}
+            ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.95}],"unaligned":[]}
+            """, archives, ontology);
+        CurrentUser user = importer();
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "吴十 wushi@example.com 联合研究所")), "private", user);
+        assertEquals(1, result.ingested());
+        assertEquals(2, result.pendingReview());
+
+        CurrentUser reviewer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        ExtractReview orgReview = extract.listReviews(reviewer).stream()
+            .filter(review -> "Organization".equals(review.type()) && "pending".equals(review.status()))
+            .findFirst()
+            .orElseThrow();
+        extract.approve(orgReview.id(), reviewer);
+        ExtractReview relationReview = extract.listReviews(reviewer).stream()
+            .filter(review -> "Relation".equals(review.type()) && "pending".equals(review.status()))
+            .findFirst()
+            .orElseThrow();
+        extract.approve(relationReview.id(), reviewer);
+
+        String personIri = archives.findIrisByProperty("Person", "https://schema.org/email", "wushi@example.com", user).get(0);
+        ArchiveView person = archives.getVisible(personIri, user);
+        Object worksFor = person.privateValues().get("https://schema.org/worksFor");
+        assertTrue(worksFor != null && String.valueOf(worksFor).startsWith("https://archive.local/id/org/"));
+        ArchiveView org = archives.getVisible(String.valueOf(worksFor), user);
+        assertEquals("联合研究所", org.privateValues().get("https://schema.org/name"));
+    }
 
     @Test
     void highConfidenceUniqueEmailAutoIngests() {
@@ -144,6 +184,58 @@ class ExtractServiceTest {
         assertEquals("rejected", rejected.status());
         assertEquals("证据不足", rejected.rejectReason());
         assertEquals(1, archives.subjectCount());
+    }
+
+    @Test
+    void pendingRelationResolvesApprovedOrganizationMissingIndexAndIri() throws Exception {
+        Path dir = Files.createTempDirectory("extract-legacy-relation");
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = ArchiveService.persistent(ontology, dir);
+        ExtractExpert expert = request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"吴十","confidence":0.95,"evidence":"吴十"},
+              {"iri":"https://schema.org/email","value":"wushi-legacy@example.com","confidence":0.95,"evidence":"mail"}
+            ]}],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.95,"evidence":"联合研究所"}
+            ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.95}],"unaligned":[]}
+            """;
+        ExtractService first = ExtractService.persistent(ontology, archives, expert, null, 0.90, dir);
+        first.importStructured(List.of(Map.of("text", "吴十 wushi-legacy@example.com 联合研究所")), "private", importer());
+        CurrentUser reviewer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        ExtractReview orgReview = first.listReviews(reviewer).stream()
+            .filter(review -> "Organization".equals(review.type()) && "pending".equals(review.status()))
+            .findFirst()
+            .orElseThrow();
+        first.approve(orgReview.id(), reviewer);
+        first.shutdown();
+
+        Path store = dir.resolve("extract.json");
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode root = mapper.readTree(store.toFile());
+        for (JsonNode review : root.path("reviews")) {
+            ObjectNode candidate = (ObjectNode) review.path("candidate");
+            candidate.remove("index");
+            candidate.remove("approvedIri");
+            candidate.remove("existingIri");
+            candidate.remove("organizationIri");
+        }
+        mapper.writerWithDefaultPrettyPrinter().writeValue(store.toFile(), root);
+
+        ExtractService reloaded = ExtractService.persistent(ontology, archives, expert, null, 0.90, dir);
+        ExtractReview relationReview = reloaded.listReviews(reviewer).stream()
+            .filter(review -> "Relation".equals(review.type()) && "pending".equals(review.status()))
+            .findFirst()
+            .orElseThrow();
+        reloaded.approve(relationReview.id(), reviewer);
+
+        String personIri = archives.findIrisByProperty(
+            "Person", "https://schema.org/email", "wushi-legacy@example.com", importer()).get(0);
+        ArchiveView person = archives.getVisible(personIri, importer());
+        Object worksFor = person.privateValues().get("https://schema.org/worksFor");
+        assertTrue(worksFor != null && String.valueOf(worksFor).startsWith("https://archive.local/id/org/"));
+        ArchiveView org = archives.getVisible(String.valueOf(worksFor), importer());
+        assertEquals("联合研究所", org.privateValues().get("https://schema.org/name"));
+        reloaded.shutdown();
     }
 
     @Test
@@ -514,6 +606,31 @@ class ExtractServiceTest {
         assertEquals(iriA, archives.listVisible("Person", userA).get(0).iri());
         assertEquals(1, archives.listVisible("Person", userB).size());
         assertTrue(!iriA.equals(archives.listVisible("Person", userB).get(0).iri()));
+    }
+
+    @Test
+    void reviewerCannotSeeAnotherUsersPrivateExtractReview() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        ExtractService extract = ExtractService.inMemory(request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.40,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"secret-private@example.com","confidence":0.40,"evidence":"mail"}
+            ]}],"organizations":[],"relations":[],"unaligned":[]}
+            """, archives, ontology);
+        extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+
+        CurrentUser otherReviewer = new CurrentUser(
+            3, "lisi", "李四", 10002, List.of("PM"), Set.of("extract:review", "archive:read"));
+        CurrentUser ownerReviewer = new CurrentUser(
+            2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("extract:review", "archive:import", "archive:read"));
+        CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+
+        assertTrue(extract.listReviews(otherReviewer).isEmpty());
+        assertEquals(1, extract.listReviews(ownerReviewer).size());
+        assertEquals(1, extract.listReviews(admin).size());
+        ExtractReview hidden = extract.listReviews(admin).get(0);
+        assertThrows(ExtractForbiddenException.class, () -> extract.approve(hidden.id(), otherReviewer));
     }
 
     @Test

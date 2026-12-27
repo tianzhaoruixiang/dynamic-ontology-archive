@@ -7,6 +7,10 @@ function stubRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/reviews', component: ReviewPage },
+      { path: '/persons', component: { template: '<div>persons</div>' } },
+      { path: '/tags', component: { template: '<div>tags</div>' } },
+      { path: '/import', component: { template: '<div>import</div>' } },
+      { path: '/ontology', component: { template: '<div>ontology</div>' } },
       { path: '/login', component: { template: '<div>login</div>' } }
     ]
   })

@@ -1,42 +1,47 @@
 <template>
-  <a-form layout="vertical">
+  <a-form layout="vertical" class="schema-form">
     <template v-for="group in groupedProperties" :key="group.name">
       <h3 v-if="group.name" class="schema-group">{{ group.name }}</h3>
+      <div class="schema-grid">
       <a-form-item
         v-for="prop in group.properties"
         :key="prop.iri"
         :label="prop.label"
         :required="prop.required"
       >
-        <span v-if="readonly || prop.deprecated">{{ formatValue(values[prop.iri], prop) }}</span>
+        <span v-if="readonly || prop.deprecated">
+          <template v-if="prop.valueType === 'object'">
+            <template v-for="(item, index) in objectItems(values[prop.iri])" :key="String(item)">
+              <a v-if="isArchiveIri(item)" :href="archivePath(item)">{{ optionLabel(prop.iri, item) }}</a>
+              <span v-else>{{ optionLabel(prop.iri, item) }}</span>
+              <span v-if="index < objectItems(values[prop.iri]).length - 1">、</span>
+            </template>
+          </template>
+          <template v-else>{{ formatValue(values[prop.iri], prop) }}</template>
+        </span>
         <a-select
           v-else-if="prop.valueType === 'object'"
           v-model:value="model[prop.iri]"
-          :mode="prop.multiValued ? 'multiple' : undefined"
+          mode="multiple"
           :options="optionsFor(prop.iri)"
           allow-clear
           show-search
           option-filter-prop="label"
         />
-        <a-input
-          v-else-if="(prop.valueType === 'string' || prop.valueType === 'url') && !prop.multiValued"
-          v-model:value="model[prop.iri]"
-        />
         <a-select
-          v-else-if="prop.multiValued"
+          v-else
           v-model:value="model[prop.iri]"
           mode="tags"
           :token-separators="[',']"
         />
-        <a-input-number v-else-if="prop.valueType === 'number'" v-model:value="model[prop.iri]" />
-        <a-date-picker
-          v-else-if="prop.valueType === 'date'"
-          v-model:value="model[prop.iri]"
-          value-format="YYYY-MM-DD"
-        />
-        <a-switch v-else-if="prop.valueType === 'boolean'" v-model:checked="model[prop.iri]" />
-        <a-select v-else v-model:value="model[prop.iri]" />
+        <div v-if="!readonly && !prop.deprecated && prop.valueType === 'object'" class="object-links">
+          <template v-for="(item, index) in objectItems(model[prop.iri])" :key="`link-${String(item)}`">
+            <a v-if="isArchiveIri(item)" :href="archivePath(item)">打开{{ optionLabel(prop.iri, item) }}</a>
+            <span v-if="index < objectItems(model[prop.iri]).length - 1">、</span>
+          </template>
+        </div>
       </a-form-item>
+      </div>
     </template>
   </a-form>
 </template>
@@ -83,17 +88,18 @@ const emit = defineEmits<{
   'update:values': [Record<string, unknown>]
 }>()
 
-const model = reactive<Record<string, unknown>>({ ...props.values })
+const model = reactive<Record<string, unknown>>(normalizeValues(props.values))
 
 watch(
   () => props.values,
   (v) => {
+    const next = normalizeValues(v)
     Object.keys(model).forEach((key) => {
-      if (!(key in v)) {
+      if (!(key in next)) {
         delete model[key]
       }
     })
-    Object.assign(model, v)
+    Object.assign(model, next)
   }
 )
 
@@ -114,6 +120,15 @@ const visibleProperties = computed(() =>
       if (p.deprecated) {
         const value = props.values[p.iri]
         return value !== undefined && value !== null && value !== ''
+      }
+      if (props.readonly) {
+        const value = props.values[p.iri]
+        if (value === undefined || value === null || value === '') {
+          return false
+        }
+        if (Array.isArray(value) && value.length === 0) {
+          return false
+        }
       }
       return true
     })
@@ -143,12 +158,35 @@ function optionLabel(iri: string, value: unknown): string {
   return match ? match.label : String(value ?? '')
 }
 
+function objectItems(value: unknown): unknown[] {
+  if (value === undefined || value === null || value === '') {
+    return []
+  }
+  return Array.isArray(value) ? value : [value]
+}
+
+function normalizeValues(values: Record<string, unknown>) {
+  const next: Record<string, unknown> = {}
+  for (const [iri, value] of Object.entries(values || {})) {
+    next[iri] = objectItems(value)
+  }
+  return next
+}
+
+function isArchiveIri(value: unknown): boolean {
+  return typeof value === 'string' && (value.startsWith('https://archive.local/id/person/') || value.startsWith('https://archive.local/id/org/'))
+}
+
+function archivePath(value: unknown): string {
+  return `/archives/${encodeURIComponent(String(value))}`
+}
+
 function formatValue(value: unknown, prop: UiProperty): string {
   if (value === undefined || value === null || value === '') {
     return ''
   }
   if (prop.valueType === 'boolean') {
-    return value ? '是' : '否'
+    return objectItems(value).map((item) => item === true || item === 'true' ? '是' : '否').join('、')
   }
   if (prop.valueType === 'object') {
     if (Array.isArray(value)) {
@@ -166,7 +204,28 @@ defineExpose({ model })
 </script>
 <style scoped>
 .schema-group {
-  margin: 16px 0 8px;
+  margin: 18px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(14, 26, 43, 0.08);
   font-size: 16px;
+}
+.schema-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+@media (max-width: 900px) {
+  .schema-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.object-links {
+  margin-top: 6px;
+}
+.schema-form :deep(.ant-form-item) {
+  margin-bottom: 12px;
+}
+.schema-form :deep(.ant-form-item-label > label) {
+  color: #6b7280;
 }
 </style>

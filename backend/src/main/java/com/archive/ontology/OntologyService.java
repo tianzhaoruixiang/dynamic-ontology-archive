@@ -81,6 +81,7 @@ public class OntologyService {
     private String version;
     private Path ontologyStoreDir;
     private Predicate<String> factChecker = iri -> false;
+    private boolean schemaOrgRepaired;
 
     public OntologyService(Model initial) {
         Model seed = ModelFactory.createDefaultModel().add(initial);
@@ -95,7 +96,10 @@ public class OntologyService {
         this.showInListProp = seed.createProperty(ARCHIVE_NS, "showInList");
         this.searchableProp = seed.createProperty(ARCHIVE_NS, "searchable");
         this.published = seed;
-        this.draft = copy(seed);
+        this.schemaOrgRepaired = restoreSchemaOrgProperties(this.published)
+            | ensureAllPropertiesMultiValued(this.published)
+            | ensurePersonListBasics(this.published);
+        this.draft = copy(this.published);
         this.version = "1";
     }
 
@@ -152,11 +156,16 @@ public class OntologyService {
             service = loadDefault();
         }
         service.ontologyStoreDir = ontologyDir;
+        service.persistSchemaOrgRepairIfNeeded();
         return service;
     }
 
     public synchronized void bindFactChecker(Predicate<String> checker) {
         this.factChecker = checker == null ? iri -> false : checker;
+    }
+
+    public synchronized String publishedVersion() {
+        return version;
     }
 
     public synchronized UiSchema uiSchema(String type) {
@@ -230,7 +239,7 @@ public class OntologyService {
         }
         draft.add(property, appliesTo, typeClass);
         replaceLiteral(property, valueTypeProp, valueType);
-        replaceLiteral(property, multiValuedProp, multiValued);
+        replaceLiteral(property, multiValuedProp, true);
         replaceLiteral(property, requiredProp, false);
         replaceLiteral(property, deprecatedProp, false);
         replaceLiteral(property, groupProp, "扩展");
@@ -285,7 +294,7 @@ public class OntologyService {
                 case "showInDetail" -> replaceLiteral(property, showInDetailProp, toBoolean(value, "showInDetail"));
                 case "showInList" -> replaceLiteral(property, showInListProp, toBoolean(value, "showInList"));
                 case "searchable" -> replaceLiteral(property, searchableProp, toBoolean(value, "searchable"));
-                case "multiValued" -> replaceLiteral(property, multiValuedProp, toBoolean(value, "multiValued"));
+                case "multiValued" -> replaceLiteral(property, multiValuedProp, true);
                 case "required" -> replaceLiteral(property, requiredProp, toBoolean(value, "required"));
                 case "valueType" -> changeValueType(property, iri, value == null ? null : String.valueOf(value));
                 default -> throw new IllegalArgumentException("unsupported property field: " + key);
@@ -428,10 +437,10 @@ public class OntologyService {
         String label = stringValue(property, RDFS.label, name);
         String description = stringValue(property, RDFS.comment, label);
         String valueType = stringValue(property, valueTypeProp, inferValueType(property));
-        boolean multiValued = booleanValue(property, multiValuedProp, false);
+        boolean multiValued = true;
         boolean required = booleanValue(property, requiredProp, SCHEMA_NS.equals(namespace(iri)) && "name".equals(name));
-        boolean deprecated = booleanValue(property, deprecatedProp, false)
-            || property.hasProperty(RDF.type, OWL.DeprecatedProperty);
+        boolean deprecated = !iri.startsWith(SCHEMA_NS) && (booleanValue(property, deprecatedProp, false)
+            || property.hasProperty(RDF.type, OWL.DeprecatedProperty));
         String group = stringValue(property, groupProp, iri.startsWith(ARCHIVE_NS) ? "扩展" : "基本信息");
         int order = intValue(property, orderProp, 100);
         boolean showInDetail = booleanValue(property, showInDetailProp, true);
@@ -604,6 +613,65 @@ public class OntologyService {
         if (type == null || !ALLOWED_TYPES.contains(type)) {
             throw new IllegalArgumentException("type must be Person or Organization");
         }
+    }
+
+    private synchronized void persistSchemaOrgRepairIfNeeded() {
+        if (!schemaOrgRepaired || ontologyStoreDir == null) {
+            return;
+        }
+        Path currentFile = ontologyStoreDir.resolve("current.txt");
+        Path publishedFile = ontologyStoreDir.resolve("published.ttl");
+        if (!Files.isRegularFile(currentFile) && !Files.isRegularFile(publishedFile)) {
+            return;
+        }
+        persistPublished(published, version);
+        schemaOrgRepaired = false;
+    }
+
+    private boolean restoreSchemaOrgProperties(Model model) {
+        boolean changed = false;
+        for (Resource property : propertiesOf(model)) {
+            String iri = property.getURI();
+            if (iri == null || !iri.startsWith(SCHEMA_NS)) {
+                continue;
+            }
+            if (property.hasProperty(deprecatedProp) || property.hasProperty(RDF.type, OWL.DeprecatedProperty)) {
+                model.removeAll(property, deprecatedProp, null);
+                model.removeAll(property, RDF.type, OWL.DeprecatedProperty);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private boolean ensurePersonListBasics(Model model) {
+        boolean changed = false;
+        for (String iri : List.of(
+            SCHEMA_NS + "gender",
+            SCHEMA_NS + "birthDate",
+            SCHEMA_NS + "nationality",
+            SCHEMA_NS + "identifier")) {
+            Resource property = model.getResource(iri);
+            if (!property.hasProperty(RDF.type) || booleanValue(property, showInListProp, false)) {
+                continue;
+            }
+            model.removeAll(property, showInListProp, null);
+            model.add(property, showInListProp, model.createTypedLiteral(true));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean ensureAllPropertiesMultiValued(Model model) {
+        boolean changed = false;
+        for (Resource property : propertiesOf(model)) {
+            if (!booleanValue(property, multiValuedProp, false)) {
+                model.removeAll(property, multiValuedProp, null);
+                model.add(property, multiValuedProp, model.createTypedLiteral(true));
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     private void persistPublished(Model model, String nextVersion) {

@@ -1,33 +1,39 @@
 <template>
   <div class="page-card">
-    <h2>标签</h2>
-    <p>新建标签默认仅创建者可见。创建者或具备标签管理权限的用户可授权给用户、部门、角色或用户组。</p>
+    <GovernanceNav show-back />
+    <div class="page-hero">
+      <div>
+        <h1>标签授权</h1>
+        <p class="page-lead">新建标签默认仅创建者可见。创建者或具备标签管理权限的用户可授权给用户、部门、角色或用户组。</p>
+      </div>
+    </div>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-alert v-if="success" type="success" :message="success" show-icon style="margin-bottom: 16px" />
-    <a-space style="margin-bottom: 16px">
+    <div class="filter-bar">
       <a-input v-model:value="newName" placeholder="标签名称" style="width: 240px" />
       <a-button type="primary" :loading="creating" @click="create">创建标签</a-button>
-    </a-space>
-    <a-table :columns="columns" :data-source="tags" :pagination="false" row-key="id" size="small">
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'owner'">
-          {{ record.ownerUserId }}
-        </template>
-        <template v-else-if="column.key === 'grant'">
-          <a-space v-if="canGrant(record)">
-            <a-select v-model:value="grantType[record.id]" :options="subjectTypeOptions" style="width: 120px" />
-            <a-input v-model:value="grantId[record.id]" placeholder="对象 ID" style="width: 140px" />
-            <a-button size="small" :loading="grantingId === record.id" @click="grant(record)">授权</a-button>
-          </a-space>
-          <span v-else>仅所有者可授权</span>
-        </template>
-      </template>
-    </a-table>
+    </div>
+    <div v-if="tags.length" class="tag-grid">
+      <article v-for="record in tags" :key="record.id" class="tag-card">
+        <div class="tag-card-head">
+          <h3>{{ record.name }}</h3>
+          <span class="muted">所有者 {{ record.ownerUserId }}</span>
+        </div>
+        <a-space v-if="canGrant(record)" wrap>
+          <a-select v-model:value="grantType[record.id]" :options="subjectTypeOptions" style="width: 120px" />
+          <a-input v-model:value="grantId[record.id]" placeholder="对象 ID" style="width: 140px" />
+          <a-button size="small" :loading="grantingId === record.id" @click="grant(record)">授权</a-button>
+        </a-space>
+        <span v-else class="muted">仅所有者可授权</span>
+      </article>
+    </div>
+    <a-empty v-else description="当前没有可管理的标签" />
   </div>
 </template>
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import GovernanceNav from '../components/GovernanceNav.vue'
 import {
   ApiError,
   createTag,
@@ -50,11 +56,6 @@ const success = ref('')
 const grantType = reactive<Record<string, string>>({})
 const grantId = reactive<Record<string, string>>({})
 
-const columns = [
-  { title: '名称', dataIndex: 'name', key: 'name' },
-  { title: '所有者', key: 'owner' },
-  { title: '授权', key: 'grant' }
-]
 const subjectTypeOptions = [
   { value: 'user', label: '用户' },
   { value: 'department', label: '部门' },

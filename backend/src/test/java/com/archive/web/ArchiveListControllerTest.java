@@ -132,6 +132,78 @@ class ArchiveListControllerTest {
     }
 
     @Test
+    void listShowsOwnerAndAdminDisplayNameForPrivateOnlyPerson() throws Exception {
+        MvcResult created = mvc.perform(post("/api/extract/structured")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"layer":"private","records":[{"text":"钱七 private-list@example.com"}]}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String batchId = objectMapper.readTree(created.getResponse().getContentAsString())
+            .path("data").path("batchId").asText();
+        String iri = null;
+        for (int i = 0; i < 40; i++) {
+            JsonNode progress = objectMapper.readTree(mvc.perform(get("/api/extract/batches/" + batchId)
+                    .header("tgt", "mock-tgt-lisi")
+                    .header("userId", "3")
+                    .header("loginName", "lisi"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString()).path("data");
+            if ("completed".equals(progress.path("status").asText())
+                || "pending_review".equals(progress.path("status").asText())
+                || "failed".equals(progress.path("status").asText())
+                || "completed_with_errors".equals(progress.path("status").asText())) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        JsonNode ownerSearch = objectMapper.readTree(mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("q", "钱七")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString());
+        iri = ownerSearch.path("data").path("items").path(0).path("iri").asText();
+        org.junit.jupiter.api.Assertions.assertFalse(iri.isBlank());
+
+        mvc.perform(get("/api/persons")
+                .param("size", "100")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[?(@.iri=='" + iri + "')].displayName", hasItem("钱七")))
+            .andExpect(jsonPath("$.data.items[?(@.iri=='" + iri + "')].publicValues['https://schema.org/email']")
+                .doesNotExist());
+
+        mvc.perform(get("/api/persons")
+                .param("size", "100")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[?(@.iri=='" + iri + "')].displayName", hasItem("钱七")));
+
+        mvc.perform(get("/api/persons")
+                .param("size", "100")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[*].iri", not(hasItem(iri))));
+    }
+
+    @Test
     void listDoesNotReturnPrivateOverlaysOrAdminPrivateValues() throws Exception {
         MvcResult created = mvc.perform(post("/api/persons")
                 .header("tgt", "mock-tgt-admin")

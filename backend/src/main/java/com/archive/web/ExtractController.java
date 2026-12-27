@@ -3,6 +3,7 @@ package com.archive.web;
 import com.archive.extract.BatchProgress;
 import com.archive.extract.ExtractReview;
 import com.archive.extract.ExtractService;
+import com.archive.extract.TabularFileParser;
 import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
 import com.archive.platform.RequirePermission;
@@ -37,6 +38,20 @@ public class ExtractController {
         Map<String, Object> payload = body == null ? Map.of() : body;
         String layer = payload.get("layer") == null ? "private" : String.valueOf(payload.get("layer"));
         List<Map<String, Object>> records = readRecords(payload.get("records"));
+        String batchId = extractService.submitStructured(records, layer, currentUser(request));
+        return envelope(Map.of("batchId", batchId));
+    }
+
+    @PostMapping(value = "/api/extract/tabular", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> importTabular(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "layer", defaultValue = "private") String layer,
+            HttpServletRequest request) throws Exception {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("请上传 CSV 或 Excel 文件");
+        }
+        List<Map<String, Object>> records = TabularFileParser.parse(file.getBytes(), file.getOriginalFilename());
         String batchId = extractService.submitStructured(records, layer, currentUser(request));
         return envelope(Map.of("batchId", batchId));
     }

@@ -329,4 +329,38 @@ class ArchiveServiceTest {
         assertEquals("010-00000000", other.publicValues().get("https://schema.org/telephone"));
         assertFalse(other.privateValues().containsKey("https://schema.org/telephone"));
     }
+
+    @Test
+    void archiveDetailIncludesPublishedOntologyVersion() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService service = new ArchiveService(ontology);
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        ArchiveView view = service.getVisible(iri, zhangsan);
+        assertEquals(ontology.uiSchema("Person").version(), view.ontologyVersion());
+    }
+
+    @Test
+    void writesRejectValuesThatDoNotMatchPublishedPropertyTypes() {
+        ArchiveService service = ArchiveService.inMemory();
+        String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);
+        assertThrows(IllegalArgumentException.class, () ->
+            service.putPublic(iri, Map.of("https://schema.org/birthDate", "not-a-date"), zhangsan));
+        service.putPublic(iri, Map.of("https://schema.org/telephone", List.of("1", "2")), zhangsan);
+        assertEquals(List.of("1", "2"), service.getVisible(iri, zhangsan).publicValues().get("https://schema.org/telephone"));
+    }
+
+    @Test
+    void propertyValuesAreReturnedAsArraysAndAcceptMultipleNames() {
+        ArchiveService service = ArchiveService.inMemory();
+        String iri = service.create("Person", Map.of(
+            "https://schema.org/name", List.of("赵六", "赵小六"),
+            "https://schema.org/telephone", "010-00000000"), zhangsan);
+
+        ArchiveView view = service.getVisible(iri, zhangsan);
+        assertEquals(List.of("赵六", "赵小六"), view.publicValues().get("https://schema.org/name"));
+        assertEquals(List.of("010-00000000"), view.publicValues().get("https://schema.org/telephone"));
+
+        String scalar = service.create("Person", Map.of("https://schema.org/name", "王五"), zhangsan);
+        assertEquals(List.of("王五"), service.getVisible(scalar, zhangsan).publicValues().get("https://schema.org/name"));
+    }
 }

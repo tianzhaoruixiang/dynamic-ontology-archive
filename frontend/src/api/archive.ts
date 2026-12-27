@@ -26,12 +26,14 @@ export type ArchiveView = {
   publicValues: Record<string, unknown>
   privateValues: Record<string, unknown>
   adminPrivateByUser?: Record<string, Record<string, unknown>>
+  ontologyVersion?: string
 }
 
 export type ArchiveListItem = {
   iri: string
   type: string
   publicValues: Record<string, unknown>
+  displayName?: string
 }
 
 export type SchemaOption = {
@@ -176,7 +178,7 @@ export type SearchPage = {
 export function searchArchives(params: {
   type: 'Person' | 'Organization'
   q?: string
-  tag?: string
+  tag?: string | string[]
   org?: string
   person?: string
   filters?: Record<string, string>
@@ -188,13 +190,22 @@ export function searchArchives(params: {
   query.set('page', String(params.page ?? 1))
   query.set('size', String(params.size ?? 20))
   if (params.q) query.set('q', params.q)
-  if (params.tag) query.set('tag', params.tag)
+  for (const tagId of tagIds(params.tag)) {
+    query.append('tag', tagId)
+  }
   if (params.org) query.set('org', params.org)
   if (params.person) query.set('person', params.person)
   if (params.filters && Object.keys(params.filters).length > 0) {
     query.set('filters', JSON.stringify(params.filters))
   }
   return request<SearchPage>(`/api/search?${query.toString()}`)
+}
+
+function tagIds(tag?: string | string[]) {
+  if (!tag) {
+    return []
+  }
+  return (Array.isArray(tag) ? tag : tag.split(',')).map((item) => item.trim()).filter(Boolean)
 }
 
 export function createPerson(values: Record<string, unknown>): Promise<{ iri: string }> {
@@ -335,7 +346,11 @@ export function submitExtractStructured(
   })
 }
 
-export async function submitExtractFile(file: File, layer: 'private' | 'public'): Promise<{ batchId: string }> {
+export async function uploadAvatar(
+  iri: string,
+  file: File,
+  layer: 'private' | 'public'
+): Promise<{ objectId: string; url: string; layer: string }> {
   const session = loadSession()
   const headers = new Headers()
   if (session) {
@@ -346,7 +361,46 @@ export async function submitExtractFile(file: File, layer: 'private' | 'public')
   const body = new FormData()
   body.append('file', file)
   body.append('layer', layer)
-  const response = await fetch('/api/extract/files', { method: 'POST', headers, body })
+  const response = await fetch(`/api/archives/${encodeArchiveIri(iri)}/avatar`, { method: 'POST', headers, body })
+  const payload = await response.json().catch(() => null)
+  if (response.status === 401 || payload?.code === 401) {
+    clearSession()
+    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
+  }
+  if (!response.ok || (payload && payload.code !== 0 && payload.code !== undefined)) {
+    throw new ApiError(
+      response.status,
+      payload?.code ?? response.status,
+      payload?.message || `请求失败 (${response.status})`
+    )
+  }
+  return (payload?.data ?? payload) as { objectId: string; url: string; layer: string }
+}
+
+export async function submitExtractTabular(file: File, layer: 'private' | 'public'): Promise<{ batchId: string }> {
+  return submitExtractUpload('/api/extract/tabular', file, layer)
+}
+
+export async function submitExtractFile(file: File, layer: 'private' | 'public'): Promise<{ batchId: string }> {
+  return submitExtractUpload('/api/extract/files', file, layer)
+}
+
+async function submitExtractUpload(
+  url: string,
+  file: File,
+  layer: 'private' | 'public'
+): Promise<{ batchId: string }> {
+  const session = loadSession()
+  const headers = new Headers()
+  if (session) {
+    headers.set('userId', session.userId)
+    headers.set('loginName', session.loginName)
+    headers.set('tgt', session.tgt)
+  }
+  const body = new FormData()
+  body.append('file', file)
+  body.append('layer', layer)
+  const response = await fetch(url, { method: 'POST', headers, body })
   const payload = await response.json().catch(() => null)
   if (response.status === 401 || payload?.code === 401) {
     clearSession()
@@ -364,6 +418,12 @@ export async function submitExtractFile(file: File, layer: 'private' | 'public')
 
 export function fetchExtractBatch(batchId: string): Promise<BatchProgress> {
   return request<BatchProgress>(`/api/extract/batches/${encodeURIComponent(batchId)}`)
+}
+
+export function retryExtractBatch(batchId: string): Promise<{ batchId: string }> {
+  return request<{ batchId: string }>(`/api/extract/batches/${encodeURIComponent(batchId)}/retry`, {
+    method: 'POST'
+  })
 }
 
 export function listExtractReviews(): Promise<ExtractReview[]> {
@@ -450,4 +510,52 @@ export function suggestOntology(sourceText: string): Promise<{
     method: 'POST',
     body: JSON.stringify({ sourceText })
   })
+}
+
+export type ExportJob = {
+  jobId: string
+  status: string
+  total: number
+  error?: string
+}
+
+export function submitExport(body: {
+  type: 'Person' | 'Organization'
+  q?: string
+  tag?: string | string[]
+  org?: string
+  person?: string
+  filters?: Record<string, string>
+}): Promise<ExportJob> {
+  const payload = {
+    ...body,
+    tag: tagIds(body.tag).join(',') || undefined
+  }
+  return request<ExportJob>('/api/exports', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+}
+
+export function fetchExportJob(jobId: string): Promise<ExportJob> {
+  return request<ExportJob>(`/api/exports/${encodeURIComponent(jobId)}`)
+}
+
+export async function downloadExportFile(jobId: string): Promise<Blob> {
+  const session = loadSession()
+  const headers = new Headers()
+  if (session) {
+    headers.set('userId', session.userId)
+    headers.set('loginName', session.loginName)
+    headers.set('tgt', session.tgt)
+  }
+  const response = await fetch(`/api/exports/${encodeURIComponent(jobId)}/file`, { headers })
+  if (response.status === 401) {
+    clearSession()
+    throw new ApiError(401, 401, '未登录或登录已失效')
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, response.status, `导出下载失败 (${response.status})`)
+  }
+  return response.blob()
 }

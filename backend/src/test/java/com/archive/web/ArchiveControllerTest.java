@@ -61,7 +61,8 @@ class ArchiveControllerTest {
             .andExpect(jsonPath("$.data.iri").value(iri))
             .andExpect(jsonPath("$.data.type").value("Person"))
             .andExpect(jsonPath("$.data.publicValues['https://schema.org/name']").value("赵六"))
-            .andExpect(jsonPath("$.data.privateValues['https://schema.org/telephone']").value("13800000009"));
+            .andExpect(jsonPath("$.data.privateValues['https://schema.org/telephone']").value("13800000009"))
+            .andExpect(jsonPath("$.data.ontologyVersion").isNotEmpty());
 
         mvc.perform(get("/api/archives/" + iri)
                 .header("tgt", "mock-tgt-lisi")

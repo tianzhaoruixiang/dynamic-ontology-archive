@@ -270,12 +270,16 @@ public class PlatformMockServer {
             set.add("registry:read");
             set.add("material:read");
             set.add("material:write");
+            set.add("archive:read");
+            set.add("archive:import");
         }
         if (roles.contains("\"PM\"")) {
             set.add("space:read");
             set.add("chat:use");
             set.add("registry:read");
             set.add("material:read");
+            set.add("archive:read");
+            set.add("archive:import");
         }
         if (roles.contains("\"QIANXUN_ADMIN\"")) {
             set.add(PERM_AGENT_ADMIN);

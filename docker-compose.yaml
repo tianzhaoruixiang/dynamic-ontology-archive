@@ -1,0 +1,92 @@
+services:
+  platform-mocks:
+    build: ./platform-mocks
+    ports:
+      - "${PLATFORM_PORT:-11010}:11010"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:11010/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  qianxun-mocks:
+    build: ./qianxun-mocks
+    ports:
+      - "${QIANXUN_PORT:-18080}:18080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:18080/QianXunService/v1/models').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: archive
+      MINIO_ROOT_PASSWORD: archive-secret
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+
+  backend:
+    build: ./backend
+    environment:
+      ARCHIVE_STORAGE: file
+      ARCHIVE_DATA_DIR: /data
+      ARCHIVE_PLATFORM_BASE_URL: http://platform-mocks:11010
+      ARCHIVE_PLATFORM_DEV_GRANT_ALL: "true"
+      ARCHIVE_QIANXUN_BASE_URL: http://qianxun-mocks:18080
+      ARCHIVE_QIANXUN_EXTRACT_PROFILE: ${ARCHIVE_QIANXUN_EXTRACT_PROFILE:-extract-expert}
+      ARCHIVE_LLM_BASE_URL: ${ARCHIVE_LLM_BASE_URL:-https://api.deepseek.com}
+      ARCHIVE_LLM_API_KEY: ${ARCHIVE_LLM_API_KEY:-}
+      ARCHIVE_LLM_MODEL: ${ARCHIVE_LLM_MODEL:-deepseek-chat}
+      ARCHIVE_MINIO_ENABLED: "true"
+      ARCHIVE_MINIO_ENDPOINT: http://minio:9000
+      ARCHIVE_MINIO_ACCESS_KEY: archive
+      ARCHIVE_MINIO_SECRET_KEY: archive-secret
+    volumes:
+      - archive-data:/data
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      platform-mocks:
+        condition: service_healthy
+      qianxun-mocks:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  minio-data:
+  archive-data:

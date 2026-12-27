@@ -41,6 +41,10 @@ public class ExtractQueue {
         }
     }
 
+    public int pendingCount() {
+        return pending.size();
+    }
+
     public void shutdown() {
         stopped = true;
         failPending();

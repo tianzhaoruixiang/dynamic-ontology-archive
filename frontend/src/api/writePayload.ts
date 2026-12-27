@@ -10,7 +10,7 @@ export function writableValues(
   const payload: Record<string, unknown> = {}
   for (const [iri, value] of Object.entries(values)) {
     if (allowed.has(iri)) {
-      payload[iri] = value
+      payload[iri] = Array.isArray(value) ? value : (value === undefined || value === null || value === '' ? [] : [value])
     }
   }
   return payload

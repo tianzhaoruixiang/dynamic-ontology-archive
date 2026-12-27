@@ -104,6 +104,92 @@ class SearchControllerTest {
     }
 
     @Test
+    void searchCombinesMultipleTagsWithAnd() throws Exception {
+        MvcResult first = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"组合筛选甲"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String bothIri = objectMapper.readTree(first.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+        MvcResult second = mvc.perform(post("/api/persons")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"https://schema.org/name":"组合筛选乙"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn();
+        String oneIri = objectMapper.readTree(second.getResponse().getContentAsString())
+            .path("data").path("iri").asText();
+
+        String focusId = objectMapper.readTree(mvc.perform(post("/api/tags")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name":"组合重点"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString()).path("data").path("id").asText();
+        String pendingId = objectMapper.readTree(mvc.perform(post("/api/tags")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name":"组合待核"}
+                    """))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString()).path("data").path("id").asText();
+
+        mvc.perform(post("/api/archives/" + bothIri + "/tags")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"tagId\":\"" + focusId + "\",\"layer\":\"public\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/archives/" + bothIri + "/tags")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"tagId\":\"" + pendingId + "\",\"layer\":\"public\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/archives/" + oneIri + "/tags")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"tagId\":\"" + focusId + "\",\"layer\":\"public\"}"))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/search")
+                .param("type", "Person")
+                .param("tag", focusId)
+                .param("tag", pendingId)
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[*].iri", hasItem(bothIri)))
+            .andExpect(jsonPath("$.data.items[*].iri", org.hamcrest.Matchers.not(hasItem(oneIri))));
+    }
+
+    @Test
     void searchCapsPageSizeAtOneHundred() throws Exception {
         mvc.perform(get("/api/search")
                 .param("type", "Person")

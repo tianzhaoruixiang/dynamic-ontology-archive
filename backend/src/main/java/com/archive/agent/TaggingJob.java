@@ -215,14 +215,34 @@ public class TaggingJob {
     }
 
     public List<TagReview> listReviews() {
+        return listReviews(null);
+    }
+
+    public List<TagReview> listReviews(CurrentUser user) {
         List<TagReview> pending = new ArrayList<>();
         for (TagReview review : reviews.values()) {
-            if ("pending".equals(review.status())) {
+            if ("pending".equals(review.status()) && canSeeReview(review, user)) {
                 pending.add(review);
             }
         }
         pending.sort((left, right) -> left.createdAt().compareTo(right.createdAt()));
         return List.copyOf(pending);
+    }
+
+    private boolean canSeeReview(TagReview review, CurrentUser user) {
+        if (user == null || user.isAdmin()) {
+            return true;
+        }
+        if (!"private".equalsIgnoreCase(review.layer())) {
+            return true;
+        }
+        return review.ownerUserId() != null && review.ownerUserId() == user.userId();
+    }
+
+    private void requireVisibleReview(TagReview review, CurrentUser user) {
+        if (!canSeeReview(review, user)) {
+            throw new IllegalArgumentException("tag review not found");
+        }
     }
 
     public TagReview review(String id) {
@@ -235,6 +255,7 @@ public class TaggingJob {
 
     public synchronized TagReview approve(String id, CurrentUser user) {
         TagReview review = requirePending(id);
+        requireVisibleReview(review, user);
         CurrentUser owner = tagOwner(review.layer(), review.ownerUserId());
         Tag tag = tagService.findByNameOwnedBy(review.tagName(), owner.userId());
         if (tag == null) {
@@ -256,6 +277,7 @@ public class TaggingJob {
 
     public synchronized TagReview reject(String id, CurrentUser user) {
         TagReview review = requirePending(id);
+        requireVisibleReview(review, user);
         tagService.suppress(review.archiveIri(), review.tagName(), review.layer(), review.ownerUserId());
         TagReview decided = withStatus(review, "rejected");
         reviews.put(id, decided);

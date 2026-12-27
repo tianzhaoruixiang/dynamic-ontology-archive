@@ -1,76 +1,130 @@
 <template>
-  <div class="page-card">
-    <div class="page-toolbar">
-      <h2>{{ title }}</h2>
+  <div>
+    <div class="page-hero">
+      <div>
+        <h1>{{ title }}</h1>
+        <p class="page-lead">{{ archive?.type === 'Organization' ? '机构卷宗' : '人物卷宗' }} · 公开事实与私有补充按层展示</p>
+      </div>
       <a-button @click="goBack">返回列表</a-button>
     </div>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-spin :spinning="loading">
-      <p v-if="archive"><strong>IRI：</strong>{{ archive.iri }}</p>
-      <section v-if="schema && archive">
-        <h3>公开层</h3>
-        <SchemaForm
-          :schema="schema"
-          :values="canWrite ? publicDraft : (archive.publicValues || {})"
-          :readonly="!canWrite"
-          :options="options"
-          @update:values="publicDraft = $event"
-        />
-        <a-button v-if="canWrite" type="primary" :loading="savingPublic" @click="savePublic">保存公开层</a-button>
-      </section>
-      <section v-if="schema && archive">
-        <h3>私有补充层</h3>
-        <SchemaForm
-          :schema="schema"
-          :values="privateDraft"
-          :readonly="false"
-          :options="options"
-          @update:values="privateDraft = $event"
-        />
-        <a-button type="primary" :loading="savingPrivate" @click="savePrivate">保存私有补充</a-button>
-      </section>
-      <section v-if="schema && archive && adminEntries.length">
-        <h3>管理员可见的他人私有层</h3>
-        <div v-for="entry in adminEntries" :key="entry.userId" class="admin-private">
-          <h4>用户 {{ entry.userId }}</h4>
-          <SchemaForm :schema="schema" :values="entry.values" :readonly="true" :options="options" />
+      <div v-if="archive" class="dossier">
+        <aside class="dossier-side">
+          <AvatarImage :src="avatarSrc" :fallback="title.slice(0, 1)" :alt="title" size="dossier" />
+          <div v-if="archive.type === 'Person'" class="avatar-actions">
+            <label v-if="canWrite" class="avatar-upload">
+              上传头像
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="onAvatarSelected($event, 'public')" />
+            </label>
+            <label class="avatar-upload">
+              上传私有头像
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="onAvatarSelected($event, 'private')" />
+            </label>
+          </div>
+          <h2>{{ title }}</h2>
+          <p class="muted">{{ archive.type === 'Organization' ? '组织机构' : '人物主体' }}</p>
+          <div class="dossier-facts">
+            <div v-for="fact in sideFacts" :key="fact.label">
+              <span>{{ fact.label }}</span>
+              <strong>{{ fact.value }}</strong>
+            </div>
+          </div>
+          <a-space wrap>
+            <a-tag v-for="tag in archiveTags" :key="`${tag.id}-${tag.layer || 'public'}`">
+              {{ tag.name }}<span v-if="tag.auto">（自动）</span>
+            </a-tag>
+          </a-space>
+        </aside>
+        <div class="dossier-main">
+          <section v-if="schema" class="layer-card">
+            <div class="layer-head">
+              <h3>公开层</h3>
+              <a-space>
+                <span class="layer-badge">全员可见</span>
+                <a-button v-if="canWrite && !editingPublic" size="small" @click="editingPublic = true">编辑公开层</a-button>
+              </a-space>
+            </div>
+            <SchemaForm
+              :schema="schema"
+              :values="editingPublic ? publicDraft : (archive.publicValues || {})"
+              :readonly="!editingPublic"
+              :options="options"
+              @update:values="publicDraft = $event"
+            />
+            <a-space v-if="editingPublic">
+              <a-button type="primary" :loading="savingPublic" @click="savePublic">保存公开层</a-button>
+              <a-button @click="cancelPublicEdit">取消</a-button>
+            </a-space>
+          </section>
+          <section v-if="schema" class="layer-card private">
+            <div class="layer-head">
+              <h3>私有补充层</h3>
+              <a-space>
+                <span class="layer-badge">仅本人可见</span>
+                <a-button v-if="!editingPrivate" size="small" @click="editingPrivate = true">编辑私有补充</a-button>
+              </a-space>
+            </div>
+            <SchemaForm
+              :schema="schema"
+              :values="editingPrivate ? privateDraft : (archive.privateValues || {})"
+              :readonly="!editingPrivate"
+              :options="options"
+              @update:values="privateDraft = $event"
+            />
+            <a-space v-if="editingPrivate">
+              <a-button type="primary" :loading="savingPrivate" @click="savePrivate">保存私有补充</a-button>
+              <a-button @click="cancelPrivateEdit">取消</a-button>
+            </a-space>
+            <p v-if="!editingPrivate && !hasPrivateValues" class="muted">当前没有私有补充。编辑后可写入仅本人可见的属性。</p>
+          </section>
+          <section v-if="schema && adminEntries.length" class="layer-card">
+            <h3>管理员可见的他人私有层</h3>
+            <div v-for="entry in adminEntries" :key="entry.userId" class="admin-private">
+              <h4>用户 {{ entry.userId }}</h4>
+              <SchemaForm :schema="schema" :values="entry.values" :readonly="true" :options="options" />
+            </div>
+          </section>
+          <section class="layer-card">
+            <div class="layer-head">
+              <h3>标签</h3>
+              <span class="layer-badge">按授权可见</span>
+            </div>
+            <a-space wrap style="margin-bottom: 12px">
+              <a-tag
+                v-for="tag in archiveTags"
+                :key="`${tag.id}-${tag.layer || 'public'}-${tag.assignmentOwnerUserId ?? ''}`"
+                :closable="true"
+                @close="removeTag(tag)"
+              >
+                {{ tag.name }}<span v-if="tag.auto">（自动）</span>
+              </a-tag>
+              <span v-if="!archiveTags.length">当前没有可见标签</span>
+            </a-space>
+            <a-space wrap style="margin-bottom: 12px">
+              <a-select
+                v-model:value="selectedTagId"
+                :options="tagOptions"
+                placeholder="选择可见标签"
+                style="width: 220px"
+                allow-clear
+              />
+              <a-select v-model:value="tagLayer" :options="layerOptions" style="width: 140px" />
+              <a-button type="primary" :loading="tagging" @click="applyTag">打标</a-button>
+            </a-space>
+            <a-space wrap style="margin-bottom: 12px">
+              <a-input v-model:value="newTagName" placeholder="新建标签" style="width: 220px" />
+              <a-button :loading="creatingTag" @click="createAndMaybeApply">创建标签</a-button>
+            </a-space>
+            <div v-for="tag in grantableTags" :key="tag.id" class="tag-grant">
+              <span>{{ tag.name }} 授权：</span>
+              <a-select v-model:value="grantType[tag.id]" :options="subjectTypeOptions" style="width: 120px" />
+              <a-input v-model:value="grantSubjectId[tag.id]" placeholder="对象 ID" style="width: 140px" />
+              <a-button size="small" :loading="grantingId === tag.id" @click="grant(tag)">授权</a-button>
+            </div>
+          </section>
         </div>
-      </section>
-      <section v-if="archive">
-        <h3>标签</h3>
-        <a-space wrap style="margin-bottom: 12px">
-          <a-tag
-            v-for="tag in archiveTags"
-            :key="`${tag.id}-${tag.layer || 'public'}-${tag.assignmentOwnerUserId ?? ''}`"
-            :closable="true"
-            @close="removeTag(tag)"
-          >
-            {{ tag.name }}<span v-if="tag.auto">（自动）</span>
-          </a-tag>
-          <span v-if="!archiveTags.length">当前没有可见标签</span>
-        </a-space>
-        <a-space wrap style="margin-bottom: 12px">
-          <a-select
-            v-model:value="selectedTagId"
-            :options="tagOptions"
-            placeholder="选择可见标签"
-            style="width: 220px"
-            allow-clear
-          />
-          <a-select v-model:value="tagLayer" :options="layerOptions" style="width: 140px" />
-          <a-button type="primary" :loading="tagging" @click="applyTag">打标</a-button>
-        </a-space>
-        <a-space wrap style="margin-bottom: 12px">
-          <a-input v-model:value="newTagName" placeholder="新建标签" style="width: 220px" />
-          <a-button :loading="creatingTag" @click="createAndMaybeApply">创建标签</a-button>
-        </a-space>
-        <div v-for="tag in grantableTags" :key="tag.id" class="tag-grant">
-          <span>{{ tag.name }} 授权：</span>
-          <a-select v-model:value="grantType[tag.id]" :options="subjectTypeOptions" style="width: 120px" />
-          <a-input v-model:value="grantSubjectId[tag.id]" placeholder="对象 ID" style="width: 140px" />
-          <a-button size="small" :loading="grantingId === tag.id" @click="grant(tag)">授权</a-button>
-        </div>
-      </section>
+      </div>
     </a-spin>
   </div>
 </template>
@@ -78,6 +132,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SchemaForm from '../components/SchemaForm.vue'
+import AvatarImage from '../components/AvatarImage.vue'
 import { canGrantTag, canWriteArchives } from '../auth/access'
 import { writableValues } from '../api/writePayload'
 import {
@@ -95,6 +150,7 @@ import {
   putPublic,
   tagArchive,
   untagArchive,
+  uploadAvatar,
   type ArchiveTag,
   type ArchiveView,
   type CurrentUser,
@@ -113,6 +169,8 @@ const privateDraft = ref<Record<string, unknown>>({})
 const loading = ref(false)
 const savingPublic = ref(false)
 const savingPrivate = ref(false)
+const editingPublic = ref(false)
+const editingPrivate = ref(false)
 const canWrite = ref(false)
 const error = ref('')
 const currentUser = ref<CurrentUser | null>(null)
@@ -139,17 +197,79 @@ const subjectTypeOptions = [
 
 const decodedIri = computed(() => decodeURIComponent(props.iri || String(route.params.iri || '')))
 
+const IMAGE_IRI = 'https://schema.org/image'
+
 const title = computed(() => {
-  const name = archive.value?.publicValues?.['https://schema.org/name']
-  return name ? String(name) : '档案详情'
+  const publicName = firstText(archive.value?.publicValues?.['https://schema.org/name'])
+  if (publicName) {
+    return publicName
+  }
+  const privateName = firstText(archive.value?.privateValues?.['https://schema.org/name'])
+  if (privateName) {
+    return privateName
+  }
+  const adminGroups = archive.value?.adminPrivateByUser || {}
+  for (const values of Object.values(adminGroups)) {
+    const name = firstText(values?.['https://schema.org/name'])
+    if (name) {
+      return name
+    }
+  }
+  return '档案详情'
+})
+
+const avatarSrc = computed(() => {
+  const publicImage = firstText(archive.value?.publicValues?.[IMAGE_IRI])
+  if (publicImage) {
+    return publicImage
+  }
+  const privateImage = firstText(archive.value?.privateValues?.[IMAGE_IRI])
+  if (privateImage) {
+    return privateImage
+  }
+  const adminGroups = archive.value?.adminPrivateByUser || {}
+  for (const values of Object.values(adminGroups)) {
+    const image = firstText(values?.[IMAGE_IRI])
+    if (image) {
+      return image
+    }
+  }
+  return ''
 })
 
 const tagOptions = computed(() =>
   availableTags.value.map((tag) => ({ value: tag.id, label: tag.name }))
 )
 
+const sideFacts = computed(() => {
+  if (!schema.value || !archive.value) {
+    return []
+  }
+  const values = { ...(archive.value.publicValues || {}), ...(archive.value.privateValues || {}) }
+  return [...schema.value.properties]
+    .filter((prop) => prop.showInDetail && !prop.deprecated && prop.iri !== 'https://schema.org/name' && prop.iri !== IMAGE_IRI)
+    .sort((a, b) => a.order - b.order)
+    .map((prop) => {
+      const raw = values[prop.iri]
+      if (raw === undefined || raw === null || raw === '') {
+        return null
+      }
+      const value = Array.isArray(raw) ? raw.map((item) => String(item)).join('、') : String(raw)
+      if (!value) {
+        return null
+      }
+      return { label: prop.label, value }
+    })
+    .filter((item): item is { label: string; value: string } => Boolean(item))
+    .slice(0, 4)
+})
+
 const grantableTags = computed(() =>
   archiveTags.value.filter((tag) => canGrantTag(currentUser.value, tag))
+)
+
+const hasPrivateValues = computed(() =>
+  Object.values(archive.value?.privateValues || {}).some((value) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0))
 )
 
 const adminEntries = computed(() => {
@@ -160,8 +280,32 @@ const adminEntries = computed(() => {
     .map(([userId, values]) => ({ userId, values }))
 })
 
+function firstText(value: unknown) {
+  if (Array.isArray(value)) {
+    const first = value.find((item) => item !== undefined && item !== null && String(item).trim() !== '')
+    return first == null ? '' : String(first)
+  }
+  return value == null ? '' : String(value)
+}
+
 function goBack() {
   router.push(archive.value?.type === 'Organization' ? '/orgs' : '/persons')
+}
+
+async function onAvatarSelected(event: Event, layer: 'public' | 'private') {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) {
+    return
+  }
+  error.value = ''
+  try {
+    await uploadAvatar(decodedIri.value, file, layer)
+    await load()
+  } catch (ex) {
+    error.value = ex instanceof Error ? ex.message : '头像上传失败'
+  }
 }
 
 async function load() {
@@ -178,12 +322,21 @@ async function load() {
     if (type !== guessedType) {
       schema.value = await fetchSchema(type)
     }
+    if (archive.value.ontologyVersion && schema.value.version !== archive.value.ontologyVersion) {
+      schema.value = await fetchSchema(type)
+    }
     options.value = await fetchOptions(type)
     publicDraft.value = { ...(archive.value.publicValues || {}) }
     privateDraft.value = { ...(archive.value.privateValues || {}) }
+    editingPublic.value = false
+    editingPrivate.value = false
     const unknown = unknownIris(schema.value, archive.value)
     if (unknown.length > 0) {
       schema.value = await fetchSchema(type)
+      const stillUnknown = unknownIris(schema.value, archive.value)
+      if (stillUnknown.length > 0) {
+        console.warn('详情中存在模式尚未包含的属性', stillUnknown)
+      }
     }
     try {
       currentUser.value = await fetchMe()
@@ -222,6 +375,16 @@ function unknownIris(current: UiSchema, view: ArchiveView) {
   return [...Object.keys(view.publicValues || {}), ...Object.keys(view.privateValues || {})].filter(
     (iri) => !known.has(iri)
   )
+}
+
+function cancelPublicEdit() {
+  publicDraft.value = { ...(archive.value?.publicValues || {}) }
+  editingPublic.value = false
+}
+
+function cancelPrivateEdit() {
+  privateDraft.value = { ...(archive.value?.privateValues || {}) }
+  editingPrivate.value = false
 }
 
 async function savePublic() {

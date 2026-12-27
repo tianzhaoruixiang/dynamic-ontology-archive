@@ -1,14 +1,32 @@
 <template>
-  <div class="login-wrap page-card">
-    <h2>本地登录</h2>
-    <p>选择 mock 用户后进入档案系统。请求头会携带 userId、loginName、tgt。</p>
-    <a-form layout="vertical" @submit.prevent="submit">
-      <a-form-item label="用户">
-        <a-select v-model:value="loginName" :options="userOptions" />
-      </a-form-item>
-      <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
-      <a-button type="primary" html-type="button" :loading="loading" block @click="submit">登录</a-button>
-    </a-form>
+  <div class="login-screen">
+    <section class="login-brand">
+      <div>
+        <div class="brand-lockup">
+          <div class="brand-mark">衡</div>
+          <div>
+            <div class="brand-name">衡鉴档案</div>
+            <div class="brand-sub">HENGJIAN ARCHIVE</div>
+          </div>
+        </div>
+        <h1>看见该看见的档案</h1>
+        <p>面向组织的人物与机构情报库。公开档案共享，导入材料形成私有补充；标签按授权可见，属性随本体发布自动展开。</p>
+      </div>
+      <div class="brand-sub">Schema.org 本体 · 分层可见 · 标签授权 · 智能抽取</div>
+    </section>
+    <section class="login-panel">
+      <div class="login-wrap">
+        <h2>进入工作台</h2>
+        <p class="page-lead">选择本地身份后进入系统。请求会携带平台票据完成登录校验。</p>
+        <a-form layout="vertical" @submit.prevent="submit">
+          <a-form-item label="用户">
+            <a-select v-model:value="loginName" :options="userOptions" size="large" />
+          </a-form-item>
+          <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
+          <a-button type="primary" html-type="button" :loading="loading" block size="large" @click="submit">登录</a-button>
+        </a-form>
+      </div>
+    </section>
   </div>
 </template>
 <script setup lang="ts">

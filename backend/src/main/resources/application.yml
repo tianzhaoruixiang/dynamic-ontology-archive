@@ -2,6 +2,10 @@ server:
   port: 8080
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
   datasource:
     url: jdbc:postgresql://127.0.0.1:5432/archive
     username: archive
@@ -18,25 +22,37 @@ spring:
 
 archive:
   platform:
-    base-url: http://127.0.0.1:11010
-    dev-grant-all: true
-  storage: file
-  data-dir: ./data
+    base-url: ${ARCHIVE_PLATFORM_BASE_URL:http://127.0.0.1:11010}
+    dev-grant-all: ${ARCHIVE_PLATFORM_DEV_GRANT_ALL:true}
+  storage: ${ARCHIVE_STORAGE:file}
+  data-dir: ${ARCHIVE_DATA_DIR:./data}
   tdb2:
-    path: ./data/tdb2
+    path: ${ARCHIVE_TDB2_PATH:./data/tdb2}
   extract:
     concurrency: 2
     rate-per-minute: 60
     max-retries: 1
+    queue-capacity: 100000
   tagging:
     cron: "0 0 2 * * *"
     threshold: 0.90
     concurrency: 2
     rate-per-minute: 60
     user-id: 1
+  minio:
+    enabled: ${ARCHIVE_MINIO_ENABLED:true}
+    endpoint: ${ARCHIVE_MINIO_ENDPOINT:http://127.0.0.1:9000}
+    access-key: ${ARCHIVE_MINIO_ACCESS_KEY:archive}
+    secret-key: ${ARCHIVE_MINIO_SECRET_KEY:archive-secret}
+    bucket: archive-avatars
+  llm:
+    base-url: ${ARCHIVE_LLM_BASE_URL:https://api.deepseek.com}
+    api-key: ${ARCHIVE_LLM_API_KEY:}
+    model: ${ARCHIVE_LLM_MODEL:deepseek-chat}
+    timeout-ms: ${ARCHIVE_LLM_TIMEOUT_MS:60000}
   qianxun:
-    base-url: http://127.0.0.1:18080
-    extract-profile: extract-expert
+    base-url: ${ARCHIVE_QIANXUN_BASE_URL:http://127.0.0.1:18080}
+    extract-profile: ${ARCHIVE_QIANXUN_EXTRACT_PROFILE:extract-expert}
     tag-profile: tag-expert
     ontology-profile: ontology-expert
     review-profile: review-expert

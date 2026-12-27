@@ -28,7 +28,7 @@ schema:name a owl:DatatypeProperty ;
     archive:appliesTo schema:Person , schema:Organization ;
     archive:valueType "string" ;
     archive:required true ;
-    archive:multiValued false ;
+    archive:multiValued true ;
     archive:group "基本信息" ;
     archive:order 1 ;
     archive:showInDetail true ;
@@ -105,7 +105,7 @@ schema:birthDate a owl:DatatypeProperty ;
     archive:group "基本信息" ;
     archive:order 7 ;
     archive:showInDetail true ;
-    archive:showInList false ;
+    archive:showInList true ;
     archive:searchable true .
 
 schema:nationality a owl:DatatypeProperty ;
@@ -117,7 +117,7 @@ schema:nationality a owl:DatatypeProperty ;
     archive:group "基本信息" ;
     archive:order 8 ;
     archive:showInDetail true ;
-    archive:showInList false ;
+    archive:showInList true ;
     archive:searchable true .
 
 schema:email a owl:DatatypeProperty ;

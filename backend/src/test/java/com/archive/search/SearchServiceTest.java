@@ -30,12 +30,67 @@ class SearchServiceTest {
     private final CurrentUser admin = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
 
     @Test
+    void searchRequiresAllSelectedTags() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        TagService tags = TagService.inMemory(archives);
+        String both = archives.create("Person", Map.of("https://schema.org/name", "双标签人物"), zhangsan);
+        String onlyFocus = archives.create("Person", Map.of("https://schema.org/name", "仅重点关注"), zhangsan);
+        Tag focus = tags.create("重点关注", zhangsan);
+        Tag pending = tags.create("待核实", zhangsan);
+        tags.tagArchive(both, focus.id(), "public", zhangsan);
+        tags.tagArchive(both, pending.id(), "public", zhangsan);
+        tags.tagArchive(onlyFocus, focus.id(), "public", zhangsan);
+        SearchService search = SearchService.inMemory(archives, tags, ontology);
+        search.refreshAll();
+
+        SearchPage combined = search.search("Person", null, focus.id() + "," + pending.id(), 1, 20, zhangsan);
+        assertEquals(1, combined.total());
+        assertEquals(both, combined.items().get(0).iri());
+
+        SearchPage single = search.search("Person", null, focus.id(), 1, 20, zhangsan);
+        assertEquals(2, single.total());
+    }
+
+    @Test
     void searchHidesOthersPrivatePhoneAndUnauthorizedTag() {
         SearchService search = fixtureWithZhangsanPrivatePhoneAndOwnerOnlyTag();
         SearchPage lisi = search.search("Person", "13800000009", null, 1, 20, lisiUser);
         assertEquals(0, lisi.total());
         SearchPage tagged = search.search("Person", null, "owner-tag-id", 1, 20, lisiUser);
         assertEquals(0, tagged.total());
+    }
+
+    @Test
+    void privateOnlyPersonListShowsVisibleDisplayNameWithoutLeakingFacts() {
+        OntologyService ontology = OntologyService.loadDefault();
+        ArchiveService archives = new ArchiveService(ontology);
+        TagService tags = TagService.inMemory(archives);
+        String iri = archives.ingestNew(
+            "Person",
+            Map.of(
+                "https://schema.org/name", "王五",
+                "https://schema.org/email", "wangwu-extract@example.com"
+            ),
+            "private",
+            lisiUser
+        );
+        SearchService search = SearchService.inMemory(archives, tags, ontology);
+
+        SearchPage owner = search.search("Person", "王五", null, 1, 20, lisiUser);
+        assertEquals(1, owner.total());
+        assertEquals(iri, owner.items().get(0).iri());
+        assertEquals("王五", owner.items().get(0).displayName());
+        assertFalse(owner.items().get(0).publicValues().containsKey("https://schema.org/name"));
+        assertFalse(owner.items().get(0).publicValues().containsKey("https://schema.org/email"));
+
+        SearchPage other = search.search("Person", "王五", null, 1, 20, zhangsan);
+        assertEquals(0, other.total());
+
+        SearchPage adminPage = search.search("Person", "王五", null, 1, 20, admin);
+        assertEquals(1, adminPage.total());
+        assertEquals("王五", adminPage.items().get(0).displayName());
+        assertFalse(adminPage.items().get(0).publicValues().containsKey("https://schema.org/email"));
     }
 
     @Test

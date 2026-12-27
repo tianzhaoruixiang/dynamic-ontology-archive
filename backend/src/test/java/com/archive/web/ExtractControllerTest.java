@@ -6,10 +6,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.nio.charset.StandardCharsets;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -89,5 +93,33 @@ class ExtractControllerTest {
             .andExpect(jsonPath("$.data.success").exists())
             .andExpect(jsonPath("$.data.failed").exists())
             .andExpect(jsonPath("$.data.pendingReview").exists());
+    }
+
+    @Test
+    void csvUploadCreatesStructuredBatch() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+            "file",
+            "people.csv",
+            "text/csv",
+            "姓名,邮箱\n林档案,lin@example.com\n".getBytes(StandardCharsets.UTF_8)
+        );
+        MvcResult result = mvc.perform(multipart("/api/extract/tabular")
+                .file(file)
+                .param("layer", "private")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data.batchId").isNotEmpty())
+            .andReturn();
+        String batchId = objectMapper.readTree(result.getResponse().getContentAsString())
+            .path("data").path("batchId").asText();
+        mvc.perform(get("/api/extract/batches/" + batchId)
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.total").value(1));
     }
 }

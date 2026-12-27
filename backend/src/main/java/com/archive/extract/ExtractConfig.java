@@ -3,6 +3,7 @@ package com.archive.extract;
 import com.archive.archive.ArchiveService;
 import com.archive.ontology.OntologyService;
 import com.archive.platform.PlatformClient;
+import com.archive.qianxun.LlmProperties;
 import com.archive.qianxun.QianxunClient;
 import com.archive.qianxun.QianxunProperties;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,7 +14,7 @@ import org.springframework.context.annotation.Configuration;
 import java.nio.file.Path;
 
 @Configuration
-@EnableConfigurationProperties(QianxunProperties.class)
+@EnableConfigurationProperties({QianxunProperties.class, LlmProperties.class})
 public class ExtractConfig {
     @Bean
     public QianxunClient qianxunClient(QianxunProperties properties) {
@@ -25,15 +26,17 @@ public class ExtractConfig {
             OntologyService ontologyService,
             ArchiveService archiveService,
             QianxunClient qianxunClient,
+            LlmProperties llmProperties,
             PlatformClient platformClient,
             @Value("${archive.storage:memory}") String storage,
             @Value("${archive.data-dir:./data}") String dataDir,
             @Value("${archive.extract.concurrency:2}") int concurrency,
             @Value("${archive.extract.rate-per-minute:60}") int ratePerMinute,
-            @Value("${archive.extract.max-retries:1}") int maxRetries) {
+            @Value("${archive.extract.max-retries:1}") int maxRetries,
+            @Value("${archive.extract.queue-capacity:100000}") int queueCapacity) {
         boolean persistent = "file".equalsIgnoreCase(storage);
         return ExtractService.fromQianxun(
             ontologyService, archiveService, qianxunClient, platformClient, Path.of(dataDir), persistent,
-            concurrency, ratePerMinute, maxRetries);
+            concurrency, ratePerMinute, maxRetries, queueCapacity, llmProperties);
     }
 }

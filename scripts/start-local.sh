@@ -79,6 +79,29 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+start_minio() {
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "docker is required to start MinIO for avatar storage" >&2
+    return 1
+  fi
+  if port_taken 9000 && curl -fsS "http://127.0.0.1:9000/minio/health/live" >/dev/null 2>&1; then
+    echo "minio already listening on 9000; skip starting a second instance"
+    echo "if avatar upload fails, set archive.minio.access-key/secret-key to that MinIO account"
+    return 0
+  fi
+  local api_port=9000
+  local console_port=9001
+  if port_taken 9000; then
+    api_port=19000
+    console_port=19001
+  fi
+  echo "starting minio on ${api_port}"
+  MINIO_API_PORT="$api_port" MINIO_CONSOLE_PORT="$console_port" \
+    docker compose -f "$ROOT/docker-compose.yaml" up -d minio
+  export ARCHIVE_MINIO_ENDPOINT="http://127.0.0.1:${api_port}"
+  wait_http "http://127.0.0.1:${api_port}/minio/health/live" "minio"
+}
+
 start_platform_mocks() {
   if port_taken 11010; then
     echo "platform-mocks already listening on 11010; skip starting a second instance"
@@ -120,7 +143,19 @@ start_backend() {
   fi
   echo "starting backend on 8080 with Java 21"
   set -m
-  (cd "$ROOT/backend" && exec mvn -q spring-boot:run) >"$LOG_DIR/backend.log" 2>&1 &
+  (
+    cd "$ROOT/backend"
+    if [[ -f "$ROOT/.env.local" ]]; then
+      set -a
+      # shellcheck disable=SC1091
+      source "$ROOT/.env.local"
+      set +a
+    fi
+    if [[ -n "${ARCHIVE_MINIO_ENDPOINT:-}" ]]; then
+      export ARCHIVE_MINIO_ENDPOINT
+    fi
+    exec mvn -q spring-boot:run
+  ) >"$LOG_DIR/backend.log" 2>&1 &
   PIDS+=("$!")
   set +m
   wait_http "http://127.0.0.1:8080/api/health" "backend"
@@ -142,6 +177,7 @@ start_frontend() {
   wait_http "http://127.0.0.1:5173/" "frontend"
 }
 
+start_minio
 start_platform_mocks
 start_qianxun_mocks
 start_backend
@@ -154,6 +190,8 @@ Local stack is up.
   Backend:         http://127.0.0.1:8080
   platform-mocks:  http://127.0.0.1:11010
   qianxun-mocks:   http://127.0.0.1:18080
+  MinIO:           http://127.0.0.1:9000
+  MinIO console:   http://127.0.0.1:9001
   Logs:            $LOG_DIR
 
 Test accounts: admin / zhangsan / lisi

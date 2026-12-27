@@ -107,10 +107,37 @@ class OntologyServiceTest {
         assertEquals("object", property(person, "https://schema.org/worksFor").valueType());
         assertEquals("url", property(person, "https://schema.org/image").valueType());
         assertTrue(property(person, "https://schema.org/alternateName").multiValued());
+        assertTrue(property(person, "https://schema.org/name").multiValued());
         assertEquals("date", property(service.uiSchema("Organization"),
             "https://schema.org/foundingDate").valueType());
         assertEquals("object", property(service.uiSchema("Organization"),
             "https://schema.org/parentOrganization").valueType());
+    }
+
+    @Test
+    void personCoreIdentityFieldsAreShownInList() {
+        OntologyService service = OntologyService.loadDefault();
+        UiSchema person = service.uiSchema("Person");
+        assertTrue(property(person, "https://schema.org/gender").showInList());
+        assertTrue(property(person, "https://schema.org/birthDate").showInList());
+        assertTrue(property(person, "https://schema.org/nationality").showInList());
+        assertTrue(property(person, "https://schema.org/identifier").showInList());
+    }
+
+    @Test
+    void allPublishedPropertiesAreMultiValuedByDefault() {
+        OntologyService service = OntologyService.loadDefault();
+        for (UiProperty property : service.uiSchema("Person").properties()) {
+            assertTrue(property.multiValued(), property.iri());
+        }
+        for (UiProperty property : service.uiSchema("Organization").properties()) {
+            assertTrue(property.multiValued(), property.iri());
+        }
+        service.addLocalProperty("Person", "https://archive.local/ontology/archive#riskLevel",
+            "风险等级", "string", false);
+        service.publish();
+        assertTrue(property(service.uiSchema("Person"),
+            "https://archive.local/ontology/archive#riskLevel").multiValued());
     }
 
     @Test
@@ -175,12 +202,12 @@ class OntologyServiceTest {
         assertEquals(personBefore.order(), personAfter.order());
         assertEquals("风险等级", personAfter.label());
         assertEquals("string", personAfter.valueType());
-        assertFalse(personAfter.multiValued());
+        assertTrue(personAfter.multiValued());
 
         UiProperty orgProperty = property(service.uiSchema("Organization"), iri);
         assertEquals("风险等级", orgProperty.label());
         assertEquals("string", orgProperty.valueType());
-        assertFalse(orgProperty.multiValued());
+        assertTrue(orgProperty.multiValued());
     }
 
     @Test
@@ -267,6 +294,29 @@ class OntologyServiceTest {
         assertTrue(ex.getMessage().contains("schema.org") || ex.getMessage().contains("local"));
         service.publish();
         assertFalse(property(service.uiSchema("Person"), "https://schema.org/jobTitle").deprecated());
+    }
+
+    @Test
+    void persistedSchemaOrgDeprecatedFlagIsRestoredOnLoad() throws Exception {
+        Path dir = Files.createTempDirectory("archive-onto-schema-restore");
+        OntologyService first = OntologyService.persistent(dir);
+        first.publish();
+        Path current = dir.resolve("ontology").resolve("current.txt");
+        String version = Files.readString(current).trim();
+        Path ttl = dir.resolve("ontology").resolve("snapshots").resolve(version).resolve("published.ttl");
+        Files.writeString(ttl, Files.readString(ttl) + """
+
+            schema:additionalName
+                    a owl:DeprecatedProperty ;
+                    archive:deprecated true .
+            """);
+
+        OntologyService reloaded = OntologyService.persistent(dir);
+        UiProperty additionalName = property(reloaded.uiSchema("Person"), "https://schema.org/additionalName");
+        assertFalse(additionalName.deprecated());
+        reloaded.publish();
+        OntologyService afterPublish = OntologyService.persistent(dir);
+        assertFalse(property(afterPublish.uiSchema("Person"), "https://schema.org/additionalName").deprecated());
     }
 
     @Test
