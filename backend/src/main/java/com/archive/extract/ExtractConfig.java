@@ -2,7 +2,9 @@ package com.archive.extract;
 
 import com.archive.archive.ArchiveService;
 import com.archive.ontology.OntologyService;
+import com.archive.ontology.ProposedPropertyService;
 import com.archive.platform.PlatformClient;
+import com.archive.relation.RelationService;
 import com.archive.qianxun.LlmProperties;
 import com.archive.qianxun.QianxunClient;
 import com.archive.qianxun.QianxunExtractExpert;
@@ -31,6 +33,8 @@ public class ExtractConfig {
             LlmProperties llmProperties,
             PlatformClient platformClient,
             HybridStore hybridStore,
+            ProposedPropertyService proposedPropertyService,
+            RelationService relationService,
             @Value("${archive.data-dir:./data}") String dataDir,
             @Value("${archive.extract.concurrency:2}") int concurrency,
             @Value("${archive.extract.rate-per-minute:60}") int ratePerMinute,
@@ -38,7 +42,7 @@ public class ExtractConfig {
             @Value("${archive.extract.queue-capacity:100000}") int queueCapacity) {
         QianxunExtractExpert qianxunExpert = new QianxunExtractExpert(qianxunClient);
         FallbackExtractExpert extractExpert = new FallbackExtractExpert(qianxunClient, llmProperties);
-        return ExtractService.open(
+        ExtractService extractService = ExtractService.open(
             ontologyService,
             archiveService,
             extractExpert,
@@ -51,5 +55,16 @@ public class ExtractConfig {
             ratePerMinute,
             maxRetries,
             queueCapacity);
+        extractService.attachProposedProperties(proposedPropertyService);
+        extractService.attachRelationService(relationService);
+        return extractService;
+    }
+
+    @Bean
+    public RelationService relationService(
+            HybridStore hybridStore,
+            ArchiveService archiveService,
+            OntologyService ontologyService) {
+        return RelationService.open(hybridStore, archiveService, ontologyService);
     }
 }

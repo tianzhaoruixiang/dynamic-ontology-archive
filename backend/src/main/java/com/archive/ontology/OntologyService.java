@@ -101,7 +101,8 @@ public class OntologyService {
         this.published = seed;
         this.schemaOrgRepaired = restoreSchemaOrgProperties(this.published)
             | ensureAllPropertiesMultiValued(this.published)
-            | ensurePersonListBasics(this.published);
+            | ensurePersonListBasics(this.published)
+            | ensureAnalysisCatalog(this.published);
         this.draft = copy(this.published);
         this.version = "1";
     }
@@ -200,6 +201,10 @@ public class OntologyService {
         return version;
     }
 
+    public synchronized AnalysisCatalog analysisCatalog() {
+        return AnalysisCatalog.defaults();
+    }
+
     public synchronized UiSchema uiSchema(String type) {
         requireType(type);
         Resource typeClass = published.createResource(SCHEMA_NS + type);
@@ -223,6 +228,46 @@ public class OntologyService {
             return range.getResource().getURI();
         }
         return "Union";
+    }
+
+    public synchronized boolean isPublishedProperty(String type, String iri) {
+        if (type == null || iri == null) {
+            return false;
+        }
+        return uiSchema(type).properties().stream().anyMatch(property -> iri.equals(property.iri()));
+    }
+
+    public synchronized String resolvePublishedSynonym(String name, String label) {
+        String local = localName(name == null ? "" : name.trim());
+        String canonical = schemaCanonicalName(local);
+        if (canonical != null) {
+            return SCHEMA_NS + canonical;
+        }
+        if (label != null && !label.isBlank()) {
+            for (String type : List.of("Person", "Organization")) {
+                for (UiProperty property : uiSchema(type).properties()) {
+                    if (label.trim().equals(property.label()) && property.iri().startsWith(SCHEMA_NS)) {
+                        return property.iri();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    public synchronized String ensureDraftProperty(
+            String type, String iri, String label, String valueType, boolean multiValued) {
+        requireType(type);
+        if (iri == null || iri.isBlank()) {
+            throw new IllegalArgumentException("property IRI is required");
+        }
+        Resource property = draft.getResource(iri);
+        Resource typeClass = draft.createResource(SCHEMA_NS + type);
+        if (isDeclaredProperty(draft, property) && appliesToType(draft, property, typeClass)) {
+            return iri;
+        }
+        addLocalProperty(type, iri, label, valueType, multiValued);
+        return iri;
     }
 
     public synchronized void addLocalProperty(
@@ -281,6 +326,17 @@ public class OntologyService {
         replaceLiteral(property, searchableProp, true);
     }
 
+    public synchronized void updateDraftProperty(String iri, Map<String, Object> patch) {
+        if (iri == null || iri.isBlank()) {
+            throw new IllegalArgumentException("property IRI is required");
+        }
+        Resource draftProperty = draft.getResource(iri);
+        if (!isDeclaredProperty(draft, draftProperty)) {
+            throw new IllegalArgumentException("draft property not found: " + iri);
+        }
+        updateDeclaredProperty(iri, patch);
+    }
+
     public synchronized void updateProperty(String iri, Map<String, Object> patch) {
         if (iri == null || iri.isBlank()) {
             throw new IllegalArgumentException("property IRI is required");
@@ -292,6 +348,14 @@ public class OntologyService {
         Resource publishedProperty = published.getResource(iri);
         if (!isDeclaredProperty(published, publishedProperty)) {
             throw new IllegalArgumentException("published property not found: " + iri);
+        }
+        updateDeclaredProperty(iri, patch);
+    }
+
+    private void updateDeclaredProperty(String iri, Map<String, Object> patch) {
+        Map<String, Object> values = patch == null ? Map.of() : patch;
+        if (values.containsKey("iri") && !iri.equals(String.valueOf(values.get("iri")))) {
+            throw new IllegalArgumentException("property IRI cannot be changed");
         }
         Resource property = draft.createResource(iri);
         for (Map.Entry<String, Object> entry : values.entrySet()) {
@@ -396,6 +460,10 @@ public class OntologyService {
 
     synchronized void mutateDraft(Consumer<Model> mutator) {
         mutator.accept(draft);
+    }
+
+    synchronized Model publishedModel() {
+        return copy(published);
     }
 
     private void validateDraft(Model model) {
@@ -613,6 +681,41 @@ public class OntologyService {
         }
     }
 
+    private static String schemaCanonicalName(String local) {
+        if (local == null || local.isBlank()) {
+            return null;
+        }
+        return switch (local.toLowerCase(Locale.ROOT)) {
+            case "personname", "orgname", "name" -> "name";
+            case "alternatename" -> "alternateName";
+            case "additionalname" -> "additionalName";
+            case "givenname" -> "givenName";
+            case "familyname" -> "familyName";
+            case "birthdate" -> "birthDate";
+            case "jobtitle" -> "jobTitle";
+            case "worksfor" -> "worksFor";
+            case "alumniof" -> "alumniOf";
+            case "knowsabout" -> "knowsAbout";
+            case "knowslanguage" -> "knowsLanguage";
+            case "sameas" -> "sameAs";
+            case "legalname" -> "legalName";
+            case "taxid" -> "taxID";
+            case "leicode" -> "leiCode";
+            case "legaladdress" -> "legalAddress";
+            case "foundingdate" -> "foundingDate";
+            case "dissolutiondate" -> "dissolutionDate";
+            case "parentorganization" -> "parentOrganization";
+            case "suborganization" -> "subOrganization";
+            case "areaserved" -> "areaServed";
+            case "email", "gender", "nationality", "telephone", "identifier", "affiliation",
+                    "address", "description", "image", "url", "award", "duns", "founder",
+                    "employee", "member", "alumni", "department", "location", "logo" -> local.toLowerCase(Locale.ROOT);
+            default -> SYNONYM_LOCAL_NAMES.contains(local.toLowerCase(Locale.ROOT))
+                ? local
+                : null;
+        };
+    }
+
     private static String localName(String iri) {
         int hash = iri.lastIndexOf('#');
         int slash = iri.lastIndexOf('/');
@@ -708,6 +811,37 @@ public class OntologyService {
             if (!booleanValue(property, multiValuedProp, false)) {
                 model.removeAll(property, multiValuedProp, null);
                 model.add(property, multiValuedProp, model.createTypedLiteral(true));
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private boolean ensureAnalysisCatalog(Model model) {
+        boolean changed = false;
+        Resource relationClass = model.createResource(ARCHIVE_NS + "PersonRelation");
+        Resource eventClass = model.createResource(ARCHIVE_NS + "CommunicationEvent");
+        if (!model.contains(relationClass, RDF.type, OWL.Class)) {
+            model.add(relationClass, RDF.type, OWL.Class);
+            changed = true;
+        }
+        if (!model.contains(eventClass, RDF.type, OWL.Class)) {
+            model.add(eventClass, RDF.type, OWL.Class);
+            changed = true;
+        }
+        for (AnalysisCatalog.Term term : AnalysisCatalog.defaults().relationTypes()) {
+            Resource node = model.createResource(ARCHIVE_NS + term.code());
+            if (!model.contains(node, RDF.type, relationClass)) {
+                model.add(node, RDF.type, relationClass);
+                model.add(node, RDFS.label, term.label());
+                changed = true;
+            }
+        }
+        for (AnalysisCatalog.Term term : AnalysisCatalog.defaults().communicationChannels()) {
+            Resource node = model.createResource(ARCHIVE_NS + term.code());
+            if (!model.contains(node, RDF.type, eventClass)) {
+                model.add(node, RDF.type, eventClass);
+                model.add(node, RDFS.label, term.label());
                 changed = true;
             }
         }

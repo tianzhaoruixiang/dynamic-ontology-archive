@@ -526,3 +526,17 @@ schema:logo a owl:DatatypeProperty ;
     archive:showInDetail true ;
     archive:showInList false ;
     archive:searchable false .
+
+archive:PersonRelation a owl:Class .
+archive:CommunicationEvent a owl:Class .
+
+archive:family a archive:PersonRelation ; rdfs:label "亲属" .
+archive:colleague a archive:PersonRelation ; rdfs:label "同事" .
+archive:classmate a archive:PersonRelation ; rdfs:label "同学" .
+archive:superior a archive:PersonRelation ; rdfs:label "上下级" .
+archive:associate a archive:PersonRelation ; rdfs:label "其他关联" .
+
+archive:call a archive:CommunicationEvent ; rdfs:label "通话" .
+archive:sms a archive:CommunicationEvent ; rdfs:label "短信" .
+archive:email a archive:CommunicationEvent ; rdfs:label "邮件" .
+archive:im a archive:CommunicationEvent ; rdfs:label "即时通讯" .

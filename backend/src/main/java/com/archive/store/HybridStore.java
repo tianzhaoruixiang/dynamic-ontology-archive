@@ -28,7 +28,10 @@ public final class HybridStore implements AutoCloseable {
         "archive_tagging_run",
         "archive_audit",
         "archive_tag",
+        "archive_communication_event",
         "archive_subject",
+        "archive_ontology_proposal",
+        "archive_pending_fact",
         "archive_schema_migration"
     );
 

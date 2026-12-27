@@ -122,3 +122,49 @@ CREATE TABLE IF NOT EXISTS archive_schema_migration (
   id TEXT PRIMARY KEY,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS archive_ontology_proposal (
+  iri TEXT PRIMARY KEY,
+  subject_type TEXT NOT NULL,
+  proposed_name TEXT NOT NULL,
+  label TEXT NOT NULL,
+  value_type TEXT NOT NULL,
+  multi_valued BOOLEAN NOT NULL,
+  status TEXT NOT NULL,
+  evidence TEXT,
+  reject_reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS archive_pending_fact (
+  id TEXT PRIMARY KEY,
+  subject_iri TEXT NOT NULL,
+  property_iri TEXT NOT NULL,
+  value_json TEXT NOT NULL,
+  confidence DOUBLE PRECISION NOT NULL,
+  evidence TEXT,
+  layer TEXT NOT NULL,
+  owner_user_id BIGINT,
+  source_batch_id TEXT,
+  status TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS archive_communication_event (
+  id TEXT PRIMARY KEY,
+  subject_iri TEXT NOT NULL,
+  peer_iri TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  occurred_at TIMESTAMPTZ NOT NULL,
+  direction TEXT NOT NULL,
+  duration_seconds INTEGER,
+  size INTEGER,
+  layer TEXT NOT NULL,
+  owner_user_id BIGINT,
+  confidence DOUBLE PRECISION NOT NULL,
+  source_batch_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_communication_subject
+  ON archive_communication_event (subject_iri, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_communication_peer
+  ON archive_communication_event (peer_iri, occurred_at DESC);

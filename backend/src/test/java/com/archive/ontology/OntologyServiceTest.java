@@ -1,10 +1,15 @@
 package com.archive.ontology;
 
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.OWL;
+import org.apache.jena.vocabulary.RDF;
+import org.apache.jena.vocabulary.RDFS;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -389,12 +394,100 @@ class OntologyServiceTest {
         assertEquals("职位", property(service.uiSchema("Person"), "https://schema.org/jobTitle").label());
     }
 
+    @Test
+    void publishedOntologyExposesFixedRelationTypesAndChannels() {
+        OntologyService service = hybrid.ontology;
+        AnalysisCatalog catalog = service.analysisCatalog();
+        assertEquals(
+            List.of("family", "colleague", "classmate", "superior", "associate"),
+            catalog.relationTypes().stream().map(AnalysisCatalog.Term::code).toList());
+        assertEquals(
+            List.of("call", "sms", "email", "im"),
+            catalog.communicationChannels().stream().map(AnalysisCatalog.Term::code).toList());
+        assertTrue(catalog.relationTypes().stream()
+            .anyMatch(term -> "superior".equals(term.code()) && term.directed()));
+        assertTrue(service.uiSchema("Person").properties().stream()
+            .noneMatch(property -> property.iri().contains("PersonRelation")));
+    }
+
+    @Test
+    void existingPublishedOntologyWithoutCatalogIsRepairedOnOpen() {
+        hybrid.ontology.resetToDefaultPublished();
+        String version = hybrid.ontology.publishedVersion();
+        String graph = "https://archive.local/graph/ontology/" + version;
+        hybrid.store.dataset().executeWrite(() -> stripAnalysisCatalog(
+            hybrid.store.dataset().getNamedModel(graph)));
+        hybrid.store.dataset().executeRead(() -> {
+            Model stripped = hybrid.store.dataset().getNamedModel(graph);
+            assertFalse(stripped.contains(
+                stripped.createResource(OntologyService.ARCHIVE_NS + "PersonRelation"),
+                RDF.type, OWL.Class));
+            assertFalse(stripped.contains(
+                stripped.createResource(OntologyService.ARCHIVE_NS + "family"),
+                RDF.type, stripped.createResource(OntologyService.ARCHIVE_NS + "PersonRelation")));
+        });
+
+        OntologyService reopened = OntologyService.open(hybrid.store);
+        Model published = reopened.publishedModel();
+        assertAnalysisCatalogPresent(published);
+        assertEquals(
+            List.of("family", "colleague", "classmate", "superior", "associate"),
+            reopened.analysisCatalog().relationTypes().stream().map(AnalysisCatalog.Term::code).toList());
+        assertEquals(
+            List.of("call", "sms", "email", "im"),
+            reopened.analysisCatalog().communicationChannels().stream().map(AnalysisCatalog.Term::code).toList());
+    }
+
+    private static void stripAnalysisCatalog(Model model) {
+        for (String localName : ANALYSIS_CATALOG_LOCAL_NAMES) {
+            Resource node = model.createResource(OntologyService.ARCHIVE_NS + localName);
+            model.removeAll(node, null, null);
+            model.removeAll(null, null, node);
+        }
+    }
+
+    private static void assertAnalysisCatalogPresent(Model model) {
+        Resource relationClass = model.createResource(OntologyService.ARCHIVE_NS + "PersonRelation");
+        Resource eventClass = model.createResource(OntologyService.ARCHIVE_NS + "CommunicationEvent");
+        assertTrue(model.contains(relationClass, RDF.type, OWL.Class));
+        assertTrue(model.contains(eventClass, RDF.type, OWL.Class));
+        assertCatalogTerm(model, relationClass, "family", "亲属");
+        assertCatalogTerm(model, relationClass, "colleague", "同事");
+        assertCatalogTerm(model, relationClass, "classmate", "同学");
+        assertCatalogTerm(model, relationClass, "superior", "上下级");
+        assertCatalogTerm(model, relationClass, "associate", "其他关联");
+        assertCatalogTerm(model, eventClass, "call", "通话");
+        assertCatalogTerm(model, eventClass, "sms", "短信");
+        assertCatalogTerm(model, eventClass, "email", "邮件");
+        assertCatalogTerm(model, eventClass, "im", "即时通讯");
+    }
+
+    private static void assertCatalogTerm(Model model, Resource type, String code, String label) {
+        Resource node = model.createResource(OntologyService.ARCHIVE_NS + code);
+        assertTrue(model.contains(node, RDF.type, type), code);
+        assertTrue(model.contains(node, RDFS.label, label), code + " label");
+    }
+
     private static UiProperty property(UiSchema schema, String iri) {
         return schema.properties().stream()
             .filter(p -> p.iri().equals(iri))
             .findFirst()
             .orElseThrow(() -> new AssertionError("missing " + iri));
     }
+
+    private static final String[] ANALYSIS_CATALOG_LOCAL_NAMES = {
+        "PersonRelation",
+        "CommunicationEvent",
+        "family",
+        "colleague",
+        "classmate",
+        "superior",
+        "associate",
+        "call",
+        "sms",
+        "email",
+        "im"
+    };
 
     private static final String[] PERSON_PROPERTY_IRIS = {
         "https://schema.org/name",

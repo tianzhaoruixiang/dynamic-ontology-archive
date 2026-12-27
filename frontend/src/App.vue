@@ -2,7 +2,7 @@
   <a-config-provider :theme="theme">
   <router-view v-if="!session || route.name === 'login'" />
   <div v-else class="app-shell">
-    <aside class="app-sidebar">
+    <header class="app-header">
       <div class="brand-lockup">
         <div class="brand-mark">衡</div>
         <div>
@@ -10,12 +10,11 @@
           <div class="brand-sub">人物与机构动态本体</div>
         </div>
       </div>
-      <nav class="nav-group">
-        <div class="nav-label">档案</div>
+      <nav class="nav-group" aria-label="一级导航">
         <router-link class="nav-link" :class="{ active: selected === 'persons' }" to="/persons">人物档案</router-link>
         <router-link class="nav-link" :class="{ active: selected === 'orgs' }" to="/orgs">机构档案</router-link>
       </nav>
-    </aside>
+    </header>
     <div class="app-main">
       <header class="app-topbar">
         <div class="topbar-search">

@@ -34,6 +34,11 @@
       </template>
     </a-table>
     </section>
+    <section class="home-panel" style="margin-bottom: 16px">
+    <h2>待发布事实</h2>
+    <p>清单外属性的达标值在本体发布前只在审核和本体管理中可见。发布后会自动转成正式档案字段。</p>
+    <a-table :columns="pendingColumns" :data-source="pendingFacts" :loading="loading" :pagination="false" row-key="id" size="small" />
+    </section>
     </template>
 
     <template v-if="canTags">
@@ -72,6 +77,7 @@ import {
   approveExtractReview,
   approveTagReview,
   listExtractReviews,
+  listPendingFacts,
   listTagReviews,
   rejectExtractReview,
   rejectTagReview,
@@ -79,6 +85,7 @@ import {
   requestReviewAssist,
   runTaggingNow,
   type ExtractReview,
+  type PendingFact,
   type ReviewAssistSuggestion,
   type TagReview
 } from '../api/archive'
@@ -86,6 +93,7 @@ import { canReviewExtract, canReviewTags, canRunAgents } from '../auth/access'
 
 const router = useRouter()
 const reviews = ref<ExtractReview[]>([])
+const pendingFacts = ref<PendingFact[]>([])
 const tagReviews = ref<TagReview[]>([])
 const canExtract = ref(false)
 const canTags = ref(false)
@@ -106,6 +114,14 @@ const columns = [
   { title: '候选', key: 'candidate' },
   { title: '辅助建议', key: 'assist' },
   { title: '操作', key: 'actions' }
+]
+
+const pendingColumns = [
+  { title: '主体', dataIndex: 'subjectIri', key: 'subjectIri' },
+  { title: '属性', dataIndex: 'propertyIri', key: 'propertyIri' },
+  { title: '值', dataIndex: 'value', key: 'value' },
+  { title: '层', dataIndex: 'layer', key: 'layer' },
+  { title: '置信度', dataIndex: 'confidence', key: 'confidence' }
 ]
 
 const tagColumns = [
@@ -130,6 +146,8 @@ async function load() {
     canTags.value = canReviewTags(me)
     canRun.value = canRunAgents(me)
     reviews.value = canExtract.value ? await listExtractReviews() : []
+    const facts = canExtract.value ? await listPendingFacts() : []
+    pendingFacts.value = Array.isArray(facts) ? facts : []
     tagReviews.value = canTags.value ? await listTagReviews() : []
   } catch (ex) {
     handleError(ex)

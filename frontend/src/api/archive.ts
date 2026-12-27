@@ -235,9 +235,56 @@ export function addOntologyProperty(body: {
   })
 }
 
-export function publishOntology(): Promise<{ published: boolean }> {
-  return request<{ published: boolean }>('/api/ontology/publish', {
+export function publishOntology(): Promise<{ published: boolean; promoted?: number }> {
+  return request<{ published: boolean; promoted?: number }>('/api/ontology/publish', {
     method: 'POST'
+  })
+}
+
+export type OntologyProposal = {
+  iri: string
+  subjectType: string
+  proposedName: string
+  label: string
+  valueType: string
+  multiValued: boolean
+  status: string
+  evidence?: string
+  rejectReason?: string
+}
+
+export type PendingFact = {
+  id: string
+  subjectIri: string
+  propertyIri: string
+  value: unknown
+  confidence: number
+  evidence?: string
+  layer: string
+  ownerUserId?: number
+  sourceBatchId?: string
+  status: string
+}
+
+export function listOntologyProposals(): Promise<OntologyProposal[]> {
+  return request<OntologyProposal[]>('/api/ontology/proposals')
+}
+
+export function listPendingFacts(): Promise<PendingFact[]> {
+  return request<PendingFact[]>('/api/ontology/pending-facts')
+}
+
+export function rejectOntologyProposal(iri: string, reason: string): Promise<OntologyProposal> {
+  return request<OntologyProposal>('/api/ontology/proposals/reject', {
+    method: 'POST',
+    body: JSON.stringify({ iri, reason })
+  })
+}
+
+export function updateOntologyProposal(iri: string, label: string, valueType: string): Promise<OntologyProposal> {
+  return request<OntologyProposal>('/api/ontology/proposals/update', {
+    method: 'POST',
+    body: JSON.stringify({ iri, label, valueType })
   })
 }
 

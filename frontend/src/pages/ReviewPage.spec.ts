@@ -38,6 +38,9 @@ test('review page can request assist suggestions without approving', async () =>
         message: 'success'
       }), { status: 200 })
     }
+    if (url.includes('/api/ontology/pending-facts')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
     if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
       return new Response(JSON.stringify({
         code: 0,
@@ -105,6 +108,9 @@ test('review page shows tagging expert failure', async () => {
         },
         message: 'success'
       }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/pending-facts')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
     if (url.includes('/api/extract/reviews')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })

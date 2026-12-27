@@ -32,6 +32,9 @@ public class QianxunExtractExpert implements ExtractExpert {
             prompt.put("task", "extract-person-organization");
             prompt.put("sourceKind", call.sourceKind());
             prompt.put("properties", call.properties());
+            prompt.put("relationTypes", call.relationTypes() == null ? List.of() : call.relationTypes());
+            prompt.put("communicationChannels",
+                call.communicationChannels() == null ? List.of() : call.communicationChannels());
             if ("unstructured".equals(call.sourceKind())) {
                 prompt.put("fileId", call.fileId());
                 prompt.put("fileName", call.fileName());
@@ -39,7 +42,7 @@ public class QianxunExtractExpert implements ExtractExpert {
             } else {
                 prompt.put("records", mapper.readValue(call.payload() == null ? "[]" : call.payload(), Object.class));
             }
-            prompt.put("output", "Return JSON with persons, organizations, relations, unaligned.");
+            prompt.put("output", "Return JSON with persons, organizations, relations, personRelations, communications, unaligned. proposedProperties is optional. You may propose properties outside the published list.");
             return client.chat(call.userId(), profile, mapper.writeValueAsString(prompt));
         } catch (ExtractExpertException ex) {
             throw ex;

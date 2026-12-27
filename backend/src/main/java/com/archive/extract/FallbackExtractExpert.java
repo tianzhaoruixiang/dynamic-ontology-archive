@@ -78,14 +78,19 @@ public class FallbackExtractExpert implements ExtractExpert {
             prompt.put("task", "extract-person-organization");
             prompt.put("sourceKind", "structured");
             prompt.put("properties", call.properties());
+            prompt.put("relationTypes", call.relationTypes() == null ? List.of() : call.relationTypes());
+            prompt.put("communicationChannels",
+                call.communicationChannels() == null ? List.of() : call.communicationChannels());
             prompt.put("records", mapper.readValue(call.payload() == null ? "[]" : call.payload(), Object.class));
             prompt.put("output", """
-                只返回 JSON 对象，字段必须是 persons、organizations、relations、unaligned。
+                只返回 JSON 对象，字段必须是 persons、organizations、relations、personRelations、communications、unaligned。proposedProperties 可选。
                 persons 和 organizations 的每个元素必须是实体对象，属性放在 properties 数组里，不要把属性直接放进 persons 或 organizations。
-                properties 每项包含 iri、value、confidence、evidence，iri 必须来自给定属性列表。
+                properties 每项包含 iri、value、confidence、evidence。已知属性的 iri 来自给定属性列表；清单外属性可以自造名称，并在 proposedProperties 中给出 name、label、type、valueType、multiValued、evidence。
                 relations 每项包含 personIndex、organizationIndex、property、confidence，下标从 0 开始，property 使用关系属性 iri，例如 https://schema.org/worksFor。
+                personRelations 每项包含 fromPersonIndex、toPersonIndex、fromIdentity、toIdentity、type、confidence、evidence。type 必须来自 relationTypes。身份对象可含 identifier、email、telephone。
+                communications 每项包含 subjectPersonIndex、peerPersonIndex、subjectIdentity、peerIdentity、channel、occurredAt、direction、durationSeconds、size、confidence、evidence。channel 必须来自 communicationChannels。
                 只输出有值的属性。已经对齐的字段不要再放进 unaligned。
-                示例：{"persons":[{"properties":[{"iri":"https://schema.org/name","value":"张三","confidence":0.96,"evidence":"姓名"}]}],"organizations":[],"relations":[],"unaligned":[]}
+                示例：{"persons":[{"properties":[{"iri":"https://schema.org/name","value":"张三","confidence":0.96,"evidence":"姓名"}]}],"organizations":[],"relations":[],"personRelations":[],"communications":[],"unaligned":[]}
                 """);
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("model", llmProperties.getModel());
@@ -127,7 +132,12 @@ public class FallbackExtractExpert implements ExtractExpert {
             normalized.set("persons", persons);
             normalized.set("organizations", organizations);
             normalized.set("relations", normalizeRelations(root.get("relations"), persons, organizations));
+            normalized.set("personRelations", copyArray(root.get("personRelations")));
+            normalized.set("communications", copyArray(root.get("communications")));
             normalized.set("unaligned", normalizeUnaligned(root.get("unaligned")));
+            if (root.has("proposedProperties")) {
+                normalized.set("proposedProperties", copyArray(root.get("proposedProperties")));
+            }
             return mapper.writeValueAsString(normalized);
         } catch (ExtractExpertException ex) {
             throw ex;
@@ -254,6 +264,10 @@ public class FallbackExtractExpert implements ExtractExpert {
     }
 
     private ArrayNode normalizeUnaligned(JsonNode node) {
+        return copyArray(node);
+    }
+
+    private ArrayNode copyArray(JsonNode node) {
         ArrayNode items = mapper.createArrayNode();
         if (node != null && node.isArray()) {
             items.addAll((ArrayNode) node);

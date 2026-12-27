@@ -46,6 +46,16 @@ class OntologyPermissionTest extends HybridSpringSupport {
     }
 
     @Test
+    void nonAdminWithoutOntologyManageCannotListProposals() throws Exception {
+        mvc.perform(get("/api/ontology/proposals")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value(403));
+    }
+
+    @Test
     void nonAdminWithoutOntologyManageCannotPublish() throws Exception {
         mvc.perform(post("/api/ontology/publish")
                 .header("tgt", "mock-tgt-zhangsan")

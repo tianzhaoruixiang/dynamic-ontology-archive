@@ -156,6 +156,25 @@ class OntologyControllerTest extends HybridSpringSupport {
     }
 
     @Test
+    void adminCanListExtractProposalsAndPendingFacts() throws Exception {
+        mvc.perform(get("/api/ontology/proposals")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data").isArray());
+
+        mvc.perform(get("/api/ontology/pending-facts")
+                .header("tgt", "mock-tgt-admin")
+                .header("userId", "1")
+                .header("loginName", "admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data").isArray());
+    }
+
+    @Test
     void objectOptionsComeFromExistingSubjects() throws Exception {
         mvc.perform(post("/api/orgs")
                 .header("tgt", "mock-tgt-admin")

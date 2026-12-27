@@ -2,6 +2,7 @@ package com.archive.web;
 
 import com.archive.archive.ArchiveService;
 import com.archive.ontology.OntologyService;
+import com.archive.ontology.ProposedPropertyService;
 import com.archive.ontology.UiSchema;
 import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
@@ -23,10 +24,15 @@ import java.util.Map;
 public class OntologyController {
     private final OntologyService ontologyService;
     private final ArchiveService archiveService;
+    private final ProposedPropertyService proposedPropertyService;
 
-    public OntologyController(OntologyService ontologyService, ArchiveService archiveService) {
+    public OntologyController(
+            OntologyService ontologyService,
+            ArchiveService archiveService,
+            ProposedPropertyService proposedPropertyService) {
         this.ontologyService = ontologyService;
         this.archiveService = archiveService;
+        this.proposedPropertyService = proposedPropertyService;
     }
 
     @GetMapping("/schema")
@@ -70,11 +76,51 @@ public class OntologyController {
         return envelope(Map.of("iri", iri == null ? "" : iri, "deprecated", true));
     }
 
+    @GetMapping("/proposals")
+    @RequirePermission("ontology:manage")
+    public Map<String, Object> proposals() {
+        return envelope(proposedPropertyService.listProposals());
+    }
+
+    @GetMapping("/pending-facts")
+    @RequirePermission(anyOf = {"ontology:manage", "extract:review"})
+    public Map<String, Object> pendingFacts() {
+        return envelope(proposedPropertyService.listPendingFacts());
+    }
+
+    @PostMapping("/proposals/reject")
+    @RequirePermission("ontology:manage")
+    public Map<String, Object> rejectProposal(@RequestBody Map<String, Object> body) {
+        Object iriValue = body == null ? null : body.get("iri");
+        Object reasonValue = body == null ? null : body.get("reason");
+        String iri = iriValue == null ? null : String.valueOf(iriValue);
+        String reason = reasonValue == null ? null : String.valueOf(reasonValue);
+        return envelope(proposedPropertyService.rejectProposal(iri, reason));
+    }
+
+    @PostMapping("/proposals/update")
+    @RequirePermission("ontology:manage")
+    public Map<String, Object> updateProposal(@RequestBody Map<String, Object> body) {
+        Object iriValue = body == null ? null : body.get("iri");
+        Object labelValue = body == null ? null : body.get("label");
+        Object valueTypeValue = body == null ? null : body.get("valueType");
+        String iri = iriValue == null ? null : String.valueOf(iriValue);
+        String label = labelValue == null ? null : String.valueOf(labelValue);
+        String valueType = valueTypeValue == null ? null : String.valueOf(valueTypeValue);
+        return envelope(proposedPropertyService.updateProposal(iri, label, valueType));
+    }
+
     @PostMapping("/publish")
     @RequirePermission("ontology:manage")
     public Map<String, Object> publish() {
-        ontologyService.publish();
-        return envelope(Map.of("published", true));
+        try {
+            ontologyService.publish();
+        } catch (RuntimeException ex) {
+            proposedPropertyService.restoreDraftProperties();
+            throw ex;
+        }
+        int promoted = proposedPropertyService.promotePublishedFacts();
+        return envelope(Map.of("published", true, "promoted", promoted));
     }
 
     private static Map<String, Object> envelope(Object data) {
