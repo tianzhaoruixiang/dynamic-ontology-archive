@@ -413,6 +413,20 @@ class ArchiveServiceTest {
     private static final String REPORT = "https://archive.local/ontology/archive#researchReport";
 
     @Test
+    void organizationChartNodesAreStoredAsRecords() {
+        ArchiveService service = hybrid.archives;
+        String iri = service.create("Organization", Map.of("https://schema.org/name", "劳动党"), zhangsan);
+        String chart = "https://archive.local/ontology/archive#orgChartNode";
+        service.putPublic(iri, Map.of(chart, List.of(
+            Map.of("name", "金正恩", "role", "总书记", "level", 1, "order", 1, "emphasis", true)
+        )), zhangsan);
+        ArchiveView view = service.getVisible(iri, zhangsan);
+        assertEquals("金正恩", ((Map<?, ?>) view.publicValues().get(chart)).get("name"));
+        assertThrows(IllegalArgumentException.class, () -> service.putPublic(
+            iri, Map.of(chart, List.of(Map.of("role", "缺名称", "level", 1))), zhangsan));
+    }
+
+    @Test
     void recordsAreStoredPerLayer() {
         ArchiveService service = hybrid.archives;
         String iri = service.create("Person", Map.of("https://schema.org/name", "赵六"), zhangsan);

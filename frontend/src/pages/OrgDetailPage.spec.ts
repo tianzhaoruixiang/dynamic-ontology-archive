@@ -1,6 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import SchemaForm from '../components/SchemaForm.vue'
 import ArchiveDetailPage from './ArchiveDetailPage.vue'
 
 const NAME = 'https://schema.org/name'
@@ -9,81 +8,63 @@ const SECOND = 'https://archive.local/id/org/2'
 
 async function mountOrg() {
   localStorage.setItem('archive.session', JSON.stringify({ userId: '1', loginName: 'admin', tgt: 't' }))
-  const names: Record<string, unknown> = { [FIRST]: '机构一', [SECOND]: '机构二' }
-  const writes: { iri: string; body: Record<string, unknown> }[] = []
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
     const url = String(input)
     let data: unknown = []
     if (url.includes('/api/ontology/schema')) {
-      data = {
-        type: 'Organization', version: '1',
-        properties: [{
-          iri: NAME, name: 'name', label: '名称', valueType: 'string', multiValued: false, required: true,
-          deprecated: false, group: '', order: 1, showInDetail: true, showInList: true, searchable: true
-        }]
-      }
-    } else if (url.includes('/api/ontology/options')) data = {}
-    else if (url.includes('/api/me')) {
+      data = { type: 'Organization', version: '1', properties: [] }
+    } else if (url.includes('/api/ontology/options') || url.includes('/api/tags') || url.includes('/tags')) {
+      data = url.includes('tags') ? [] : {}
+    } else if (url.includes('/api/me')) {
       data = { userId: 1, loginName: 'admin', trueName: '', departmentId: 1, roles: ['ADMIN'], permissions: [] }
-    } else if (url.includes('/api/archives/') && !url.includes('/tags')) {
-      const iri = decodeURIComponent(url.split('/api/archives/')[1])
-      if (init?.method === 'PUT') {
-        const body = JSON.parse(String(init.body))
-        writes.push({ iri, body })
-        names[iri] = body[NAME]
+    } else if (url.includes('/api/search') && url.includes('type=Organization')) {
+      data = {
+        items: [
+          { iri: FIRST, type: 'Organization', displayName: '机构一', publicValues: { [NAME]: '机构一' } },
+          { iri: SECOND, type: 'Organization', displayName: '机构二', publicValues: { [NAME]: '机构二' } }
+        ],
+        total: 2,
+        page: 1,
+        size: 100
       }
-      data = { iri, type: 'Organization', publicValues: { [NAME]: names[iri] }, privateValues: {} }
+    } else if (url.includes('/api/search')) {
+      data = { items: [], total: 0, page: 1, size: 100 }
+    } else if (url.includes('/api/archives/')) {
+      const iri = decodeURIComponent(url.split('/api/archives/')[1])
+      data = { iri, type: 'Organization', publicValues: { [NAME]: iri === FIRST ? '机构一' : '机构二' }, privateValues: {} }
     }
     return new Response(JSON.stringify({ code: 0, data }), { status: 200 })
   }))
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/:rest(.*)', component: { template: '<div />' } }]
+    routes: [
+      { path: '/archives/:iri(.*)', component: ArchiveDetailPage, props: true },
+      { path: '/orgs', component: { template: '<div />' } }
+    ]
   })
+  await router.push('/archives/' + encodeURIComponent(FIRST))
+  await router.isReady()
   const wrapper = mount(ArchiveDetailPage, {
     props: { iri: encodeURIComponent(FIRST) },
     global: { plugins: [router] }
   })
-  const loadingText = wrapper.text()
   await flushPromises()
-  const button = (text: string) => wrapper.findAll('button').find((item) => item.text() === text)
-  const publicForm = () => wrapper.findAllComponents(SchemaForm)[0]
-  return { wrapper, writes, button, publicForm, loadingText, router }
+  return { wrapper, router }
 }
 
-test('organization wording is used before and after loading', async () => {
-  const { wrapper, loadingText, button, router } = await mountOrg()
-  expect(loadingText).toContain('机构卷宗 · 公开事实与私有补充按层展示')
-  expect(loadingText).not.toContain('人物')
-  expect(wrapper.find('.page-lead').text()).toBe('机构卷宗 · 公开事实与私有补充按层展示')
-  expect(wrapper.find('.dossier-side .muted').text()).toBe('组织机构')
-  await button('返回列表')!.trigger('click')
-  await flushPromises()
-  expect(router.currentRoute.value.path).toBe('/orgs')
+test('organization detail uses the prototype structure layout', async () => {
+  const { wrapper } = await mountOrg()
+  expect(wrapper.text()).toContain('按机构类型')
+  expect(wrapper.text()).toContain('权力金字塔')
+  expect(wrapper.text()).toContain('关键人物')
+  expect(wrapper.find('h1').text()).toBe('机构一')
+  expect(wrapper.text()).not.toContain('关系图谱')
+  expect(wrapper.text()).not.toContain('通联行为')
 })
 
-test('saving the public layer leaves edit mode and shows the saved value', async () => {
-  const { wrapper, writes, button, publicForm } = await mountOrg()
-  await button('编辑公开层')!.trigger('click')
-  publicForm().vm.$emit('update:values', { [NAME]: ['新名称'] })
-  await button('保存公开层')!.trigger('click')
-  await flushPromises()
-  expect(writes).toEqual([{ iri: FIRST, body: { [NAME]: ['新名称'] } }])
-  expect(button('保存公开层')).toBeUndefined()
-  expect(button('编辑公开层')).toBeTruthy()
-  expect(wrapper.find('h2').text()).toBe('新名称')
-})
-
-test('switching to another organization resets edit mode and draft', async () => {
-  const { wrapper, writes, button, publicForm } = await mountOrg()
-  await button('编辑公开层')!.trigger('click')
-  publicForm().vm.$emit('update:values', { [NAME]: ['未保存的草稿'] })
+test('switching to another organization reloads the structure view', async () => {
+  const { wrapper } = await mountOrg()
   await wrapper.setProps({ iri: encodeURIComponent(SECOND) })
   await flushPromises()
-  expect(wrapper.find('h2').text()).toBe('机构二')
-  expect(button('保存公开层')).toBeUndefined()
-  await button('编辑公开层')!.trigger('click')
-  await button('保存公开层')!.trigger('click')
-  await flushPromises()
-  expect(writes).toEqual([{ iri: SECOND, body: { [NAME]: ['机构二'] } }])
+  expect(wrapper.find('h1').text()).toBe('机构二')
 })

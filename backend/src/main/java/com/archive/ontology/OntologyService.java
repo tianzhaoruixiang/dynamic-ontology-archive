@@ -52,6 +52,7 @@ public class OntologyService {
     public static final String ARCHIVE_NS = "https://archive.local/ontology/archive#";
     private static final String DEFAULT_RESOURCE = "ontology/schemaorg-core.ttl";
     private static final String DOSSIER_RESOURCE = "ontology/person-dossier.ttl";
+    private static final String ORG_STRUCTURE_RESOURCE = "ontology/org-structure.ttl";
     private static final String RECORD = "record";
 
     private static final Set<String> ALLOWED_TYPES = Set.of("Person", "Organization");
@@ -818,15 +819,20 @@ public class OntologyService {
 
     // 已声明的属性一律不动，保留管理员改过的标签、顺序和显示开关。
     private boolean ensurePersonDossier(Model model) {
-        Model dossier = readResource(DOSSIER_RESOURCE);
+        return mergePublishedResource(model, DOSSIER_RESOURCE)
+            | mergePublishedResource(model, ORG_STRUCTURE_RESOURCE);
+    }
+
+    private boolean mergePublishedResource(Model model, String resource) {
+        Model extra = readResource(resource);
         boolean changed = false;
-        for (Resource annotation : dossier.listSubjectsWithProperty(RDF.type, OWL.AnnotationProperty).toList()) {
+        for (Resource annotation : extra.listSubjectsWithProperty(RDF.type, OWL.AnnotationProperty).toList()) {
             if (!model.contains(annotation, RDF.type, OWL.AnnotationProperty)) {
                 model.add(annotation, RDF.type, OWL.AnnotationProperty);
                 changed = true;
             }
         }
-        for (Resource property : propertiesOf(dossier)) {
+        for (Resource property : propertiesOf(extra)) {
             Resource existing = model.getResource(property.getURI());
             if (isDeclaredProperty(model, existing)) {
                 warnIfIncompatible(model, existing, property);
@@ -842,9 +848,14 @@ public class OntologyService {
         String existingType = stringValue(existing, valueTypeProp, inferValueType(existing));
         String expectedType = stringValue(expected, valueTypeProp, inferValueType(expected));
         boolean appliesToPerson = appliesToType(model, existing, model.getResource(SCHEMA_NS + "Person"));
-        if (!expectedType.equals(existingType) || !appliesToPerson) {
-            log.warn("人物本体属性 {} 已有不同定义，未合并：值类型为 {}（应为 {}），适用于人物：{}",
-                existing.getURI(), existingType, expectedType, appliesToPerson ? "是" : "否");
+        boolean appliesToOrganization = appliesToType(model, existing, model.getResource(SCHEMA_NS + "Organization"));
+        boolean expectedPerson = appliesToType(model, expected, model.getResource(SCHEMA_NS + "Person"));
+        boolean expectedOrganization = appliesToType(model, expected, model.getResource(SCHEMA_NS + "Organization"));
+        boolean appliesMatch = (!expectedPerson || appliesToPerson) && (!expectedOrganization || appliesToOrganization);
+        if (!expectedType.equals(existingType) || !appliesMatch) {
+            log.warn("本体属性 {} 已有不同定义，未合并：值类型为 {}（应为 {}），适用于人物：{}，适用于机构：{}",
+                existing.getURI(), existingType, expectedType,
+                appliesToPerson ? "是" : "否", appliesToOrganization ? "是" : "否");
         }
     }
 

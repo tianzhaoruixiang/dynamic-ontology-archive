@@ -460,8 +460,31 @@ class OntologyServiceTest {
         assertEquals("其他工作抓手",
             property(person, OntologyService.ARCHIVE_NS + "otherWorkLeverage").label());
         assertTrue(hybrid.ontology.uiSchema("Organization").properties().stream()
-            .noneMatch(item -> "record".equals(item.valueType())));
+            .noneMatch(item -> item.iri().endsWith("educationExperience")
+                || item.iri().endsWith("workExperience")
+                || item.iri().endsWith("researchReport")));
+        UiProperty chart = property(hybrid.ontology.uiSchema("Organization"),
+            OntologyService.ARCHIVE_NS + "orgChartNode");
+        assertEquals("record", chart.valueType());
+        assertEquals("权力金字塔", chart.label());
+        assertEquals(
+            List.of("name", "role", "level", "order", "emphasis"),
+            chart.recordFields().stream().map(RecordField::name).toList());
         assertEquals("显示名", property(hybrid.ontology.uiSchema("Organization"), "https://schema.org/name").label());
+    }
+
+    @Test
+    void organizationSchemaExposesStructurePropertiesAndPersonDoesNot() {
+        UiSchema organization = hybrid.ontology.uiSchema("Organization");
+        assertEquals("机构类型", property(organization, OntologyService.ARCHIVE_NS + "organizationType").label());
+        assertEquals("结构说明", property(organization, OntologyService.ARCHIVE_NS + "structureSubtitle").label());
+        assertEquals("依据", property(organization, OntologyService.ARCHIVE_NS + "structureBasis").label());
+        assertTrue(property(organization, OntologyService.ARCHIVE_NS + "organizationType").searchable());
+        assertTrue(hybrid.ontology.uiSchema("Person").properties().stream()
+            .noneMatch(item -> item.iri().endsWith("organizationType")
+                || item.iri().endsWith("structureSubtitle")
+                || item.iri().endsWith("structureBasis")
+                || item.iri().endsWith("orgChartNode")));
     }
 
     @Test
@@ -709,6 +732,10 @@ class OntologyServiceTest {
         "https://schema.org/url",
         "https://schema.org/sameAs",
         "https://schema.org/award",
-        "https://schema.org/knowsAbout"
+        "https://schema.org/knowsAbout",
+        "https://archive.local/ontology/archive#organizationType",
+        "https://archive.local/ontology/archive#structureSubtitle",
+        "https://archive.local/ontology/archive#structureBasis",
+        "https://archive.local/ontology/archive#orgChartNode"
     };
 }

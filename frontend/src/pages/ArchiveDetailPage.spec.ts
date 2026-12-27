@@ -105,6 +105,13 @@ test('archive detail refetches schema when ontology version is behind archive da
     if (url.includes('/api/person-analysis')) {
       return personAnalysisOk()
     }
+    if (url.includes('/api/search')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { items: [], total: 0, page: 1, size: 100 },
+        message: 'success'
+      }), { status: 200 })
+    }
     return new Response(JSON.stringify({
       code: 0,
       data: {
@@ -127,7 +134,7 @@ test('archive detail refetches schema when ontology version is behind archive da
   })
   await flushPromises()
   expect(schemaCalls).toBeGreaterThan(1)
-  const edit = wrapper.findAll('button').find((button) => button.text().includes('编辑公开层'))
+  const edit = wrapper.findAll('button').find((button) => button.text().includes('编辑结构说明'))
   expect(edit).toBeTruthy()
   await edit!.trigger('click')
   await flushPromises()
@@ -479,6 +486,13 @@ function stubPersonDetailFetch(options?: {
     }
     if (url.includes('/tags')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/search')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { items: [], total: 0, page: 1, size: 100 },
+        message: 'success'
+      }), { status: 200 })
     }
     return new Response(JSON.stringify({
       code: 0,

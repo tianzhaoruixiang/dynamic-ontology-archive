@@ -1,0 +1,35 @@
+@prefix schema: <https://schema.org/> .
+@prefix archive: <https://archive.local/ontology/archive#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+archive:organizationType a owl:DatatypeProperty ;
+    rdfs:label "机构类型" ; rdfs:comment "机构类型" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Organization ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 8 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:structureSubtitle a owl:DatatypeProperty ;
+    rdfs:label "结构说明" ; rdfs:comment "结构说明" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Organization ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "组织结构" ; archive:order 90 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:structureBasis a owl:DatatypeProperty ;
+    rdfs:label "依据" ; rdfs:comment "依据" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Organization ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "组织结构" ; archive:order 91 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:orgChartNode a owl:DatatypeProperty ;
+    rdfs:label "权力金字塔" ; rdfs:comment "权力金字塔节点" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Organization ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "组织结构" ; archive:order 92 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "name" ; rdfs:label "名称" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "role" ; rdfs:label "职务或人员" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "level" ; rdfs:label "层级" ; archive:valueType "number" ; archive:required true ; archive:order 3 ] ,
+        [ archive:fieldName "order" ; rdfs:label "顺序" ; archive:valueType "number" ; archive:required false ; archive:order 4 ] ,
+        [ archive:fieldName "emphasis" ; rdfs:label "突出显示" ; archive:valueType "boolean" ; archive:required false ; archive:order 5 ] .

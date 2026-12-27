@@ -3,9 +3,9 @@
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
-import OrgDetailPage from './OrgDetailPage.vue'
+import OrgStructurePage from './OrgStructurePage.vue'
 import PersonDossierPage from './PersonDossierPage.vue'
 
 const props = defineProps<{ iri: string }>()
-const page = computed(() => (decodeURIComponent(props.iri).includes('/id/org/') ? OrgDetailPage : PersonDossierPage))
+const page = computed(() => (decodeURIComponent(props.iri).includes('/id/org/') ? OrgStructurePage : PersonDossierPage))
 </script>

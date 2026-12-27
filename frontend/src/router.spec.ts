@@ -1,6 +1,7 @@
 import router from './router'
 import PersonListPage from './pages/PersonListPage.vue'
 import ArchiveListPage from './pages/ArchiveListPage.vue'
+import OrgStructurePage from './pages/OrgStructurePage.vue'
 
 test('import review tags and search routes are registered', () => {
   const paths = router.getRoutes().map((route) => route.path)
@@ -13,6 +14,11 @@ test('import review tags and search routes are registered', () => {
 test('person archive route uses the prototype list page', () => {
   const persons = router.getRoutes().find((route) => route.path === '/persons')
   expect(persons?.components?.default).toBe(PersonListPage)
+})
+
+test('organization archive route uses the prototype structure page', () => {
+  const orgs = router.getRoutes().find((route) => route.path === '/orgs')
+  expect(orgs?.components?.default).toBe(OrgStructurePage)
 })
 
 test('search route still uses the archive list page', () => {
