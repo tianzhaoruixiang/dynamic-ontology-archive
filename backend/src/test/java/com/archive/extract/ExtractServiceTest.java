@@ -54,7 +54,7 @@ class ExtractServiceTest {
 
 
     @Test
-    void approvingOrganizationReviewLetsPendingRelationBeApproved() {
+    void nameOnlyOrganizationAndRelationAutoIngest() {
         OntologyService ontology = hybrid.ontology;
         ArchiveService archives = hybrid.archives;
         ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
@@ -63,6 +63,31 @@ class ExtractServiceTest {
               {"iri":"https://schema.org/email","value":"wushi@example.com","confidence":0.95,"evidence":"mail"}
             ]}],"organizations":[{"properties":[
               {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.95,"evidence":"联合研究所"}
+            ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.95}],"unaligned":[]}
+            """, hybrid.store);
+        CurrentUser user = importer();
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "吴十 wushi@example.com 联合研究所")), "private", user);
+        assertEquals(2, result.ingested());
+        assertEquals(0, result.pendingReview());
+
+        String personIri = archives.findIrisByProperty("Person", "https://schema.org/email", "wushi@example.com", user).get(0);
+        ArchiveView person = archives.getVisible(personIri, user);
+        Object worksFor = person.privateValues().get("https://schema.org/worksFor");
+        assertTrue(worksFor != null && String.valueOf(worksFor).startsWith("https://archive.local/id/org/"));
+        ArchiveView org = archives.getVisible(String.valueOf(worksFor), user);
+        assertEquals("联合研究所", org.privateValues().get("https://schema.org/name"));
+    }
+
+    @Test
+    void approvingOrganizationReviewLetsPendingRelationBeApproved() {
+        OntologyService ontology = hybrid.ontology;
+        ArchiveService archives = hybrid.archives;
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"吴十","confidence":0.95,"evidence":"吴十"},
+              {"iri":"https://schema.org/email","value":"wushi@example.com","confidence":0.95,"evidence":"mail"}
+            ]}],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.40,"evidence":"联合研究所"}
             ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.95}],"unaligned":[]}
             """, hybrid.store);
         CurrentUser user = importer();
@@ -479,6 +504,22 @@ class ExtractServiceTest {
     }
 
     @Test
+    void rejectWithoutReasonSucceeds() {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"李四","confidence":0.40,"evidence":"李四"},
+              {"iri":"https://schema.org/telephone","value":"13800000002","confidence":0.40,"evidence":"phone"}
+            ]}],"organizations":[],"relations":[],"unaligned":[]}
+            """, hybrid.store);
+        extract.importStructured(List.of(Map.of("text", "李四")), "private", importer());
+        ExtractReview pending = extract.listReviews(reviewer()).get(0);
+        ExtractReview rejected = extract.reject(pending.id(), "  ", reviewer());
+        assertEquals("rejected", rejected.status());
+        assertTrue(rejected.rejectReason() == null || rejected.rejectReason().isBlank());
+        assertEquals(0, hybrid.archives.subjectCount());
+    }
+
+    @Test
     void pendingRelationResolvesApprovedOrganizationMissingIndexAndIri() throws Exception {
         OntologyService ontology = hybrid.ontology;
         ArchiveService archives = hybrid.archives;
@@ -487,7 +528,7 @@ class ExtractServiceTest {
               {"iri":"https://schema.org/name","value":"吴十","confidence":0.95,"evidence":"吴十"},
               {"iri":"https://schema.org/email","value":"wushi-legacy@example.com","confidence":0.95,"evidence":"mail"}
             ]}],"organizations":[{"properties":[
-              {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.95,"evidence":"联合研究所"}
+              {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.40,"evidence":"联合研究所"}
             ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.95}],"unaligned":[]}
             """;
         ExtractService first = ExtractService.open(hybrid.ontology, hybrid.archives, expert, hybrid.store);
@@ -687,14 +728,14 @@ class ExtractServiceTest {
     }
 
     @Test
-    void orgLeiCodeMatchAttachesAndNameOnlyDoesNotMerge() {
+    void orgLeiCodeMatchAttachesAndNameOnlyMerges() {
         OntologyService ontology = hybrid.ontology;
         ArchiveService archives = hybrid.archives;
         CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
         String leiOrg = archives.create("Organization", Map.of(
             "https://schema.org/name", "某研究所",
             "https://schema.org/leiCode", "LEI-AAA"), writer);
-        archives.create("Organization", Map.of("https://schema.org/name", "同名机构"), writer);
+        String namedOrg = archives.create("Organization", Map.of("https://schema.org/name", "同名机构"), writer);
         ExtractService matched = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[],"organizations":[{"properties":[
               {"iri":"https://schema.org/name","value":"某研究所","confidence":0.95,"evidence":"org"},
@@ -713,8 +754,26 @@ class ExtractServiceTest {
             ]}],"relations":[],"unaligned":[]}
             """, hybrid.store);
         ExtractResult nameResult = nameOnly.importStructured(List.of(Map.of("text", "同名机构")), "private", importer());
-        assertEquals(0, nameResult.ingested());
-        assertEquals(1, nameResult.pendingReview());
+        assertEquals(1, nameResult.ingested());
+        assertEquals(0, nameResult.pendingReview());
+        assertEquals(2, archives.subjectCount());
+        assertEquals("同名机构", archives.getVisible(namedOrg, importer()).privateValues().get("https://schema.org/name"));
+    }
+
+    @Test
+    void duplicateOrgNamesGoToReview() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser writer = new CurrentUser(1, "admin", "管理员", 10000, List.of("ADMIN"), Set.of("*"));
+        archives.create("Organization", Map.of("https://schema.org/name", "同名机构"), writer);
+        archives.create("Organization", Map.of("https://schema.org/name", "同名机构"), writer);
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
+            {"persons":[],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"同名机构","confidence":0.99,"evidence":"org"}
+            ]}],"relations":[],"unaligned":[]}
+            """, hybrid.store);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "同名机构")), "private", importer());
+        assertEquals(0, result.ingested());
+        assertEquals(1, result.pendingReview());
         assertEquals(2, archives.subjectCount());
     }
 
@@ -2004,7 +2063,7 @@ class ExtractServiceTest {
     }
 
     @Test
-    void extractPropertyListExcludesRecordProperties() {
+    void extractPropertyListIncludesRecordProperties() {
         List<ExtractCall> captured = new ArrayList<>();
         ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
             captured.add(request);
@@ -2018,13 +2077,221 @@ class ExtractServiceTest {
         extract.importStructured(List.of(Map.of("text", "丁")), "private", importer());
         assertEquals(1, captured.size());
         assertFalse(captured.get(0).properties().isEmpty());
+        Map<String, Object> workExperience = captured.get(0).properties().stream()
+            .filter(item -> "https://archive.local/ontology/archive#workExperience".equals(item.get("iri")))
+            .findFirst()
+            .orElseThrow();
+        assertEquals("record", workExperience.get("valueType"));
+        assertTrue(workExperience.get("recordFields") instanceof List<?>);
+        assertTrue(((List<?>) workExperience.get("recordFields")).stream()
+            .anyMatch(field -> field instanceof Map<?, ?> map && "organization".equals(map.get("name"))));
         assertTrue(captured.get(0).properties().stream()
-            .noneMatch(item -> "record".equals(item.get("valueType"))));
+            .anyMatch(item -> "https://archive.local/ontology/archive#educationExperience".equals(item.get("iri"))));
     }
 
     @Test
-    void extractedValueForRecordPropertyIsHeldForReview() {
+    void organizationNameInObjectPropertyDoesNotBlockPersonIngest() {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"zhao-orgname@example.com","confidence":0.95,"evidence":"mail"},
+              {"iri":"https://schema.org/worksFor","value":"联合研究所","confidence":0.95,"evidence":"任职联合研究所"},
+              {"iri":"https://archive.local/ontology/archive#sourceDocument","value":"个人简历","confidence":0.90,"evidence":"个人简历"}
+            ]}],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"联合研究所","confidence":0.95,"evidence":"联合研究所"},
+              {"iri":"https://schema.org/taxID","value":"91110000TEST00001X","confidence":0.95,"evidence":"税号"},
+              {"iri":"https://archive.local/ontology/archive#sourceDocument","value":"个人简历","confidence":0.90,"evidence":"个人简历"}
+            ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"worksFor","confidence":0.95}],"unaligned":[]}
+            """, hybrid.store);
+        ExtractResult result = extract.importStructured(
+            List.of(Map.of("text", "赵六 zhao-orgname@example.com 联合研究所")), "private", importer());
+        assertEquals(2, result.ingested());
+        assertEquals(0, result.pendingReview());
+
+        String personIri = hybrid.archives.findIrisByProperty(
+            "Person", "https://schema.org/email", "zhao-orgname@example.com", importer()).get(0);
+        ArchiveView person = hybrid.archives.getVisible(personIri, importer());
+        assertEquals("赵六", person.privateValues().get("https://schema.org/name"));
+        Object worksFor = person.privateValues().get("https://schema.org/worksFor");
+        assertTrue(worksFor != null && String.valueOf(worksFor).startsWith("https://archive.local/id/org/"));
+        ArchiveView org = hybrid.archives.getVisible(String.valueOf(worksFor), importer());
+        assertEquals("联合研究所", org.privateValues().get("https://schema.org/name"));
+    }
+
+    @Test
+    void secondImportKeepsExistingMultiValuedJobTitle() {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
+            String text = String.valueOf(request.payload());
+            String title = text.contains("科技委主任") ? "科技委主任" : "首席研究员";
+            return """
+                {"persons":[{"properties":[
+                  {"iri":"https://schema.org/name","value":"林启年","confidence":0.95,"evidence":"林启年"},
+                  {"iri":"https://schema.org/identifier","value":"110101198403156718","confidence":0.95,"evidence":"证件号"},
+                  {"iri":"https://schema.org/jobTitle","value":"%s","confidence":0.95,"evidence":"%s"}
+                ]}],"organizations":[],"relations":[],"unaligned":[]}
+                """.formatted(title, title);
+        }, hybrid.store);
+        extract.importStructured(List.of(Map.of("text", "林启年 首席研究员")), "private", importer());
+        extract.importStructured(List.of(Map.of("text", "林启年 科技委主任")), "private", importer());
+        String iri = hybrid.archives.findIrisByProperty(
+            "Person", "https://schema.org/identifier", "110101198403156718", importer()).get(0);
+        Object jobTitle = hybrid.archives.getVisible(iri, importer()).privateValues().get("https://schema.org/jobTitle");
+        String text = String.valueOf(jobTitle);
+        assertTrue(text.contains("首席研究员"), "first job title should remain, got " + text);
+        assertTrue(text.contains("科技委主任"), "second job title should be kept, got " + text);
+    }
+
+    @Test
+    void secondImportDoesNotDuplicatePersonRelation() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        ExtractService extract = extractWithCatalog(request -> """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/email","value":"jia@example.com","confidence":0.99,"evidence":"mail"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"乙","confidence":0.99,"evidence":"乙"},
+                {"iri":"https://schema.org/email","value":"yi@example.com","confidence":0.99,"evidence":"mail"}
+              ]}
+            ],"organizations":[],"relations":[],
+            "personRelations":[{"fromPersonIndex":0,"toPersonIndex":1,"type":"colleague","confidence":0.96,"evidence":"同事"}],
+            "communications":[],"unaligned":[]}
+            """);
+        extract.importStructured(List.of(Map.of("text", "甲与乙是同事")), "private", user);
+        extract.importStructured(List.of(Map.of("text", "甲与乙是同事")), "private", user);
+        String left = archives.findIrisByProperty("Person", "https://schema.org/email", "jia@example.com", user).get(0);
+        RelationService relations = RelationService.open(hybrid.store, archives, hybrid.ontology);
+        long colleagueCount = relations.listByPerson(left).stream()
+            .filter(relation -> "colleague".equals(relation.type()))
+            .map(relation -> relation.iri().replace("#reverse", ""))
+            .distinct()
+            .count();
+        assertEquals(1, colleagueCount);
+    }
+
+    @Test
+    void swappedEndpointImportDoesNotDuplicatePersonRelation() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        ExtractService extract = extractWithCatalog(request -> {
+            if (String.valueOf(request.payload()).contains("乙与甲是同事")) {
+                return """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"乙","confidence":0.99,"evidence":"乙"},
+                {"iri":"https://schema.org/email","value":"yi@example.com","confidence":0.99,"evidence":"mail"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/email","value":"jia@example.com","confidence":0.99,"evidence":"mail"}
+              ]}
+            ],"organizations":[],"relations":[],
+            "personRelations":[{"fromPersonIndex":0,"toPersonIndex":1,"type":"colleague","confidence":0.96,"evidence":"同事"}],
+            "communications":[],"unaligned":[]}
+            """;
+            }
+            return """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/email","value":"jia@example.com","confidence":0.99,"evidence":"mail"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"乙","confidence":0.99,"evidence":"乙"},
+                {"iri":"https://schema.org/email","value":"yi@example.com","confidence":0.99,"evidence":"mail"}
+              ]}
+            ],"organizations":[],"relations":[],
+            "personRelations":[{"fromPersonIndex":0,"toPersonIndex":1,"type":"colleague","confidence":0.96,"evidence":"同事"}],
+            "communications":[],"unaligned":[]}
+            """;
+        });
+        extract.importStructured(List.of(Map.of("text", "甲与乙是同事")), "private", user);
+        extract.importStructured(List.of(Map.of("text", "乙与甲是同事")), "private", user);
+        String left = archives.findIrisByProperty("Person", "https://schema.org/email", "jia@example.com", user).get(0);
+        RelationService relations = RelationService.open(hybrid.store, archives, hybrid.ontology);
+        long colleagueCount = relations.listByPerson(left).stream()
+            .filter(relation -> "colleague".equals(relation.type()))
+            .map(relation -> relation.iri().replace("#reverse", ""))
+            .distinct()
+            .count();
+        assertEquals(1, colleagueCount);
+    }
+
+    @Test
+    void secondImportDoesNotDuplicateCommunication() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        ExtractService extract = extractWithCatalog(request -> """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/telephone","value":"13800000001","confidence":0.99,"evidence":"tel"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"乙","confidence":0.99,"evidence":"乙"},
+                {"iri":"https://schema.org/telephone","value":"13800000002","confidence":0.99,"evidence":"tel"}
+              ]}
+            ],"organizations":[],"relations":[],"personRelations":[],
+            "communications":[{"subjectPersonIndex":0,"peerPersonIndex":1,"channel":"call","occurredAt":"2026-12-01T10:15:00Z","direction":"outbound","durationSeconds":42,"confidence":0.97,"evidence":"通话"}],
+            "unaligned":[]}
+            """);
+        extract.importStructured(List.of(Map.of("text", "甲给乙打电话")), "private", user);
+        extract.importStructured(List.of(Map.of("text", "甲给乙打电话")), "private", user);
+        String left = archives.findIrisByProperty("Person", "https://schema.org/telephone", "13800000001", user).get(0);
+        CommunicationService communications = CommunicationService.open(hybrid.store, archives, hybrid.ontology);
+        assertEquals(1, communications.listByPerson(left).size());
+    }
+
+    @Test
+    void swappedEndpointImportDoesNotDuplicateCommunication() {
+        ArchiveService archives = hybrid.archives;
+        CurrentUser user = importer();
+        ExtractService extract = extractWithCatalog(request -> {
+            String text = String.valueOf(request.payload());
+            if (text.contains("乙接到甲的电话")) {
+                return """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"乙","confidence":0.99,"evidence":"乙"},
+                {"iri":"https://schema.org/telephone","value":"13800000002","confidence":0.99,"evidence":"tel"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/telephone","value":"13800000001","confidence":0.99,"evidence":"tel"}
+              ]}
+            ],"organizations":[],"relations":[],"personRelations":[],
+            "communications":[{"subjectPersonIndex":0,"peerPersonIndex":1,"channel":"call","occurredAt":"2026-12-01T10:15:00Z","direction":"inbound","durationSeconds":42,"confidence":0.97,"evidence":"通话"}],
+            "unaligned":[]}
+            """;
+            }
+            return """
+            {"persons":[
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"甲","confidence":0.99,"evidence":"甲"},
+                {"iri":"https://schema.org/telephone","value":"13800000001","confidence":0.99,"evidence":"tel"}
+              ]},
+              {"properties":[
+                {"iri":"https://schema.org/name","value":"乙","confidence":0.99,"evidence":"乙"},
+                {"iri":"https://schema.org/telephone","value":"13800000002","confidence":0.99,"evidence":"tel"}
+              ]}
+            ],"organizations":[],"relations":[],"personRelations":[],
+            "communications":[{"subjectPersonIndex":0,"peerPersonIndex":1,"channel":"call","occurredAt":"2026-12-01T10:15:00Z","direction":"outbound","durationSeconds":42,"confidence":0.97,"evidence":"通话"}],
+            "unaligned":[]}
+            """;
+        });
+        extract.importStructured(List.of(Map.of("text", "甲给乙打电话")), "private", user);
+        extract.importStructured(List.of(Map.of("text", "乙接到甲的电话")), "private", user);
+        String left = archives.findIrisByProperty("Person", "https://schema.org/telephone", "13800000001", user).get(0);
+        CommunicationService communications = CommunicationService.open(hybrid.store, archives, hybrid.ontology);
+        assertEquals(1, communications.listByPerson(left).size());
+    }
+
+    @Test
+    void extractedValueForRecordPropertyAutoIngests() {
         String workExperience = "https://archive.local/ontology/archive#workExperience";
+        String education = "https://archive.local/ontology/archive#educationExperience";
         ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
@@ -2034,29 +2301,103 @@ class ExtractServiceTest {
             ]}],"organizations":[],"relations":[],"unaligned":[]}
             """.formatted(workExperience), hybrid.store);
         ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
-        assertEquals(0, result.ingested());
-        assertEquals(1, result.pendingReview());
-
-        ExtractReview review = extract.listReviews(reviewer()).get(0);
-        assertTrue(String.valueOf(review.candidate().get("held")).contains("某公司工程师"));
-        extract.approve(review.id(), reviewer());
+        assertEquals(1, result.ingested());
+        assertEquals(0, result.pendingReview());
         String iri = hybrid.archives.findIrisByProperty(
             "Person", "https://schema.org/email", "zhao@example.com", importer()).get(0);
-        assertFalse(hybrid.archives.getVisible(iri, importer()).privateValues().containsKey(workExperience));
-
-        List<ExtractReview> manual = extract.listReviews(reviewer());
-        assertEquals(2, manual.size());
-        assertManualEntryReview(
-            manual.stream().filter(item -> workExperience.equals(item.candidate().get("iri"))).findFirst().orElseThrow(),
-            workExperience, "某公司工程师", iri, "赵六");
-        String education = "https://archive.local/ontology/archive#educationExperience";
-        assertManualEntryReview(
-            manual.stream().filter(item -> education.equals(item.candidate().get("iri"))).findFirst().orElseThrow(),
-            education, "甲大学本科", iri, "赵六");
+        ArchiveView person = hybrid.archives.getVisible(iri, importer());
+        assertEquals("某公司工程师", firstRecord(person.privateValues().get(workExperience)).get("organization"));
+        assertEquals("甲大学本科", firstRecord(person.privateValues().get(education)).get("school"));
+        assertTrue(extract.listReviews(reviewer()).isEmpty());
     }
 
     @Test
-    void approvingPersonReviewTurnsSameNamedProposalValueIntoManualEntryReview() {
+    void schemaOrgPrefixedRecordIriAutoIngests() {
+        String education = "https://archive.local/ontology/archive#educationExperience";
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"},
+              {"iri":"https://schema.org/educationExperience","value":[{"school":"乙大学","degree":"硕士"}],"confidence":0.90,"evidence":"履历"}
+            ]}],"organizations":[],"relations":[],"unaligned":[]}
+            """, hybrid.store);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals(1, result.ingested());
+        assertEquals(0, result.pendingReview());
+        String iri = hybrid.archives.findIrisByProperty(
+            "Person", "https://schema.org/email", "zhao@example.com", importer()).get(0);
+        assertEquals("乙大学", firstRecord(
+            hybrid.archives.getVisible(iri, importer()).privateValues().get(education)).get("school"));
+    }
+
+    @Test
+    void extractedRecordBelowThresholdGoesToReview() {
+        String education = "https://archive.local/ontology/archive#educationExperience";
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"},
+              {"iri":"educationExperience","value":[{"school":"甲大学","degree":"本科"}],"confidence":0.85,"evidence":"履历"}
+            ]}],"organizations":[],"relations":[],"unaligned":[]}
+            """, hybrid.store);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals(0, result.ingested());
+        assertEquals(1, result.pendingReview());
+        assertTrue(hybrid.archives.findIrisByProperty(
+            "Person", "https://schema.org/email", "zhao@example.com", importer()).isEmpty());
+        assertTrue(extract.listReviews(reviewer()).stream()
+            .anyMatch(review -> "Person".equals(review.type())
+                && String.valueOf(review.candidate()).contains(education)));
+    }
+
+    @Test
+    void worksForAndJobTitleAlsoWriteWorkExperience() {
+        String workExperience = "https://archive.local/ontology/archive#workExperience";
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"},
+              {"iri":"https://schema.org/jobTitle","value":"工程师","confidence":0.95,"evidence":"职务"}
+            ]}],"organizations":[{"properties":[
+              {"iri":"https://schema.org/name","value":"名称合并研究所","confidence":0.95,"evidence":"单位"}
+            ]}],"relations":[{"personIndex":0,"organizationIndex":0,"property":"https://schema.org/worksFor","confidence":0.95}],"unaligned":[]}
+            """, hybrid.store);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals(2, result.ingested());
+        assertEquals(0, result.pendingReview());
+        String iri = hybrid.archives.findIrisByProperty(
+            "Person", "https://schema.org/email", "zhao@example.com", importer()).get(0);
+        Map<String, Object> record = firstRecord(
+            hybrid.archives.getVisible(iri, importer()).privateValues().get(workExperience));
+        assertEquals("名称合并研究所", record.get("organization"));
+        assertEquals("工程师", record.get("title"));
+    }
+
+    @Test
+    void extractedStructuredRecordObjectAutoIngests() {
+        String education = "https://archive.local/ontology/archive#educationExperience";
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
+            {"persons":[{"properties":[
+              {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
+              {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"},
+              {"iri":"educationExperience","value":[{"school":"甲大学","degree":"本科","major":"自动化"}],"confidence":0.96,"evidence":"履历"}
+            ]}],"organizations":[],"relations":[],"unaligned":[]}
+            """, hybrid.store);
+        ExtractResult result = extract.importStructured(List.of(Map.of("text", "赵六")), "private", importer());
+        assertEquals(1, result.ingested());
+        assertEquals(0, result.pendingReview());
+        String iri = hybrid.archives.findIrisByProperty(
+            "Person", "https://schema.org/email", "zhao@example.com", importer()).get(0);
+        Map<String, Object> record = firstRecord(
+            hybrid.archives.getVisible(iri, importer()).privateValues().get(education));
+        assertEquals("甲大学", record.get("school"));
+        assertEquals("本科", record.get("degree"));
+        assertEquals("自动化", record.get("major"));
+        assertTrue(extract.listReviews(reviewer()).isEmpty());
+    }
+
+    @Test
+    void approvingPersonReviewWritesSameNamedProposalRecord() {
         String workExperience = "https://archive.local/ontology/archive#workExperience";
         ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
@@ -2074,31 +2415,15 @@ class ExtractServiceTest {
 
         String iri = hybrid.archives.findIrisByProperty(
             "Person", "https://schema.org/email", "zhao@example.com", importer()).get(0);
-        List<ExtractReview> manual = extract.listReviews(reviewer()).stream()
-            .filter(review -> "Person".equals(review.type())).toList();
-        assertEquals(1, manual.size());
-        assertManualEntryReview(manual.get(0), workExperience, "某公司工程师", iri, "赵六");
-        assertEquals("private", manual.get(0).layer());
-        assertEquals(importer().userId(), manual.get(0).ownerUserId());
-
-        ArchiveView before = hybrid.archives.getVisible(iri, importer());
-        ExtractService reopened = ExtractService.open(hybrid.ontology, hybrid.archives, failingExpert(), hybrid.store);
-        for (ExtractService service : List.of(extract, reopened)) {
-            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> service.approve(manual.get(0).id(), reviewer()));
-            assertTrue(refused.getMessage().contains("手工录入") && refused.getMessage().contains("驳回"),
-                refused.getMessage());
-            assertEquals("pending", service.getReview(manual.get(0).id()).status());
-            assertTrue(service.proposedProperties().listProposals().isEmpty());
-            assertTrue(service.proposedProperties().listPendingFacts().isEmpty());
-        }
-        assertEquals(before, hybrid.archives.getVisible(iri, importer()));
+        assertEquals("某公司工程师", firstRecord(
+            hybrid.archives.getVisible(iri, importer()).privateValues().get(workExperience)).get("organization"));
+        assertTrue(extract.listReviews(reviewer()).stream().noneMatch(review -> "Person".equals(review.type())));
         assertEquals(1, hybrid.archives.subjectCount());
-        assertEquals("rejected", extract.reject(manual.get(0).id(), "已手工录入", reviewer()).status());
     }
 
     @Test
-    void proposalNamedLikeRecordPropertyGoesToReviewWithoutFailingImportOrPublish() {
+    void proposalNamedLikeRecordPropertyWritesRecordWithoutFailingImportOrPublish() {
+        String workExperience = "https://archive.local/ontology/archive#workExperience";
         ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/name","value":"赵六","confidence":0.95,"evidence":"赵六"},
@@ -2118,22 +2443,17 @@ class ExtractServiceTest {
         assertEquals(List.of("https://archive.local/ontology/archive#riskLevel"),
             extract.proposedProperties().listPendingFacts().stream().map(item -> item.propertyIri()).toList());
 
-        List<ExtractReview> reviews = extract.listReviews(reviewer());
-        assertEquals(2, reviews.size());
-        ExtractReview proposalReview = reviews.stream()
-            .filter(review -> "OntologyProposal".equals(review.type())).findFirst().orElseThrow();
-        ExtractReview valueReview = reviews.stream()
-            .filter(review -> "Person".equals(review.type())).findFirst().orElseThrow();
-        assertEquals("workExperience", proposalReview.candidate().get("name"));
         String personIri = hybrid.archives.findIrisByProperty(
             "Person", "https://schema.org/email", "zhao@example.com", importer()).get(0);
-        assertManualEntryReview(valueReview,
-            "https://archive.local/ontology/archive#workExperience", "某公司工程师", personIri, "赵六");
+        assertEquals("某公司工程师", firstRecord(
+            hybrid.archives.getVisible(personIri, importer()).privateValues().get(workExperience)).get("organization"));
+
+        List<ExtractReview> reviews = extract.listReviews(reviewer());
+        assertEquals(1, reviews.size());
+        ExtractReview proposalReview = reviews.get(0);
+        assertEquals("OntologyProposal", proposalReview.type());
+        assertEquals("workExperience", proposalReview.candidate().get("name"));
         extract.approve(proposalReview.id(), reviewer());
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-            () -> extract.approve(valueReview.id(), reviewer()));
-        assertTrue(refused.getMessage().contains("手工录入"), refused.getMessage());
-        extract.reject(valueReview.id(), "改为手工录入", reviewer());
         assertEquals(1, extract.proposedProperties().listProposals().size());
         assertEquals(1, extract.proposedProperties().listPendingFacts().size());
 
@@ -2143,12 +2463,13 @@ class ExtractServiceTest {
     }
 
     @Test
-    void publicManualEntryReviewDoesNotCarryPrivateName() {
+    void publicRecordIngestDoesNotExposePrivateName() {
         CurrentUser writer = new CurrentUser(
             2, "zhangsan", "张三", 10001, List.of("DEV"), Set.of("archive:import", "archive:read", "archive:write"));
         String iri = hybrid.archives.ingestNew("Person", Map.of(
             "https://schema.org/name", "私有姓名",
             "https://schema.org/email", "zhao@example.com"), "private", writer);
+        String workExperience = "https://archive.local/ontology/archive#workExperience";
         ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> """
             {"persons":[{"properties":[
               {"iri":"https://schema.org/email","value":"zhao@example.com","confidence":0.95,"evidence":"mail"},
@@ -2161,12 +2482,11 @@ class ExtractServiceTest {
             .filter(item -> "Person".equals(item.type())).findFirst().orElseThrow();
         extract.approve(personReview.id(), reviewer());
 
-        ExtractReview review = extract.listReviews(reviewer()).stream()
-            .filter(item -> "与结构化记录同名，需在人物详情手工录入".equals(item.reason()))
-            .findFirst().orElseThrow();
-        assertEquals("public", review.layer());
-        assertEquals(iri, review.candidate().get("personIri"));
-        assertFalse(review.candidate().containsKey("personName"), review.candidate().toString());
+        ArchiveView publicView = hybrid.archives.getVisible(iri, reviewer());
+        assertEquals("某公司工程师", firstRecord(publicView.publicValues().get(workExperience)).get("organization"));
+        assertFalse(publicView.publicValues().containsKey("https://schema.org/name"));
+        assertTrue(extract.listReviews(reviewer()).stream()
+            .noneMatch(item -> "与结构化记录同名，需在人物详情手工录入".equals(item.reason())));
     }
 
     @Test
@@ -2181,14 +2501,15 @@ class ExtractServiceTest {
         assertEquals(1, result.ingested());
     }
 
-    private static void assertManualEntryReview(
-            ExtractReview review, String propertyIri, String value, String personIri, String personName) {
-        assertEquals("与结构化记录同名，需在人物详情手工录入", review.reason());
-        assertEquals(propertyIri, review.candidate().get("iri"));
-        assertEquals(value, review.candidate().get("value"));
-        assertEquals(personIri, review.candidate().get("personIri"));
-        assertEquals(personName, review.candidate().get("personName"));
-        assertFalse(review.candidate().containsKey("subjectIri"));
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> firstRecord(Object value) {
+        if (value instanceof List<?> list) {
+            assertFalse(list.isEmpty());
+            assertTrue(list.get(0) instanceof Map<?, ?>);
+            return (Map<String, Object>) list.get(0);
+        }
+        assertTrue(value instanceof Map<?, ?>, String.valueOf(value));
+        return (Map<String, Object>) value;
     }
 
     private ExtractService extractWithCatalog(ExtractExpert expert) {

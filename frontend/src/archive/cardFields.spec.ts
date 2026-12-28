@@ -1,4 +1,4 @@
-import { ageFromBirthDate, personCardFields } from './cardFields'
+import { ageFromBirthDate, personCardFields, schemaCardFields } from './cardFields'
 import type { ArchiveListItem, UiSchema } from '../api/archive'
 
 const schema: UiSchema = {
@@ -62,4 +62,81 @@ test('personCardFields prefers gender age nationality and identifier', () => {
     { key: 'https://schema.org/identifier', label: '证件号码', value: '110101198405011234' },
     { key: 'https://schema.org/jobTitle', label: '职务', value: '研究员' }
   ])
+})
+
+const orgSchema: UiSchema = {
+  type: 'Organization',
+  version: '1',
+  properties: [
+    {
+      iri: 'https://schema.org/name',
+      name: 'name',
+      label: '显示名',
+      valueType: 'string',
+      multiValued: true,
+      required: true,
+      deprecated: false,
+      group: '基本信息',
+      order: 1,
+      showInDetail: true,
+      showInList: true,
+      searchable: true
+    },
+    {
+      iri: 'https://schema.org/taxID',
+      name: 'taxID',
+      label: '税号',
+      valueType: 'string',
+      multiValued: false,
+      required: false,
+      deprecated: false,
+      group: '基本信息',
+      order: 2,
+      showInDetail: true,
+      showInList: true,
+      searchable: true
+    },
+    {
+      iri: 'https://schema.org/address',
+      name: 'address',
+      label: '所在地',
+      valueType: 'string',
+      multiValued: false,
+      required: false,
+      deprecated: false,
+      group: '基本信息',
+      order: 3,
+      showInDetail: true,
+      showInList: true,
+      searchable: true
+    }
+  ]
+}
+
+test('schemaCardFields keeps only valued organization fields', () => {
+  const record: ArchiveListItem = {
+    iri: 'https://archive.local/id/org/1',
+    type: 'Organization',
+    publicValues: {
+      'https://schema.org/name': ['衡鉴实验室'],
+      'https://schema.org/taxID': ['91110000MA0000001X'],
+      'https://schema.org/address': ['']
+    }
+  }
+  expect(schemaCardFields(record, orgSchema, {})).toEqual([
+    { key: 'https://schema.org/taxID', label: '税号', value: '91110000MA0000001X' }
+  ])
+})
+
+test('schemaCardFields hides unknown placeholders', () => {
+  const record: ArchiveListItem = {
+    iri: 'https://archive.local/id/org/2',
+    type: 'Organization',
+    publicValues: {
+      'https://schema.org/name': ['空机构'],
+      'https://schema.org/taxID': ['未知'],
+      'https://schema.org/address': ['__unknown__']
+    }
+  }
+  expect(schemaCardFields(record, orgSchema, {})).toEqual([])
 })

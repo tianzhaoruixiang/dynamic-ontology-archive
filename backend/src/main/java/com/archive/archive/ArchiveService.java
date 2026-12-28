@@ -513,15 +513,59 @@ public class ArchiveService {
             mutateAndPersist(() -> {
                 List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
                 if (ArchiveFact.PUBLIC.equals(normalizedLayer)) {
-                    replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PUBLIC, null);
-                    writeValues(iri, subject.type(), incoming, ArchiveFact.PUBLIC, null, facts);
+                    Map<String, Object> merged = mergeIncomingLayerValues(
+                        schema, facts, incoming, ArchiveFact.PUBLIC, null);
+                    replaceLayerValues(iri, facts, merged.keySet(), ArchiveFact.PUBLIC, null);
+                    writeValues(iri, subject.type(), merged, ArchiveFact.PUBLIC, null, facts);
                 } else {
-                    replaceLayerValues(iri, facts, incoming.keySet(), ArchiveFact.PRIVATE, user.userId());
-                    writeValues(iri, subject.type(), incoming, ArchiveFact.PRIVATE, user.userId(), facts);
+                    Map<String, Object> merged = mergeIncomingLayerValues(
+                        schema, facts, incoming, ArchiveFact.PRIVATE, user.userId());
+                    replaceLayerValues(iri, facts, merged.keySet(), ArchiveFact.PRIVATE, user.userId());
+                    writeValues(iri, subject.type(), merged, ArchiveFact.PRIVATE, user.userId(), facts);
                 }
             });
         }
         notifyChanged(iri);
+    }
+
+    /** 导入融合时保留同层已有多值，避免后一次导入把职务、任职机构等静默覆盖掉。 */
+    private Map<String, Object> mergeIncomingLayerValues(
+            UiSchema schema,
+            List<ArchiveFact> facts,
+            Map<String, Object> incoming,
+            String layer,
+            Long ownerUserId) {
+        Map<String, UiProperty> byIri = new LinkedHashMap<>();
+        for (UiProperty property : schema.properties()) {
+            byIri.put(property.iri(), property);
+        }
+        Map<String, Object> merged = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : incoming.entrySet()) {
+            UiProperty property = byIri.get(entry.getKey());
+            if (property == null || !property.multiValued()) {
+                merged.put(entry.getKey(), entry.getValue());
+                continue;
+            }
+            LinkedHashSet<Object> values = new LinkedHashSet<>();
+            for (ArchiveFact fact : facts) {
+                if (!entry.getKey().equals(fact.propertyIri()) || !layer.equals(fact.layer())) {
+                    continue;
+                }
+                boolean sameOwner = ownerUserId == null
+                    ? fact.ownerUserId() == null
+                    : ownerUserId.equals(fact.ownerUserId());
+                if (sameOwner && fact.value() != null) {
+                    values.add(fact.value());
+                }
+            }
+            values.addAll(flatten(entry.getValue()));
+            if (values.size() == 1) {
+                merged.put(entry.getKey(), values.iterator().next());
+            } else {
+                merged.put(entry.getKey(), new ArrayList<>(values));
+            }
+        }
+        return merged;
     }
 
     public synchronized boolean hasFactsForProperty(String propertyIri) {
@@ -554,7 +598,8 @@ public class ArchiveService {
                 subject.iri(),
                 subject.type(),
                 view.publicValues(),
-                visibleDisplayName(view, user)
+                visibleDisplayName(view, user),
+                visibleListValues(view, user)
             ));
         }
         views.sort((left, right) -> left.iri().compareTo(right.iri()));
@@ -959,6 +1004,30 @@ public class ArchiveService {
             return items;
         }
         return List.of(value);
+    }
+
+    private static Map<String, Object> visibleListValues(ArchiveView view, CurrentUser user) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        mergeVisibleValues(values, view.publicValues());
+        mergeVisibleValues(values, view.privateValues());
+        if (user != null && user.isAdmin() && view.adminPrivateByUser() != null) {
+            for (Map<String, Object> extra : view.adminPrivateByUser().values()) {
+                mergeVisibleValues(values, extra);
+            }
+        }
+        return values;
+    }
+
+    private static void mergeVisibleValues(Map<String, Object> target, Map<String, Object> source) {
+        if (source == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> entry : source.entrySet()) {
+            if (entry.getValue() == null || target.containsKey(entry.getKey())) {
+                continue;
+            }
+            target.put(entry.getKey(), entry.getValue());
+        }
     }
 
     private static String visibleDisplayName(ArchiveView view, CurrentUser user) {

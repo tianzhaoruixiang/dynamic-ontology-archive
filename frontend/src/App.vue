@@ -1,5 +1,5 @@
 <template>
-  <a-config-provider :theme="theme">
+  <a-config-provider :theme="archiveTheme" :locale="zhCN">
   <router-view v-if="!session || route.name === 'login'" />
   <div v-else class="app-shell">
     <header class="app-header">
@@ -45,17 +45,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import { clearSession, fetchMe, loadSession, type CurrentUser, type Session } from './api/archive'
-
-const theme = {
-  token: {
-    colorPrimary: '#16324f',
-    colorInfo: '#16324f',
-    colorLink: '#1d4e6b',
-    borderRadius: 10,
-    fontFamily: '"PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif'
-  }
-}
+import { archiveTheme } from './theme'
 
 const route = useRoute()
 const router = useRouter()

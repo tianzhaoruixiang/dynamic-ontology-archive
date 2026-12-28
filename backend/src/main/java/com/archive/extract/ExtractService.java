@@ -14,6 +14,7 @@ import com.archive.relation.PersonRelation;
 import com.archive.relation.RelationService;
 import com.archive.store.HybridStore;
 import com.archive.store.PostgresTaskRepository;
+import com.archive.ontology.RecordField;
 import com.archive.ontology.UiProperty;
 import com.archive.ontology.UiSchema;
 import com.archive.platform.CurrentUser;
@@ -55,6 +56,12 @@ public class ExtractService {
         SCHEMA_NS + "identifier", SCHEMA_NS + "email", SCHEMA_NS + "telephone");
     private static final List<String> ORG_KEYS = List.of(
         SCHEMA_NS + "leiCode", SCHEMA_NS + "taxID", SCHEMA_NS + "duns", SCHEMA_NS + "identifier");
+    private static final Set<String> ARCHIVE_PROPERTY_LOCAL_NAMES = Set.of(
+        "otherWorkLeverage", "remark", "wechatAccount", "highestEducation", "maritalStatus",
+        "religion", "sourceDocument", "educationExperience", "workExperience", "activityTrack",
+        "logisticsRecord", "eventRecord", "socialSpeech", "stainRecord", "researchReport",
+        "economicRecord", "interestRecord", "highlightRecord", "healthRecord", "biometricRecord",
+        "handwritingRecord", "otherRecord");
 
     private final OntologyService ontologyService;
     private final ArchiveService archiveService;
@@ -295,10 +302,20 @@ public class ExtractService {
     }
 
     public String submitStructured(List<Map<String, Object>> records, String layer, CurrentUser user) {
-        return submitBatch(records, layer, user);
+        return submitStructured(records, layer, user, null);
+    }
+
+    public String submitStructured(
+            List<Map<String, Object>> records, String layer, CurrentUser user, String filename) {
+        return submitBatch(records, layer, user, filename);
     }
 
     public String submitBatch(List<Map<String, Object>> records, String layer, CurrentUser user) {
+        return submitBatch(records, layer, user, null);
+    }
+
+    public String submitBatch(
+            List<Map<String, Object>> records, String layer, CurrentUser user, String filename) {
         requireImportPermission(layer, user);
         String batchId = UUID.randomUUID().toString();
         List<Map<String, Object>> source = records == null ? List.of() : records;
@@ -311,6 +328,9 @@ public class ExtractService {
         synchronized (this) {
             BatchRecord batch = new BatchRecord(batchId, layer, user.userId(), batchItems.size(), "queued");
             batch.remaining = batchItems.size();
+            batch.kind = "structured";
+            batch.filename = blankToNull(filename);
+            batch.createdAt = Instant.now();
             batches.put(batchId, batch);
             items.put(batchId, batchItems);
             persist();
@@ -336,6 +356,9 @@ public class ExtractService {
         synchronized (this) {
             BatchRecord batch = new BatchRecord(batchId, layer, user.userId(), 1, "queued");
             batch.remaining = 1;
+            batch.kind = "unstructured";
+            batch.filename = name;
+            batch.createdAt = Instant.now();
             batches.put(batchId, batch);
             items.put(batchId, new ArrayList<>(List.of(item)));
             persist();
@@ -398,7 +421,77 @@ public class ExtractService {
             throw new ExtractForbiddenException("permission denied");
         }
         return new BatchProgress(
-            batch.id, batch.status, batch.total, batch.success, batch.failed, batch.pendingReview);
+            batch.id, batch.status, batch.total, batch.success, batch.failed, batch.pendingReview,
+            failedItemError(batch.id));
+    }
+
+    public List<BatchTask> listBatches(CurrentUser user) {
+        List<BatchTask> result = new ArrayList<>();
+        for (BatchRecord batch : batches.values()) {
+            if (user != null && !user.isAdmin() && batch.ownerUserId != user.userId()) {
+                continue;
+            }
+            result.add(toTask(batch));
+        }
+        result.sort((left, right) -> {
+            Instant leftAt = left.createdAt();
+            Instant rightAt = right.createdAt();
+            if (leftAt == null && rightAt == null) {
+                return right.batchId().compareTo(left.batchId());
+            }
+            if (leftAt == null) {
+                return 1;
+            }
+            if (rightAt == null) {
+                return -1;
+            }
+            int compared = rightAt.compareTo(leftAt);
+            return compared != 0 ? compared : right.batchId().compareTo(left.batchId());
+        });
+        return result;
+    }
+
+    private BatchTask toTask(BatchRecord batch) {
+        String kind = batch.kind;
+        String filename = batch.filename;
+        if (kind == null || filename == null) {
+            List<ItemRecord> batchItems = items.getOrDefault(batch.id, List.of());
+            if (!batchItems.isEmpty()) {
+                ItemRecord first = batchItems.get(0);
+                if (kind == null) {
+                    kind = first.kind;
+                }
+                if (filename == null) {
+                    filename = first.filename;
+                }
+            }
+        }
+        return new BatchTask(
+            batch.id,
+            batch.status,
+            batch.total,
+            batch.success,
+            batch.failed,
+            batch.pendingReview,
+            batch.layer,
+            kind == null ? "structured" : kind,
+            filename,
+            batch.createdAt,
+            failedItemError(batch.id)
+        );
+    }
+
+    private String failedItemError(String batchId) {
+        for (ItemRecord item : items.getOrDefault(batchId, List.of())) {
+            if ("failed".equals(item.status) && item.error != null && !item.error.isBlank()) {
+                return item.error;
+            }
+        }
+        return null;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     public String retryFailed(String batchId, CurrentUser user) {
@@ -498,9 +591,6 @@ public class ExtractService {
 
     public ExtractReview reject(String reviewId, String reason, CurrentUser user) {
         requireReviewPermission(user);
-        if (reason == null || reason.isBlank()) {
-            throw new IllegalArgumentException("reject reason is required");
-        }
         synchronized (this) {
             ReviewRecord review = requireReview(reviewId);
             requireVisibleReview(review, user);
@@ -508,7 +598,7 @@ public class ExtractService {
                 throw new IllegalArgumentException("review is not pending");
             }
             review.status = "rejected";
-            review.rejectReason = reason.trim();
+            review.rejectReason = reason == null ? "" : reason.trim();
             review.decidedAt = Instant.now();
             persist();
             return review.toView();
@@ -707,6 +797,9 @@ public class ExtractService {
             try {
                 writes.rememberExisting(personIri, archiveService.captureSubjectState(personIri));
                 archiveService.ingestExisting(personIri, Map.of(property, orgIri), layer, user);
+                if ((SCHEMA_NS + "worksFor").equals(property)) {
+                    ensureWorkExperience(personIri, orgIri, layer, user);
+                }
             } catch (RuntimeException ex) {
                 enqueueReview(batchId, "Relation", layer, user, candidate, "relation write failed: " + ex.getMessage());
                 pending++;
@@ -744,13 +837,17 @@ public class ExtractService {
                 continue;
             }
             try {
+                Long ownerUserId = "private".equals(layer) ? user.userId() : null;
+                if (existingPersonRelation(fromIri, toIri, relation.type, layer, ownerUserId) != null) {
+                    continue;
+                }
                 String iri = relationService.write(new PersonRelation(
                     null,
                     fromIri,
                     toIri,
                     relation.type,
                     layer,
-                    "private".equals(layer) ? user.userId() : null,
+                    ownerUserId,
                     relation.confidence,
                     batchId,
                     false));
@@ -807,6 +904,10 @@ public class ExtractService {
                 continue;
             }
             try {
+                Long ownerUserId = "private".equals(layer) ? user.userId() : null;
+                if (existingCommunication(subjectIri, peerIri, event.channel, occurredAt, direction, layer, ownerUserId) != null) {
+                    continue;
+                }
                 String id = event.id == null || event.id.isBlank()
                     ? UUID.randomUUID().toString()
                     : event.id;
@@ -820,7 +921,7 @@ public class ExtractService {
                     event.durationSeconds,
                     event.size,
                     layer,
-                    "private".equals(layer) ? user.userId() : null,
+                    ownerUserId,
                     event.confidence,
                     batchId));
                 writes.createdCommunicationIds.add(id);
@@ -1008,8 +1109,14 @@ public class ExtractService {
                 }
                 String recordIri = publishedRecordIri(type, property.iri, proposals);
                 if (recordIri != null) {
-                    enqueueManualEntryReview(batchId, layer, user, subjectIri, property.asMap(recordIri));
-                    pending++;
+                    if (!blankRecordValue(property.value)
+                            && (property.confidence < threshold
+                                || !writePublishedRecord(subjectIri, recordIri, property.value, property.confidence, layer, user))) {
+                        Map<String, Object> reviewCandidate = property.asMap(recordIri);
+                        reviewCandidate.put("subjectIri", subjectIri);
+                        enqueueReview(batchId, type, layer, user, reviewCandidate, "property requires review");
+                        pending++;
+                    }
                     continue;
                 }
                 OntologyProposal accepted;
@@ -1066,8 +1173,13 @@ public class ExtractService {
                 continue;
             }
             if (ontologyService.isPublishedProperty(review.type, proposal.iri())) {
+                Object value = property.get("value");
+                UiProperty definition = indexProperties(ontologyService.uiSchema(review.type)).get(proposal.iri());
+                if (definition != null && "record".equals(definition.valueType())) {
+                    value = coerceRecordValue(definition, value);
+                }
                 archiveService.ingestExisting(
-                    subjectIri, Map.of(proposal.iri(), property.get("value")), review.layer, user);
+                    subjectIri, Map.of(proposal.iri(), value), review.layer, user);
                 continue;
             }
             boolean alreadyPending = proposedPropertyService.listPendingFacts().stream()
@@ -1097,11 +1209,16 @@ public class ExtractService {
             }
             String recordIri = proposedPropertyService.publishedRecordIri(
                 review.type, stringOrNull(property.get("iri")));
-            if (recordIri != null) {
-                Map<String, Object> value = stringifyKeys(property);
-                value.put("iri", recordIri);
-                value.put("itemId", review.candidate.get("itemId"));
-                enqueueManualEntryReview(review.batchId, review.layer, user, personIri, value);
+            if (recordIri != null && !blankRecordValue(property.get("value"))) {
+                double confidence = property.get("confidence") instanceof Number number
+                    ? number.doubleValue() : threshold;
+                if (!writePublishedRecord(
+                        personIri, recordIri, property.get("value"), confidence, review.layer, user)) {
+                    Map<String, Object> value = stringifyKeys(property);
+                    value.put("iri", recordIri);
+                    value.put("subjectIri", personIri);
+                    enqueueReview(review.batchId, review.type, review.layer, user, value, "property requires review");
+                }
             }
         }
     }
@@ -1254,7 +1371,17 @@ public class ExtractService {
                         || materialImageHint(property.value))) {
                 continue;
             }
-            if (!typeValid(definition, property.value)) {
+            Object value = property.value;
+            if ("record".equals(definition.valueType())) {
+                if (blankRecordValue(value)) {
+                    continue;
+                }
+                value = coerceRecordValue(definition, value);
+            }
+            if (!typeValid(definition, value)) {
+                if ("object".equals(definition.valueType())) {
+                    continue;
+                }
                 held.add(snapshot);
                 propertyIssue = true;
                 continue;
@@ -1264,7 +1391,7 @@ public class ExtractService {
                 propertyIssue = true;
                 continue;
             }
-            putValue(accepted, iri, property.value, true);
+            putValue(accepted, iri, value, true);
         }
         Alignment alignment = align(type, accepted, user);
         Map<String, Object> candidate = candidateMap(type, entity, accepted, held, alignment, proposals);
@@ -1347,7 +1474,12 @@ public class ExtractService {
                     batchId);
                 return subjectIri;
             }
-            archiveService.ingestExisting(subjectIri, Map.of(propertyIri, candidate.get("value")), layer, user);
+            Object value = candidate.get("value");
+            UiProperty definition = indexProperties(ontologyService.uiSchema(subjectType)).get(propertyIri);
+            if (definition != null && "record".equals(definition.valueType())) {
+                value = coerceRecordValue(definition, value);
+            }
+            archiveService.ingestExisting(subjectIri, Map.of(propertyIri, value), layer, user);
             return subjectIri;
         }
         if ("Relation".equals(type)) {
@@ -1364,6 +1496,9 @@ public class ExtractService {
             candidate.put("organizationIri", String.valueOf(orgIri));
             archiveService.ingestExisting(
                 String.valueOf(personIri), Map.of(String.valueOf(property), String.valueOf(orgIri)), layer, user);
+            if ((SCHEMA_NS + "worksFor").equals(String.valueOf(property))) {
+                ensureWorkExperience(String.valueOf(personIri), String.valueOf(orgIri), layer, user);
+            }
             return String.valueOf(personIri);
         }
         if ("PersonRelation".equals(type)) {
@@ -1380,16 +1515,21 @@ public class ExtractService {
             }
             double confidence = candidate.get("confidence") instanceof Number number
                 ? number.doubleValue() : threshold;
-            relationService.write(new PersonRelation(
-                null,
-                String.valueOf(fromIri),
-                String.valueOf(toIri),
-                String.valueOf(relationType),
-                layer,
-                "private".equals(layer) ? user.userId() : null,
-                confidence,
-                batchId,
-                false));
+            Long ownerUserId = "private".equals(layer) ? user.userId() : null;
+            if (existingPersonRelation(
+                    String.valueOf(fromIri), String.valueOf(toIri), String.valueOf(relationType), layer, ownerUserId)
+                    == null) {
+                relationService.write(new PersonRelation(
+                    null,
+                    String.valueOf(fromIri),
+                    String.valueOf(toIri),
+                    String.valueOf(relationType),
+                    layer,
+                    ownerUserId,
+                    confidence,
+                    batchId,
+                    false));
+            }
             candidate.put("fromIri", String.valueOf(fromIri));
             candidate.put("toIri", String.valueOf(toIri));
             return String.valueOf(fromIri);
@@ -1416,19 +1556,32 @@ public class ExtractService {
             }
             double confidence = candidate.get("confidence") instanceof Number number
                 ? number.doubleValue() : threshold;
-            communicationService.write(new CommunicationEvent(
-                eventId,
+            Long ownerUserId = "private".equals(layer) ? user.userId() : null;
+            String existingId = existingCommunication(
                 String.valueOf(subjectIri),
                 String.valueOf(peerIri),
                 stringOrNull(candidate.get("channel")),
                 occurredAt,
                 direction,
-                integerOrNull(candidate.get("durationSeconds")),
-                integerOrNull(candidate.get("size")),
                 layer,
-                "private".equals(layer) ? user.userId() : null,
-                confidence,
-                batchId));
+                ownerUserId);
+            if (existingId != null) {
+                eventId = existingId;
+            } else {
+                communicationService.write(new CommunicationEvent(
+                    eventId,
+                    String.valueOf(subjectIri),
+                    String.valueOf(peerIri),
+                    stringOrNull(candidate.get("channel")),
+                    occurredAt,
+                    direction,
+                    integerOrNull(candidate.get("durationSeconds")),
+                    integerOrNull(candidate.get("size")),
+                    layer,
+                    ownerUserId,
+                    confidence,
+                    batchId));
+            }
             candidate.put("id", eventId);
             candidate.put("subjectIri", String.valueOf(subjectIri));
             candidate.put("peerIri", String.valueOf(peerIri));
@@ -1576,10 +1729,102 @@ public class ExtractService {
         if (matched.size() == 1) {
             return Alignment.existing(matched.iterator().next());
         }
+        if ("Organization".equals(type)) {
+            Object name = firstValue(values.get(SCHEMA_NS + "name"));
+            if (name != null && !String.valueOf(name).isBlank()) {
+                List<String> nameMatches = visiblePropertyMatches(type, SCHEMA_NS + "name", name, user);
+                if (nameMatches.size() > 1) {
+                    return Alignment.review("multiple alignment candidates");
+                }
+                if (nameMatches.size() == 1) {
+                    return Alignment.existing(nameMatches.get(0));
+                }
+                return Alignment.createNew();
+            }
+        }
         if (!hasIdentity) {
             return Alignment.review("missing identity keys");
         }
         return Alignment.createNew();
+    }
+
+    private List<String> visiblePropertyMatches(String type, String key, Object value, CurrentUser user) {
+        List<String> matches = archiveService.findByAlignment(type, key, String.valueOf(value));
+        if (matches.isEmpty()) {
+            return archiveService.findIrisByProperty(type, key, value, user);
+        }
+        return matches.stream()
+            .filter(iri -> {
+                try {
+                    archiveService.getVisible(iri, user);
+                    return true;
+                } catch (RuntimeException ex) {
+                    return false;
+                }
+            })
+            .toList();
+    }
+
+    private String existingPersonRelation(
+            String fromIri, String toIri, String type, String layer, Long ownerUserId) {
+        if (relationService == null || fromIri == null || toIri == null || type == null) {
+            return null;
+        }
+        boolean directed = ontologyService.analysisCatalog().relationTypes().stream()
+            .filter(term -> type.equals(term.code()))
+            .findFirst()
+            .map(term -> term.directed())
+            .orElse(true);
+        for (PersonRelation existing : relationService.listByPerson(fromIri)) {
+            if (!type.equals(existing.type()) || !layer.equals(existing.layer())) {
+                continue;
+            }
+            if (ownerUserId == null ? existing.ownerUserId() != null : !ownerUserId.equals(existing.ownerUserId())) {
+                continue;
+            }
+            String existingFrom = existing.reverse() ? existing.toIri() : existing.fromIri();
+            String existingTo = existing.reverse() ? existing.fromIri() : existing.toIri();
+            boolean sameDirection = fromIri.equals(existingFrom) && toIri.equals(existingTo);
+            boolean oppositeDirection = fromIri.equals(existingTo) && toIri.equals(existingFrom);
+            if (sameDirection || (!directed && oppositeDirection)) {
+                return existing.iri();
+            }
+        }
+        return null;
+    }
+
+    private String existingCommunication(
+            String subjectIri,
+            String peerIri,
+            String channel,
+            Instant occurredAt,
+            String direction,
+            String layer,
+            Long ownerUserId) {
+        if (communicationService == null || subjectIri == null || peerIri == null || occurredAt == null) {
+            return null;
+        }
+        for (CommunicationEvent existing : communicationService.listByPerson(subjectIri)) {
+            boolean sameEndpoints = subjectIri.equals(existing.subjectIri()) && peerIri.equals(existing.peerIri());
+            boolean swappedEndpoints = subjectIri.equals(existing.peerIri()) && peerIri.equals(existing.subjectIri());
+            if (!sameEndpoints && !swappedEndpoints) {
+                continue;
+            }
+            if (channel == null ? existing.channel() != null : !channel.equals(existing.channel())) {
+                continue;
+            }
+            if (!occurredAt.equals(existing.occurredAt()) || !layer.equals(existing.layer())) {
+                continue;
+            }
+            if (ownerUserId == null ? existing.ownerUserId() != null : !ownerUserId.equals(existing.ownerUserId())) {
+                continue;
+            }
+            if (sameEndpoints && (direction == null ? existing.direction() != null : !direction.equals(existing.direction()))) {
+                continue;
+            }
+            return existing.id();
+        }
+        return null;
     }
 
     private ParsedExtraction parseExpertJson(String raw) {
@@ -1944,7 +2189,7 @@ public class ExtractService {
         List<Map<String, Object>> properties = new ArrayList<>();
         for (String type : List.of("Person", "Organization")) {
             for (UiProperty property : ontologyService.uiSchema(type).properties()) {
-                if (property.deprecated() || "record".equals(property.valueType())) {
+                if (property.deprecated()) {
                     continue;
                 }
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -1953,6 +2198,18 @@ public class ExtractService {
                 item.put("name", property.name());
                 item.put("valueType", property.valueType());
                 item.put("multiValued", property.multiValued());
+                if ("record".equals(property.valueType()) && property.recordFields() != null) {
+                    List<Map<String, Object>> fields = new ArrayList<>();
+                    for (var field : property.recordFields()) {
+                        Map<String, Object> fieldItem = new LinkedHashMap<>();
+                        fieldItem.put("name", field.name());
+                        fieldItem.put("label", field.label());
+                        fieldItem.put("valueType", field.valueType());
+                        fieldItem.put("required", field.required());
+                        fields.add(fieldItem);
+                    }
+                    item.put("recordFields", fields);
+                }
                 properties.add(item);
             }
         }
@@ -2189,9 +2446,161 @@ public class ExtractService {
             case "date" -> text.matches("\\d{4}-\\d{2}-\\d{2}.*");
             case "url" -> text.startsWith("http://") || text.startsWith("https://");
             case "object" -> text.startsWith("https://archive.local/id/");
-            case "record" -> false;
+            case "record" -> recordValid(property, value);
             default -> true;
         };
+    }
+
+    private static boolean recordValid(UiProperty property, Object value) {
+        if (!(value instanceof Map<?, ?> raw)) {
+            return false;
+        }
+        Map<String, Object> record = stringifyKeys(raw);
+        List<RecordField> fields = property.recordFields() == null ? List.of() : property.recordFields();
+        Map<String, RecordField> byName = new LinkedHashMap<>();
+        for (RecordField field : fields) {
+            byName.put(field.name(), field);
+        }
+        for (Map.Entry<String, Object> entry : record.entrySet()) {
+            RecordField field = byName.get(entry.getKey());
+            if (field == null) {
+                return false;
+            }
+            if (!blankField(entry.getValue()) && !recordFieldTypeValid(field.valueType(), entry.getValue())) {
+                return false;
+            }
+        }
+        for (RecordField field : fields) {
+            if (field.required() && blankField(record.get(field.name()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean recordFieldTypeValid(String type, Object value) {
+        if (!(value instanceof String) && !(value instanceof Number) && !(value instanceof Boolean)) {
+            return false;
+        }
+        String text = String.valueOf(value).trim();
+        return switch (type == null ? "string" : type) {
+            case "number" -> isNumber(text);
+            case "boolean" -> "true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text);
+            case "date" -> text.matches("\\d{4}-\\d{2}-\\d{2}");
+            case "datetime" -> text.matches("\\d{4}-\\d{2}-\\d{2}.*");
+            default -> true;
+        };
+    }
+
+    private static boolean blankField(Object value) {
+        return value == null || String.valueOf(value).isBlank();
+    }
+
+    private static Object coerceRecordValue(UiProperty property, Object value) {
+        if (value instanceof List<?> list) {
+            List<Object> coerced = new ArrayList<>();
+            for (Object item : list) {
+                Object next = coerceRecordValue(property, item);
+                if (next != null) {
+                    coerced.add(next);
+                }
+            }
+            return coerced;
+        }
+        if (value instanceof Map<?, ?> map) {
+            return stringifyKeys(map);
+        }
+        if (value instanceof String text && !text.isBlank()) {
+            String field = primaryRecordField(property);
+            if (field == null) {
+                return text.trim();
+            }
+            Map<String, Object> record = new LinkedHashMap<>();
+            record.put(field, text.trim());
+            return record;
+        }
+        return value;
+    }
+
+    private static String primaryRecordField(UiProperty property) {
+        if (property.recordFields() == null || property.recordFields().isEmpty()) {
+            return null;
+        }
+        for (RecordField field : property.recordFields()) {
+            if (field.required()) {
+                return field.name();
+            }
+        }
+        return property.recordFields().get(0).name();
+    }
+
+    private boolean writePublishedRecord(
+            String subjectIri,
+            String recordIri,
+            Object raw,
+            double confidence,
+            String layer,
+            CurrentUser user) {
+        String type = archiveService.subjectType(subjectIri);
+        UiProperty definition = indexProperties(ontologyService.uiSchema(type)).get(recordIri);
+        if (definition == null || !"record".equals(definition.valueType())) {
+            return false;
+        }
+        Object coerced = coerceRecordValue(definition, raw);
+        if (!typeValid(definition, coerced)) {
+            return false;
+        }
+        archiveService.ingestExisting(subjectIri, Map.of(recordIri, coerced), layer, user);
+        return true;
+    }
+
+    private void ensureWorkExperience(String personIri, String orgIri, String layer, CurrentUser user) {
+        ArchiveView person = archiveService.getVisible(personIri, user);
+        ArchiveView org = archiveService.getVisible(orgIri, user);
+        Map<String, Object> personValues = "public".equals(layer) ? person.publicValues() : person.privateValues();
+        Map<String, Object> orgValues = "public".equals(layer) ? org.publicValues() : org.privateValues();
+        Object orgName = firstValue(orgValues.get(SCHEMA_NS + "name"));
+        if (orgName == null || String.valueOf(orgName).isBlank()) {
+            orgName = firstValue(org.publicValues().get(SCHEMA_NS + "name"));
+        }
+        if (orgName == null || String.valueOf(orgName).isBlank()) {
+            orgName = firstValue(org.privateValues().get(SCHEMA_NS + "name"));
+        }
+        if (orgName == null || String.valueOf(orgName).isBlank()) {
+            return;
+        }
+        String workIri = ARCHIVE_NS + "workExperience";
+        if (hasWorkOrganization(personValues.get(workIri), String.valueOf(orgName))
+                || hasWorkOrganization(person.publicValues().get(workIri), String.valueOf(orgName))
+                || hasWorkOrganization(person.privateValues().get(workIri), String.valueOf(orgName))) {
+            return;
+        }
+        Map<String, Object> record = new LinkedHashMap<>();
+        record.put("organization", String.valueOf(orgName));
+        Object title = firstValue(personValues.get(SCHEMA_NS + "jobTitle"));
+        if (title == null) {
+            title = firstValue(person.privateValues().get(SCHEMA_NS + "jobTitle"));
+        }
+        if (title != null && !String.valueOf(title).isBlank()) {
+            record.put("title", String.valueOf(title));
+        }
+        archiveService.ingestExisting(personIri, Map.of(workIri, record), layer, user);
+    }
+
+    private static boolean hasWorkOrganization(Object value, String organization) {
+        if (value instanceof List<?> list) {
+            for (Object item : list) {
+                if (hasWorkOrganization(item, organization)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (value instanceof Map<?, ?> record) {
+            Object existing = record.get("organization");
+            return existing != null && organization.equals(String.valueOf(existing));
+        }
+        return false;
     }
 
     private static boolean isNumber(String text) {
@@ -2237,13 +2646,25 @@ public class ExtractService {
         }
         String iri = raw.trim();
         if (iri.startsWith("schema:")) {
-            return SCHEMA_NS + iri.substring("schema:".length());
+            iri = SCHEMA_NS + iri.substring("schema:".length());
         }
         if (iri.startsWith("archive:")) {
             return ARCHIVE_NS + iri.substring("archive:".length());
         }
         if (iri.startsWith("http://schema.org/")) {
-            return SCHEMA_NS + iri.substring("http://schema.org/".length());
+            iri = SCHEMA_NS + iri.substring("http://schema.org/".length());
+        }
+        if (!iri.contains("://") && !iri.contains("/") && !iri.contains("#") && !iri.contains(":")) {
+            if (ARCHIVE_PROPERTY_LOCAL_NAMES.contains(iri)) {
+                return ARCHIVE_NS + iri;
+            }
+            return SCHEMA_NS + iri;
+        }
+        if (iri.startsWith(SCHEMA_NS)) {
+            String local = iri.substring(SCHEMA_NS.length());
+            if (ARCHIVE_PROPERTY_LOCAL_NAMES.contains(local)) {
+                return ARCHIVE_NS + local;
+            }
         }
         return iri;
     }
@@ -2292,7 +2713,28 @@ public class ExtractService {
             }
             return values;
         }
+        if (node.isObject()) {
+            Map<String, Object> values = new LinkedHashMap<>();
+            node.fields().forEachRemaining(entry -> values.put(entry.getKey(), jsonValue(entry.getValue())));
+            return values;
+        }
         return node.asText();
+    }
+
+    private static boolean blankRecordValue(Object value) {
+        if (value == null) {
+            return true;
+        }
+        if (value instanceof String text) {
+            return text.isBlank();
+        }
+        if (value instanceof List<?> list) {
+            return list.isEmpty() || list.stream().allMatch(ExtractService::blankRecordValue);
+        }
+        if (value instanceof Map<?, ?> map) {
+            return map.isEmpty() || map.values().stream().allMatch(ExtractService::blankRecordValue);
+        }
+        return false;
     }
 
     private boolean materialImageHint(Object value) {
@@ -2411,6 +2853,12 @@ public class ExtractService {
                     continue;
                 }
                 Object value = property.get("value");
+                if ("record".equals(definition.valueType())) {
+                    if (blankRecordValue(value)) {
+                        continue;
+                    }
+                    value = coerceRecordValue(definition, value);
+                }
                 if (!typeValid(definition, value)) {
                     continue;
                 }
@@ -2846,6 +3294,9 @@ public class ExtractService {
         public int pendingReview;
         public int remaining;
         public String status;
+        public String kind;
+        public String filename;
+        public Instant createdAt;
 
         public BatchRecord() {
         }

@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 public class SearchService {
     public static final int DEFAULT_SIZE = 20;
@@ -224,7 +225,8 @@ public class SearchService {
                 document.iri(),
                 document.type(),
                 values,
-                visibleName.value()
+                visibleName.value(),
+                visibleValues(document, user)
             ));
         }
         int total = matched.size();
@@ -612,10 +614,24 @@ public class SearchService {
     }
 
     private static Map<String, Object> publicValues(SearchDocument document) {
+        return collectValues(document, ArchiveService.IndexedFact::isPublic);
+    }
+
+    private static Map<String, Object> visibleValues(SearchDocument document, CurrentUser user) {
+        return collectValues(document, fact -> factVisible(fact, user));
+    }
+
+    private static Map<String, Object> collectValues(
+            SearchDocument document,
+            Predicate<ArchiveService.IndexedFact> include) {
         Map<String, List<Object>> buckets = new LinkedHashMap<>();
         for (ArchiveService.IndexedFact fact : document.facts()) {
-            if (fact.isPublic()) {
-                buckets.computeIfAbsent(fact.propertyIri(), key -> new ArrayList<>()).add(fact.value());
+            if (!include.test(fact) || fact.value() == null) {
+                continue;
+            }
+            List<Object> bucket = buckets.computeIfAbsent(fact.propertyIri(), key -> new ArrayList<>());
+            if (!containsEquivalent(bucket, fact.value())) {
+                bucket.add(fact.value());
             }
         }
         Map<String, Object> values = new LinkedHashMap<>();
@@ -628,6 +644,16 @@ public class SearchService {
             }
         }
         return values;
+    }
+
+    private static boolean containsEquivalent(List<Object> items, Object value) {
+        String needle = String.valueOf(value);
+        for (Object item : items) {
+            if (item == value || needle.equals(String.valueOf(item))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean factVisible(ArchiveService.IndexedFact fact, CurrentUser user) {

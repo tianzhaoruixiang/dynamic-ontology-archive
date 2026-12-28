@@ -48,8 +48,10 @@ class FallbackExtractExpertTest {
 
         assertTrue(raw.contains("林档案"));
         assertEquals("Bearer test-key", auth.get());
-        assertTrue(body.get().contains("deepseek-chat"));
+        assertTrue(body.get().contains("deepseek-flash"));
         assertTrue(body.get().contains("林档案"));
+        assertTrue(body.get().contains("\"thinking\""));
+        assertTrue(body.get().contains("\"disabled\""));
     }
 
     @Test
@@ -118,7 +120,7 @@ class FallbackExtractExpertTest {
         LlmProperties llmProperties = new LlmProperties();
         llmProperties.setBaseUrl(llmBaseUrl);
         llmProperties.setApiKey("test-key");
-        llmProperties.setModel("deepseek-chat");
+        llmProperties.setModel("deepseek-flash");
         llmProperties.setTimeoutMs(5000);
         return new FallbackExtractExpert(new QianxunClient(qianxunProperties), llmProperties);
     }

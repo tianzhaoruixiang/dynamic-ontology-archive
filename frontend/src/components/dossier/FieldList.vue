@@ -1,7 +1,7 @@
 <template>
   <dl v-if="rows.length" class="dossier-fields">
-    <div v-for="row in rows" :key="row.property.iri" :class="{ private: row.isPrivate }">
-      <dt>{{ row.property.label }}：</dt>
+    <div v-for="row in rows" :key="row.property.iri" :class="{ private: row.isPrivate, wide: row.property.iri.endsWith('description') || row.property.iri.endsWith('remark') }">
+      <dt>{{ row.property.label }}</dt>
       <dd>
         <template v-for="(item, index) in row.items" :key="index">
           <a v-if="isArchive(item)" :href="appHref(`/archives/${encodeArchiveIri(String(item))}`)">{{ text(row.property, item) }}</a>

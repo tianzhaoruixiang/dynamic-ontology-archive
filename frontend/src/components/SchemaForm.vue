@@ -48,6 +48,7 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
 import { appHref } from '../api/paths'
+import { visibleFacetOptions } from '../archive/personList'
 
 export type UiProperty = {
   iri: string
@@ -151,7 +152,7 @@ const groupedProperties = computed(() => {
 })
 
 function optionsFor(iri: string): SchemaOption[] {
-  return props.options?.[iri] ?? []
+  return visibleFacetOptions(props.options?.[iri] ?? [])
 }
 
 function optionLabel(iri: string, value: unknown): string {
@@ -207,7 +208,7 @@ defineExpose({ model })
 .schema-group {
   margin: 18px 0 10px;
   padding-bottom: 6px;
-  border-bottom: 1px solid rgba(14, 26, 43, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 16px;
 }
 .schema-grid {
@@ -227,6 +228,6 @@ defineExpose({ model })
   margin-bottom: 12px;
 }
 .schema-form :deep(.ant-form-item-label > label) {
-  color: #6b7280;
+  color: #8a8f98;
 }
 </style>

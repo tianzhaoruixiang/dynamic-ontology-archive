@@ -148,6 +148,34 @@ test('editable scalar fields accept multiple values by default', () => {
   expect(wrapper.findAll('.ant-select').length).toBeGreaterThanOrEqual(2)
 })
 
+test('hides unknown object options from editable selects', () => {
+  const wrapper = mount(SchemaForm, {
+    props: {
+      schema: {
+        type: 'Person',
+        version: '1',
+        properties: [
+          { iri: 'https://schema.org/worksFor', name: 'worksFor', label: '任职机构', valueType: 'object', multiValued: false, required: false, deprecated: false, group: '任职与教育', order: 1, showInDetail: true, showInList: true, searchable: true }
+        ]
+      },
+      values: {},
+      readonly: false,
+      options: {
+        'https://schema.org/worksFor': [
+          { value: 'https://archive.local/id/org/1', label: '某研究所' },
+          { value: '__unknown__', label: '未知' }
+        ]
+      }
+    }
+  })
+  const select = wrapper.findComponent({ name: 'ASelect' })
+  expect(select.exists()).toBe(true)
+  expect(select.props('options')).toEqual([
+    { value: 'https://archive.local/id/org/1', label: '某研究所' }
+  ])
+  expect(wrapper.text()).not.toContain('未知')
+})
+
 test('record properties are not rendered in the generic form', () => {
   const wrapper = mount(SchemaForm, {
     props: {

@@ -146,7 +146,8 @@ test('boolean values are shown in Chinese', async () => {
     ...properties,
     { ...base, iri: flag, name: 'verified', label: '已核实', valueType: 'boolean' }
   ])
-  expect(wrapper.find('#dossier-other').text()).toContain('已核实：是')
+  expect(wrapper.find('#dossier-other').text()).toContain('已核实')
+  expect(wrapper.find('#dossier-other').text()).toContain('是')
 })
 
 function analysisWith(item: Record<string, unknown>, total = 1) {
@@ -642,4 +643,14 @@ test('hiding empty panels keeps the section being edited', async () => {
   expect((wrapper.find('[data-field="summary"]').element as HTMLTextAreaElement).value).toBe('新记录')
   await buttonIn(wrapper.find('#dossier-stains'), '取消')?.trigger('click')
   expect(shown()).toEqual(['dossier-basic'])
+})
+
+test('person dossier hides empty side facts and empty tags', async () => {
+  const { wrapper } = await mountPerson({ publicValues: { 'https://schema.org/name': '甲' } })
+  expect(wrapper.find('.person-dossier').exists()).toBe(true)
+  expect(wrapper.find('.dossier-facts').text()).not.toContain('证件号码')
+  expect(wrapper.find('.dossier-facts').text()).not.toContain('-')
+  expect(wrapper.find('.dossier-side').text()).not.toContain('当前没有可见标签')
+  expect(wrapper.text()).toContain('管理标签')
+  expect(wrapper.findAll('.dossier-section')).toHaveLength(18)
 })

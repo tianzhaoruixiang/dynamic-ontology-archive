@@ -1,6 +1,7 @@
 package com.archive.web;
 
 import com.archive.extract.BatchProgress;
+import com.archive.extract.BatchTask;
 import com.archive.extract.ExtractReview;
 import com.archive.extract.ExtractService;
 import com.archive.extract.TabularFileParser;
@@ -52,7 +53,8 @@ public class ExtractController {
             throw new IllegalArgumentException("请上传 CSV 或 Excel 文件");
         }
         List<Map<String, Object>> records = TabularFileParser.parse(file.getBytes(), file.getOriginalFilename());
-        String batchId = extractService.submitStructured(records, layer, currentUser(request));
+        String batchId = extractService.submitStructured(
+            records, layer, currentUser(request), file.getOriginalFilename());
         return envelope(Map.of("batchId", batchId));
     }
 
@@ -73,6 +75,13 @@ public class ExtractController {
             @RequestBody(required = false) Map<String, Object> body,
             HttpServletRequest request) {
         return importStructured(body, request);
+    }
+
+    @GetMapping("/api/extract/batches")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> listBatches(HttpServletRequest request) {
+        List<BatchTask> tasks = extractService.listBatches(currentUser(request));
+        return envelope(tasks);
     }
 
     @GetMapping("/api/extract/batches/{batchId}")

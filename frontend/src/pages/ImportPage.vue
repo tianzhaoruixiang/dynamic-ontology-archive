@@ -19,7 +19,7 @@
     <div class="import-grid">
       <section class="home-panel">
         <h2>结构化记录</h2>
-        <p class="page-lead">上传 CSV 或 Excel，也可以粘贴文本或 JSON。提交后对齐人物与机构。</p>
+        <p class="page-lead">上传 CSV 或 Excel。提交后立即受理，成败请在导入任务列表中查看。</p>
         <label class="file-drop">
           <input
             ref="tabularInput"
@@ -31,13 +31,6 @@
           <span class="muted">首行作为表头，每一行生成一条结构化记录</span>
         </label>
         <a-button :loading="submittingTabular" style="margin-top: 16px" @click="submitTabular">提交表格文件</a-button>
-        <a-textarea
-          v-model:value="structuredText"
-          :rows="6"
-          style="margin-top: 16px"
-          placeholder='每行一条文本，或 JSON 数组，例如 [{"text":"赵六 zhao@example.com"}]'
-        />
-        <a-button type="primary" :loading="submittingStructured" style="margin-top: 16px" @click="submitStructured">提交结构化导入</a-button>
       </section>
       <section class="home-panel">
         <h2>非结构化文件</h2>
@@ -50,58 +43,67 @@
         <a-button :loading="submittingFile" style="margin-top: 16px" @click="submitFile">提交文件导入</a-button>
       </section>
     </div>
-    <section v-if="batchId" class="home-panel" style="margin-top: 16px">
-      <h2>批次进度</h2>
-      <p>批次号：{{ batchId }}</p>
-      <div v-if="progress" class="stat-grid">
-        <div class="stat-card"><strong>{{ progress.status }}</strong><span>状态</span></div>
-        <div class="stat-card"><strong>{{ progress.success }}</strong><span>成功</span></div>
-        <div class="stat-card"><strong>{{ progress.failed }}</strong><span>失败</span></div>
-        <div class="stat-card"><strong>{{ progress.pendingReview }}</strong><span>待审核</span></div>
+    <section class="home-panel" style="margin-top: 16px">
+      <h2>导入任务列表</h2>
+      <p class="page-lead">提交成功只表示任务已受理。处理中、成功或失败会在这里更新。</p>
+      <p v-if="!tasks.length" class="muted">暂无导入任务</p>
+      <div v-else class="task-list">
+        <article v-for="task in tasks" :key="task.batchId" class="task-row">
+          <div>
+            <strong>{{ task.filename || (task.kind === 'unstructured' ? '未命名文件' : '结构化表格') }}</strong>
+            <p class="muted">批次号：{{ task.batchId }}</p>
+          </div>
+          <div class="task-meta">
+            <span>{{ statusLabel(task.status) }}</span>
+            <span>成功 {{ task.success }}</span>
+            <span>失败 {{ task.failed }}</span>
+            <span>待审核 {{ task.pendingReview }}</span>
+            <span>合计 {{ task.total }}</span>
+            <span v-if="task.failed > 0 && task.error">{{ task.error }}</span>
+          </div>
+          <a-button
+            v-if="task.failed > 0"
+            :loading="retryingId === task.batchId"
+            @click="retryFailed(task.batchId)"
+          >重试失败项</a-button>
+        </article>
       </div>
-      <p v-if="progress">合计 {{ progress.total }}</p>
-      <a-button
-        v-if="progress && progress.failed > 0"
-        :loading="retrying"
-        @click="retryFailed"
-      >重试失败项</a-button>
     </section>
   </div>
 </template>
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import GovernanceNav from '../components/GovernanceNav.vue'
 import {
   ApiError,
-  fetchExtractBatch,
   fetchMe,
+  listExtractBatches,
   retryExtractBatch,
   submitExtractFile,
-  submitExtractStructured,
   submitExtractTabular,
-  type BatchProgress,
+  type BatchTask,
   type CurrentUser
 } from '../api/archive'
 import { canWriteArchives } from '../auth/access'
 
+const TERMINAL = ['completed', 'failed', 'pending_review', 'completed_with_errors']
+
 const router = useRouter()
 const currentUser = ref<CurrentUser | null>(null)
 const layer = ref<'private' | 'public'>('private')
-const structuredText = ref('赵六 zhao@example.com')
 const file = ref<File | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const tabularFile = ref<File | null>(null)
 const tabularInput = ref<HTMLInputElement | null>(null)
-const submittingStructured = ref(false)
 const submittingTabular = ref(false)
 const submittingFile = ref(false)
-const retrying = ref(false)
+const retryingId = ref('')
 const error = ref('')
 const success = ref('')
-const batchId = ref('')
-const progress = ref<BatchProgress | null>(null)
+const tasks = ref<BatchTask[]>([])
 const canWritePublic = ref(false)
+let pollTimer: ReturnType<typeof setTimeout> | null = null
 
 function onFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -127,44 +129,45 @@ function openTabularPicker() {
   tabularInput.value?.click()
 }
 
-function parseRecords(text: string): Array<Record<string, unknown>> {
-  const trimmed = text.trim()
-  if (!trimmed) {
-    return []
+function statusLabel(status: string) {
+  const labels: Record<string, string> = {
+    queued: '排队中',
+    running: '处理中',
+    completed: '成功',
+    failed: '失败',
+    pending_review: '待审核',
+    completed_with_errors: '部分失败'
   }
-  if (trimmed.startsWith('[')) {
-    const parsed = JSON.parse(trimmed) as unknown
-    if (!Array.isArray(parsed)) {
-      throw new Error('结构化记录必须是数组')
-    }
-    return parsed.map((item) => (typeof item === 'string' ? { text: item } : item as Record<string, unknown>))
-  }
-  return trimmed.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => ({ text: line }))
+  return labels[status] ? `${labels[status]}（${status}）` : status
 }
 
-async function poll(id: string) {
-  while (true) {
-    progress.value = await fetchExtractBatch(id)
-    if (['completed', 'failed', 'pending_review', 'completed_with_errors'].includes(progress.value.status)) {
-      return
-    }
-    await new Promise((resolve) => setTimeout(resolve, 300))
+function hasOpenTask() {
+  return tasks.value.some((task) => !TERMINAL.includes(task.status))
+}
+
+function stopPolling() {
+  if (pollTimer != null) {
+    clearTimeout(pollTimer)
+    pollTimer = null
   }
 }
 
-async function submitStructured() {
-  error.value = ''
-  success.value = ''
-  submittingStructured.value = true
+function schedulePoll() {
+  stopPolling()
+  if (!hasOpenTask()) {
+    return
+  }
+  pollTimer = setTimeout(async () => {
+    await refreshTasks()
+  }, 1000)
+}
+
+async function refreshTasks() {
   try {
-    const result = await submitExtractStructured(parseRecords(structuredText.value), layer.value)
-    batchId.value = result.batchId
-    await poll(result.batchId)
-    success.value = '已提交批次 ' + result.batchId
+    tasks.value = await listExtractBatches()
+    schedulePoll()
   } catch (ex) {
     handleError(ex)
-  } finally {
-    submittingStructured.value = false
   }
 }
 
@@ -180,9 +183,8 @@ async function submitTabular() {
   submittingTabular.value = true
   try {
     const result = await submitExtractTabular(tabularFile.value, layer.value)
-    batchId.value = result.batchId
-    await poll(result.batchId)
-    success.value = '已提交批次 ' + result.batchId
+    success.value = '导入已提交 ' + result.batchId
+    await refreshTasks()
   } catch (ex) {
     handleError(ex)
   } finally {
@@ -202,9 +204,8 @@ async function submitFile() {
   submittingFile.value = true
   try {
     const result = await submitExtractFile(file.value, layer.value)
-    batchId.value = result.batchId
-    await poll(result.batchId)
-    success.value = '已提交批次 ' + result.batchId
+    success.value = '导入已提交 ' + result.batchId
+    await refreshTasks()
   } catch (ex) {
     handleError(ex)
   } finally {
@@ -212,22 +213,18 @@ async function submitFile() {
   }
 }
 
-async function retryFailed() {
-  if (!batchId.value) {
-    return
-  }
+async function retryFailed(batchId: string) {
   error.value = ''
   success.value = ''
-  retrying.value = true
+  retryingId.value = batchId
   try {
-    const result = await retryExtractBatch(batchId.value)
-    batchId.value = result.batchId
-    await poll(result.batchId)
+    const result = await retryExtractBatch(batchId)
     success.value = '已重试批次 ' + result.batchId
+    await refreshTasks()
   } catch (ex) {
     handleError(ex)
   } finally {
-    retrying.value = false
+    retryingId.value = ''
   }
 }
 
@@ -243,8 +240,13 @@ onMounted(async () => {
   try {
     currentUser.value = await fetchMe()
     canWritePublic.value = canWriteArchives(currentUser.value)
+    await refreshTasks()
   } catch (ex) {
     handleError(ex)
   }
+})
+
+onUnmounted(() => {
+  stopPolling()
 })
 </script>

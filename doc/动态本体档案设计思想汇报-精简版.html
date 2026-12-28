@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>动态本体档案设计思想汇报 · 精简版</title>
+  <style>
+    :root {
+      --ink: #1c2430;
+      --muted: #5b6573;
+      --line: #d7dde6;
+      --paper: #f4f1ea;
+      --card: #fffcf7;
+      --navy: #1e3a5f;
+      --navy-2: #2c5282;
+      --accent: #b45309;
+      --ok: #1f6b4a;
+      --chip: #e8eef6;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.65;
+    }
+    a { color: var(--navy-2); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: #eef2f7;
+      padding: 1px 4px;
+    }
+    .wrap {
+      display: grid;
+      grid-template-columns: 228px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    nav {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow: auto;
+      padding: 24px 18px;
+      background: #17283d;
+      color: #d7e2ef;
+    }
+    nav h1 {
+      margin: 0 0 4px;
+      font-size: 15px;
+      font-weight: 650;
+      color: #fff;
+      letter-spacing: 0.04em;
+    }
+    nav p { margin: 0 0 16px; font-size: 12px; color: #9bb0c7; }
+    nav a {
+      display: block;
+      color: #d7e2ef;
+      text-decoration: none;
+      font-size: 13px;
+      padding: 5px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    nav a:hover { color: #fff; }
+    nav .nav-links {
+      margin-top: 18px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255,255,255,0.1);
+      font-size: 12px;
+      color: #9bb0c7;
+      line-height: 1.7;
+    }
+    nav .nav-links a { border: 0; padding: 2px 0; color: #c9d7ea; }
+    main { padding: 36px 44px 72px; max-width: 980px; }
+    .cover {
+      background: var(--navy);
+      color: #f7f3ea;
+      padding: 34px 38px;
+      margin: 0 0 24px;
+    }
+    .cover .kicker {
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      color: #c9d7ea;
+    }
+    .cover h2 {
+      margin: 8px 0 10px;
+      font-size: 30px;
+      line-height: 1.25;
+      font-weight: 700;
+    }
+    .cover p { margin: 0; max-width: 44em; color: #dbe6f3; }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      margin-top: 18px;
+      font-size: 13px;
+      color: #c9d7ea;
+    }
+    section { margin: 0 0 30px; }
+    h3 {
+      margin: 0 0 10px;
+      font-size: 20px;
+      color: var(--navy);
+      border-bottom: 2px solid var(--navy);
+      padding-bottom: 5px;
+    }
+    h4 { margin: 16px 0 6px; font-size: 15px; color: var(--navy-2); }
+    p { margin: 0 0 10px; }
+    .lead { font-size: 16px; }
+    .grid-2, .grid-3 { display: grid; gap: 12px; }
+    .grid-2 { grid-template-columns: 1fr 1fr; }
+    .grid-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 14px 16px;
+    }
+    .card h4 { margin-top: 0; }
+    .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+    .table-wrap {
+      overflow-x: auto;
+      margin: 8px 0 14px;
+    }
+    table {
+      width: 100%;
+      min-width: 560px;
+      border-collapse: collapse;
+      background: var(--card);
+      font-size: 13.5px;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #e8eef6; color: var(--navy); font-weight: 650; }
+    ul, ol { margin: 0 0 10px; padding-left: 1.25em; }
+    li { margin: 0 0 4px; }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0 12px;
+    }
+    .flow span {
+      background: var(--chip);
+      border: 1px solid #c9d5e6;
+      padding: 5px 9px;
+      font-size: 13px;
+    }
+    .flow b { color: var(--navy); }
+    .note {
+      background: #fff7ed;
+      border: 1px solid #f0d3b0;
+      padding: 10px 12px;
+      font-size: 13.5px;
+      margin: 8px 0 12px;
+    }
+    .thesis {
+      background: var(--card);
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px;
+      margin: 0 0 14px;
+    }
+    footer {
+      margin-top: 32px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
+    @media (max-width: 960px) {
+      .wrap { grid-template-columns: 1fr; }
+      nav { position: relative; height: auto; }
+      main { padding: 22px 16px 44px; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .cover { padding: 24px 18px; }
+      .cover h2 { font-size: 24px; }
+      nav { padding: 14px; }
+      nav a { display: inline-block; margin: 0 10px 6px 0; border-bottom: 0; }
+    }
+    @media print {
+      nav { display: none; }
+      .wrap { display: block; }
+      body { background: #fff; }
+      main { padding: 0; max-width: none; }
+      .card, table, .thesis { break-inside: avoid; }
+      .cover { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <h1>动态本体档案</h1>
+      <p>设计思想汇报 · 精简版</p>
+      <a href="#summary">一、结论</a>
+      <a href="#static">二、与静态档案的差别</a>
+      <a href="#principles">三、原则与边界</a>
+      <a href="#subject">四、主体与对齐</a>
+      <a href="#ontology">五、本体、页面与演进</a>
+      <a href="#ingest">六、抽取、入库与分层</a>
+      <a href="#acl">七、可见性与标签</a>
+      <a href="#store">八、存储、检索与智能体</a>
+      <a href="#status">九、落地状态</a>
+      <a href="#index">附录：二十六问索引</a>
+      <div class="nav-links">
+        完整底稿：<br>
+        <a href="动态本体档案设计思想汇报.html">设计思想汇报</a><br>
+        <a href="动态本体档案设计思想汇报-图文版.html">图文版 / 设计文档</a>
+      </div>
+    </nav>
+
+    <main>
+      <header class="cover">
+        <div class="kicker">组织级人物 / 组织机构情报档案</div>
+        <h2>动态本体档案设计思想汇报<br>精简版</h2>
+        <p>设计目标是档案的动态更新、字段级权限控制、材料的自动抽取与融合。系统要同时成立：主体可判定，属性可发布，页面可跟随，抽取可校验，同一人可分层，标签可授权，所有出口使用同一套可见性。</p>
+        <div class="meta">
+          <span>日期：2026-12-28</span>
+          <span>用途：汇报口述与快速对照</span>
+          <span>依据：已确认规格 + 原汇报二十六问</span>
+        </div>
+      </header>
+
+      <section id="summary">
+        <h3>一、结论</h3>
+        <p class="lead">静态档案把「人是什么、有哪些字段、谁能看见、标签从哪来」预先写死。动态本体档案把这四件事拆开处理。</p>
+        <div class="thesis">主体用稳定 IRI 标识；属性由已发布本体定义；事实按公开层 / 私有层存放；标签作为可授权资源单独判定可见性。</div>
+        <div class="grid-3">
+          <div class="card">
+            <h4>本体可演进</h4>
+            <p>管理员发布新属性后，详情、编辑、列表、检索和抽取清单一起跟随。不改表结构，不改前端代码。</p>
+          </div>
+          <div class="card">
+            <h4>事实可对齐</h4>
+            <p>材料先变成带置信度和来源的候选断言。身份键唯一才自动挂档。姓名相同不自动合并。</p>
+          </div>
+          <div class="card">
+            <h4>授权不能漏</h4>
+            <p>平台管身份和功能。档案系统管事实和标签可见性。列表、详情、检索、导出使用同一套过滤。</p>
+          </div>
+        </div>
+        <p>第一期同时覆盖人物与组织机构。目标规模为不少于 10 万份简历抽取、不少于 1000 万人物档案。动态扩展必须同时解决身份对齐、按用户视图、标签泄漏、增量打标和千万级读取。</p>
+        <h4>设计目标</h4>
+        <div class="grid-3">
+          <div class="card">
+            <h4>档案的动态更新</h4>
+            <p>新材料到达后，系统判定补充、替代或冲突。更新形成可追溯的新事实，保留来源与历史，不静默覆盖旧值。</p>
+          </div>
+          <div class="card">
+            <h4>字段级权限控制</h4>
+            <p>以属性为最小控制单元。同一人物对不同用户可返回不同字段集合。详情、列表、检索、导出共用同一套字段判定。</p>
+          </div>
+          <div class="card">
+            <h4>材料的自动抽取与融合</h4>
+            <p>结构化记录、文档、图片、扫描件和网页先变成可定位证据，再抽取并融合到同一主体和同一字段。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="static">
+        <h3>二、与静态档案的差别</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>问题</th><th>静态档案</th><th>动态本体档案</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>人是什么</td><td>固定人员表，字段即身份</td><td>稳定人物 IRI；姓名只用于显示</td></tr>
+              <tr><td>属性从哪来</td><td>建表时写死列</td><td>Schema.org 核心属性 + 可发布扩展属性</td></tr>
+              <tr><td>页面怎么做</td><td>按业务字段写死表单</td><td>前端只认识页面模式和属性 IRI</td></tr>
+              <tr><td>内容怎么进库</td><td>人工填表或固定模板</td><td>抽取专家按当前清单输出，校验后入库或审核</td></tr>
+              <tr><td>同一人多份材料</td><td>覆盖或另建一条</td><td>同一主体；公开层共享，导入进入私有补充层</td></tr>
+              <tr><td>谁能看见</td><td>能进系统就能看全表</td><td>公开层、本人私有层、标签 ACL、超管策略分层判定</td></tr>
+              <tr><td>标签</td><td>公开分类，全员可见</td><td>一等资源；默认仅创建者可见，再授权</td></tr>
+              <tr><td>改模型的代价</td><td>改库、改接口、改页面、改模板</td><td>改本体并发布；旧 IRI 继续可读</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="principles">
+        <h3>三、原则与边界</h3>
+        <ol>
+          <li><b>平台管身份和功能，档案管事实和标签可见性。</b>不自建登录体系。平台部门树只用于授权。</li>
+          <li><b>主体稳定，属性可变。</b>人物、机构、属性 IRI 一经发布保持稳定。</li>
+          <li><b>先复用公开词汇，再补本地业务。</b>人物用 <code>schema:Person</code>，机构用 <code>schema:Organization</code>。</li>
+          <li><b>每条事实都是带溯源的断言，并且只属于一层。</b>私有值不自动写回公开层。</li>
+          <li><b>抽取结果先是候选。</b>属性在本体中、类型通过、置信度达标、对齐唯一，才自动入库。</li>
+          <li><b>所有出口同一套可见性。</b>详情、列表、检索、导出、关系图和通联统计共用过滤。</li>
+          <li><b>智能体只出建议和候选。</b>不发布本体，不代替人工终审。</li>
+          <li><b>规模决定读取路径。</b>详情按 IRI 读事实；列表检索分页；禁止全库 SPARQL 承担千万级查询。</li>
+        </ol>
+        <div class="flow">
+          <span>浏览器</span>
+          <span>用户平台：认证 / 功能权限</span>
+          <span>千寻专家：抽取 / 打标 / 建议 / 审核辅助</span>
+          <span><b>档案服务：本体、分层事实、对齐、标签 ACL、审核</b></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>权威归属</th><th>内容</th></tr></thead>
+            <tbody>
+              <tr><td>用户平台</td><td>用户、部门、角色、功能权限、TGT</td></tr>
+              <tr><td>PostgreSQL</td><td>主体 IRI、对齐键、私有层归属、标签定义与 ACL、任务、审核、审计</td></tr>
+              <tr><td>Jena Fuseki / TDB2</td><td>本体版本、人物 / 机构事实、标签断言、关系边、溯源</td></tr>
+              <tr><td>对象存储 / 文件</td><td>头像、导入原文</td></tr>
+              <tr><td>检索投影</td><td>规格目标为 Elasticsearch；当前实现用 PostgreSQL 过滤分页</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="subject">
+        <h3>四、主体与对齐</h3>
+        <h4>如何判定是一个人</h4>
+        <p>抽取专家先区分人物、机构和未对齐片段。人物必须有显示名 <code>schema:name</code>。属性落入已发布本体，类型与必填校验通过后，才进入对齐。对不上的原文进入未对齐集合。地点只作为取值类型，不单独建成情报主体。</p>
+        <div class="flow">
+          <span>专家分型</span>
+          <span>属性落入已发布本体</span>
+          <span>类型与必填校验</span>
+          <span>有显示名</span>
+          <span><b>进入人物对齐</b></span>
+        </div>
+        <h4>如何判定是同一个人</h4>
+        <p>人物对齐键顺序为 <code>schema:identifier</code>、<code>schema:email</code>、<code>schema:telephone</code>。仅姓名或别名相同，不自动合并。唯一命中则挂到已有 IRI；无命中且身份属性足够则新建；冲突或缺键则人工确认。对齐查找走 PostgreSQL 索引，并确认当前用户看得到该主体。</p>
+        <p>机构对齐键顺序为 <code>schema:leiCode</code>、<code>schema:taxID</code>、<code>schema:duns</code>、<code>schema:identifier</code>。仅名称或别名相同，不自动合并。</p>
+        <div class="note">关系人和通联对端只挂已建档人物。对不上的进审核，不因关系或通联自动新建人物。</div>
+        <h4>人物与组织机构</h4>
+        <p>两类档案同构：动态属性、公开 / 私有分层、标签授权、专家抽取、模式驱动页面。简历中的职务、任职机构、毕业院校分别落入 <code>schema:jobTitle</code>、<code>schema:worksFor</code>、<code>schema:alumniOf</code>。写入一侧时补齐可推导的反向事实。平台部门树不入库为情报机构。</p>
+      </section>
+
+      <section id="ontology">
+        <h3>五、本体、页面与演进</h3>
+        <h4>属性如何动态扩展</h4>
+        <p>新增属性是发布本体。第一期核心属性复用 Schema.org；本地只在 <code>archive:</code> 命名空间补档案业务概念。禁止再定义与 Schema.org 同义的本地属性。新增属性必须声明类型。</p>
+        <p>管理员、抽取专家和本体建议专家都可提出新属性，建议只写入草稿。Openllet 做 TBox 一致性检查，管理员确认后才发布。发布后同时发生四件事：新属性进入抽取清单；后端重生成页面模式；前端刷新后按新模式展示；对应待发布事实自动转正。</p>
+        <div class="flow">
+          <span>提出新属性</span>
+          <span>写入草稿</span>
+          <span>一致性检查</span>
+          <span>管理员发布</span>
+          <span><b>页面自动出现新字段</b></span>
+        </div>
+        <h4>修改、停用与公开词汇</h4>
+        <ul>
+          <li>属性 IRI 一经发布保持稳定。改显示名不更换 IRI。</li>
+          <li>已有数据的属性不直接改类型；需要变更时停用旧属性并新增新属性。</li>
+          <li>停用后历史事实保留，详情只读，编辑页不再写入。</li>
+          <li>第一期以 Schema.org 为主。Wikidata 只预留 <code>schema:sameAs</code> 或 Q 号对齐。</li>
+        </ul>
+        <h4>页面如何跟着本体变</h4>
+        <p>后端按已发布本体生成人物 / 机构页面模式。详情按属性 IRI 返回值。前端遍历模式选控件，人物页和机构页共用渲染器。公开层与私有层共用同一套模式，两层都有值时按层分组展示。模式拉取失败时提示失败。重新进入或刷新后必须拿到新模式。</p>
+      </section>
+
+      <section id="ingest">
+        <h3>六、抽取、入库与分层</h3>
+        <h4>档案内容如何抽取</h4>
+        <p>人物和机构抽取全部由千寻抽取专家完成。每次调用提交当前已发布的人物和机构属性清单。结构化记录写入提示；非结构化文档先上传到该用户的千寻云盘。专家返回人物、机构、属性、置信度、原文依据、关联、未对齐片段和清单外属性建议。专家标识可配置。</p>
+        <p>10 万份简历走异步批次：导入接口立即返回批次号；上传、限流调用、校验、对齐、入库全部异步；单份失败不影响同批其他文件。</p>
+        <div class="flow">
+          <span>导入</span>
+          <span>创建批次</span>
+          <span>异步限流调用专家</span>
+          <span>校验与对齐</span>
+          <span><b>自动入库或审核</b></span>
+        </div>
+        <h4>抽取结果如何入库</h4>
+        <p>自动入库须同时满足：属性属于已发布本体；值类型通过；置信度达到阈值（默认 0.90）；对齐结果唯一或已确认新建；写入断言满足本体约束。任一条件不满足则进入审核。清单外属性建议进入草稿，达标值写入待发布事实；发布前档案页不可见。</p>
+        <p>对不上本体的原文不丢弃。抽取专家和本体建议专家都只提案。与 Schema.org 同义的建议映射回已有属性。</p>
+        <h4>公开层与私有补充层</h4>
+        <p>同一人物 IRI 上同时挂公开层和私有补充层。每条事实只属于一层。写公开层需要 <code>archive:write</code>；形成私有层需要 <code>archive:import</code>。同一属性两层都有值时，普通用户看到公开值加自己的补充值。系统不把私有值写回公开层。不为每个用户创建独立全库命名图。</p>
+        <h4>多源导入</h4>
+        <p>简历、结构化表、百科存档可以预处理不同，入库规则必须同一套：抽取、对齐、置信度、审核、分层、可见性。扫描件由抽取专家按其文档能力处理；专家读不出时任务失败，档案服务不另接 OCR。百科 mhtml 导入规格仍待审阅。</p>
+      </section>
+
+      <section id="acl">
+        <h3>七、可见性与标签</h3>
+        <h4>为何每人看到的档案不同</h4>
+        <p>已登录且具备 <code>archive:read</code> 的用户：能看公开层；能看自己的私有补充；看不到他人私有补充。检索、列表、详情、导出使用同一套过滤。<code>ADMIN</code> 可查看全部私有层，详情按来源用户分组，并写审计。列表和检索不展开全部私有事实。</p>
+        <p>人物或机构不存在，或当前用户对公开层和自己的私有层都无可见内容时，返回 404，避免用「有无记录」暴露他人私有主体。未登录或 TGT 失效返回 401。</p>
+        <h4>标签授权</h4>
+        <p>第一期授权只控制「谁能看见该标签」。具备 <code>archive:read</code> 的用户可创建标签，默认仅创建者可见，再授权给用户、部门、角色或用户组。未授权用户在标签列表、详情、按标签检索、导出中都看不到该标签。标签可见性不做成平台功能码。</p>
+        <p>档案公开不等于标签公开。打在私有层上的标签，先满足私有层可见，再满足标签可见。<code>ADMIN</code> 可见全部标签，并记审计。</p>
+        <div class="flow">
+          <span>校验 TGT</span>
+          <span>检查 archive:read</span>
+          <span>过滤公开层 / 本人私有层</span>
+          <span>再按标签 ACL 过滤</span>
+          <span><b>返回当前用户视图</b></span>
+        </div>
+        <h4>标签如何抽取</h4>
+        <p>来源有二：人工打标，以及标签专家定期提取（默认每天一次，也可立即触发）。定期任务只处理上次成功后有变更的主体。公开层任务只读公开档案；私有层任务只读该用户可见内容，打标写回对应层。</p>
+        <p>置信度达标且标签名合法则自动打标，默认阈值 0.90；其余进审核。新标签默认仅任务身份可见。人工否定进入抑制名单，后续不再自动打回。专家失败则本轮失败，保留上次已生效标签。</p>
+        <h4>功能权限不等于数据可见</h4>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>权限码</th><th>控制什么</th></tr></thead>
+            <tbody>
+              <tr><td><code>archive:read</code></td><td>查看人物 / 机构档案</td></tr>
+              <tr><td><code>archive:write</code></td><td>维护公开档案，发布私有事实到公开层</td></tr>
+              <tr><td><code>archive:import</code></td><td>导入并形成私有补充层</td></tr>
+              <tr><td><code>ontology:manage</code></td><td>扩展和发布本体</td></tr>
+              <tr><td><code>extract:review</code> / <code>tag:review</code></td><td>审核抽取结果 / 自动打标</td></tr>
+              <tr><td><code>tag:manage</code></td><td>维护标签及其可见范围</td></tr>
+              <tr><td><code>agent:run</code></td><td>手动触发建议、审核辅助或立即打标</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><code>ADMIN</code> 的平台权限放开上述功能。标签全可见、私有层全可见，由档案系统内的超管策略执行并记审计。平台接口超时则本次请求失败。</p>
+      </section>
+
+      <section id="store">
+        <h3>八、存储、检索与智能体</h3>
+        <h4>权威数据放哪</h4>
+        <p>动态属性适合 RDF，授权和任务适合关系库。详情按主体 IRI 读取语义库；对齐按 PostgreSQL 索引查找；普通用户不直接访问 SPARQL。</p>
+        <h4>千万级检索如何不泄漏</h4>
+        <p>规格目标是 Elasticsearch 人物检索投影，查询时叠加可见性过滤。当前实现先在 PostgreSQL 按类型、名称 / 对齐键、可见标签过滤并分页。列表默认每页 20 条，最大 100 条。导出为异步任务，结果与页面可见范围一致。投影落后时，详情以语义库为准。</p>
+        <h4>推理与溯源</h4>
+        <p>本体发布时做 TBox 一致性检查。档案入库只校验本批断言，不对千万实例做全库推理。检查失败则撤销该批写入。每条事实至少包含主体 IRI、属性 IRI、值、层次、私有层所属用户，以及来源批次或写入者。</p>
+        <h4>智能体边界</h4>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>专家</th><th>用途</th><th>能否直接生效</th></tr></thead>
+            <tbody>
+              <tr><td>抽取专家</td><td>抽取人物、机构、关联，并提出清单外属性</td><td>已知属性经校验后可能自动入库；新属性只进草稿</td></tr>
+              <tr><td>标签专家</td><td>按可见档案提取标签</td><td>高置信度可自动打标；新标签默认不对外可见</td></tr>
+              <tr><td>本体建议专家</td><td>根据未对齐原文建议属性</td><td>只出建议，不发布本体</td></tr>
+              <tr><td>审核辅助专家</td><td>给出是否采纳建议</td><td>不代替人工终审</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>四个专家标识均可配置。第一期不做对话式查档和开放域智能问答。</p>
+        <h4>关系人与通联</h4>
+        <p>这是第一期之后已确认的扩展，入口只放在人物详情。关系类型固定为亲属、同事、同学、上下级、其他关联；通联渠道固定为通话、短信、邮件、即时通讯。两端都必须落到已有人物。对端对当前用户不可见时，该条关系、通联、图节点和统计都不出现。<code>ADMIN</code> 查看他人私有关系和通联时记审计。</p>
+      </section>
+
+      <section id="status">
+        <h3>九、落地状态</h3>
+        <h4>本汇报依据</h4>
+        <ul>
+          <li>第一期总规格、PostgreSQL + TDB2 存储、关系人与通联、抽取专家提出清单外属性：已确认。</li>
+          <li>百科 mhtml 导入、可配置本体文件、档案全文检索：仍待确认或待评审，不作为本精简版的既定结论。</li>
+        </ul>
+        <h4>第一期明确不做</h4>
+        <ul>
+          <li>教育 / 工作经历明细类；第一期引入 Wikidata 属性清单。</li>
+          <li>档案服务自建 OCR 或字段映射抽取作为主路径。</li>
+          <li>普通用户直接 SPARQL；自建登录用户体系。</li>
+          <li>将私有补充自动合并进公开层；为单个业务属性定制前端页面。</li>
+          <li>专家直接发布本体或代替人工终审；对千万人物做全库 OWL 推理。</li>
+          <li>同步导入 10 万份简历，或每个周期对全库人物全量打标。</li>
+          <li>对话式查档、开放域智能问答。</li>
+        </ul>
+        <div class="note">
+          规格中的 Elasticsearch 千万级检索投影尚未作为当前权威检索路径，当前列表检索走 PostgreSQL 过滤分页。语义事实由独立 Fuseki 服务中的 TDB2 提供。抽取规格要求专家失败不降级；当前运行配置允许在抽取专家留空或不可用时，结构化抽取回退到大模型。汇报时需把规格边界和当前运行回退分开说明。
+        </div>
+        <p>动态本体档案要成立，关键在整条闭环同时成立：<b>主体可判定、属性可发布、页面可跟随、抽取可校验、同一人可分层、标签可授权、所有出口同一套可见性。</b></p>
+      </section>
+
+      <section id="index">
+        <h3>附录：二十六问索引</h3>
+        <p>完整论证见原汇报。下表只保留结论，便于对照。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>编号</th><th>问题</th><th>结论</th></tr></thead>
+            <tbody>
+              <tr><td>01</td><td>如何判定是一个人</td><td>专家分型 + 本体校验 + 必有显示名</td></tr>
+              <tr><td>02</td><td>如何判定是同一个人</td><td>证件号 / 邮箱 / 电话唯一命中才合并；姓名相同不合并</td></tr>
+              <tr><td>03</td><td>人物与机构如何分开</td><td>两类主体同构管理；平台部门树不入库</td></tr>
+              <tr><td>04</td><td>属性如何动态扩展</td><td>发布本体后，页面和抽取清单跟随</td></tr>
+              <tr><td>05</td><td>属性如何修改和停用</td><td>IRI 稳定；有数据后不改类型；停用保留历史</td></tr>
+              <tr><td>06</td><td>公开词汇如何复用</td><td>Schema.org 为主；Wikidata 第一期只预留对齐</td></tr>
+              <tr><td>07</td><td>页面如何跟随本体</td><td>前端只消费页面模式和 IRI</td></tr>
+              <tr><td>08</td><td>档案内容如何抽取</td><td>全部来源走抽取专家</td></tr>
+              <tr><td>09</td><td>大规模抽取如何不堵死</td><td>导入与抽取解耦，异步批次，限流调用</td></tr>
+              <tr><td>10</td><td>抽取结果如何入库</td><td>五项条件同时满足才自动入库，否则审核</td></tr>
+              <tr><td>11</td><td>未对齐原文如何变成新属性</td><td>专家只提案；管理员发布后待发布事实转正</td></tr>
+              <tr><td>12</td><td>同一人多份材料如何共存</td><td>同一 IRI；公开层共享，导入形成私有补充层</td></tr>
+              <tr><td>13</td><td>为何每人视图不同</td><td>公开层 + 本人私有层 + 标签 ACL</td></tr>
+              <tr><td>14</td><td>如何避免存在性泄漏</td><td>对当前用户完全不可见时返回 404</td></tr>
+              <tr><td>15</td><td>标签授权控制什么</td><td>第一期只控制可见性；默认仅创建者可见</td></tr>
+              <tr><td>16</td><td>标签如何与分层叠加</td><td>先看层，再看标签</td></tr>
+              <tr><td>17</td><td>标签如何抽取</td><td>标签专家按可见属性增量提取</td></tr>
+              <tr><td>18</td><td>自动标签如何生效和收敛</td><td>高置信度自动打标；人工否定进入抑制名单</td></tr>
+              <tr><td>19</td><td>功能权限是否等于数据可见</td><td>平台管功能，档案管事实和标签</td></tr>
+              <tr><td>20</td><td>权威数据放哪</td><td>平台 / PostgreSQL / Fuseki / 对象存储分工</td></tr>
+              <tr><td>21</td><td>千万级检索如何不泄漏</td><td>分页投影 + 同一套可见性过滤</td></tr>
+              <tr><td>22</td><td>推理用在哪里</td><td>发布时做 TBox 检查；入库只做单条约束校验</td></tr>
+              <tr><td>23</td><td>事实如何溯源</td><td>每条断言带来源、层次和所属用户</td></tr>
+              <tr><td>24</td><td>智能体能否直接改库</td><td>只出候选或建议</td></tr>
+              <tr><td>25</td><td>关系和通联如何分析</td><td>只挂已建档人物；对端不可见则整条隐藏</td></tr>
+              <tr><td>26</td><td>多源导入是否各搞一套</td><td>预处理可以不同，对齐、审核、分层必须同一套</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer>
+        动态本体档案设计思想汇报 · 精简版 · 2026-12-28 · 可用浏览器打开后直接打印或另存为 PDF。完整论证见同目录原汇报。
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

@@ -531,3 +531,541 @@ test('list page shows all visible tags as top filters and searches by clicked ta
   expect(searchCalls.some((url) => url.includes('tag=tag-1') && url.includes('tag=tag-2'))).toBe(true)
   expect(wrapper.findAll('.tag-chip.active').map((chip) => chip.text())).toEqual(['重点关注', '待核实'])
 })
+
+test('organization list cards hide empty and unknown fields', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          type: 'Organization',
+          version: '1',
+          properties: [
+            {
+              iri: 'https://schema.org/name',
+              name: 'name',
+              label: '显示名',
+              valueType: 'string',
+              multiValued: true,
+              required: true,
+              deprecated: false,
+              group: '基本信息',
+              order: 1,
+              showInDetail: true,
+              showInList: true,
+              searchable: true
+            },
+            {
+              iri: 'https://schema.org/taxID',
+              name: 'taxID',
+              label: '税号',
+              valueType: 'string',
+              multiValued: false,
+              required: false,
+              deprecated: false,
+              group: '基本信息',
+              order: 2,
+              showInDetail: true,
+              showInList: true,
+              searchable: true
+            },
+            {
+              iri: 'https://schema.org/address',
+              name: 'address',
+              label: '所在地',
+              valueType: 'string',
+              multiValued: false,
+              required: false,
+              deprecated: false,
+              group: '基本信息',
+              order: 3,
+              showInDetail: true,
+              showInList: true,
+              searchable: true
+            }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options')) {
+      return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/search')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          items: [{
+            iri: 'https://archive.local/id/org/partial',
+            type: 'Organization',
+            publicValues: {
+              'https://schema.org/name': ['衡鉴实验室'],
+              'https://schema.org/taxID': ['91110000MA0000001X'],
+              'https://schema.org/address': ['未知']
+            }
+          }],
+          total: 1,
+          page: 1,
+          size: 20
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+  }))
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/orgs', component: ArchiveListPage, props: { type: 'Organization' } },
+      { path: '/archives/:iri(.*)', component: { template: '<div>detail</div>' } },
+      { path: '/login', component: { template: '<div>login</div>' } }
+    ]
+  })
+  await router.push('/orgs')
+  await router.isReady()
+  const wrapper = mount(ArchiveListPage, {
+    props: { type: 'Organization' },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+
+  const card = wrapper.find('.archive-card')
+  expect(card.exists()).toBe(true)
+  expect(card.text()).toContain('衡鉴实验室')
+  expect(card.text()).toContain('税号')
+  expect(card.text()).toContain('91110000MA0000001X')
+  expect(card.text()).not.toContain('所在地')
+  expect(card.text()).not.toContain('未知')
+})
+
+test('organization list cards keep the empty public-layer hint', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          type: 'Organization',
+          version: '1',
+          properties: [
+            {
+              iri: 'https://schema.org/name',
+              name: 'name',
+              label: '显示名',
+              valueType: 'string',
+              multiValued: true,
+              required: true,
+              deprecated: false,
+              group: '基本信息',
+              order: 1,
+              showInDetail: true,
+              showInList: true,
+              searchable: true
+            },
+            {
+              iri: 'https://schema.org/taxID',
+              name: 'taxID',
+              label: '税号',
+              valueType: 'string',
+              multiValued: false,
+              required: false,
+              deprecated: false,
+              group: '基本信息',
+              order: 2,
+              showInDetail: true,
+              showInList: true,
+              searchable: true
+            }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options')) {
+      return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/search')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          items: [{
+            iri: 'https://archive.local/id/org/empty',
+            type: 'Organization',
+            publicValues: {
+              'https://schema.org/name': ['空机构']
+            }
+          }],
+          total: 1,
+          page: 1,
+          size: 20
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+  }))
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/orgs', component: ArchiveListPage, props: { type: 'Organization' } },
+      { path: '/archives/:iri(.*)', component: { template: '<div>detail</div>' } },
+      { path: '/login', component: { template: '<div>login</div>' } }
+    ]
+  })
+  await router.push('/orgs')
+  await router.isReady()
+  const wrapper = mount(ArchiveListPage, {
+    props: { type: 'Organization' },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+
+  const card = wrapper.find('.archive-card')
+  expect(card.exists()).toBe(true)
+  expect(card.text()).toContain('空机构')
+  expect(card.text()).toContain('公开层暂无基本信息，进入卷宗查看完整档案')
+  expect(card.text()).not.toContain('未知')
+  expect(card.text()).not.toContain('税号')
+})
+
+test('list cards hide unknown titles and fall back to a real display name', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          type: 'Person',
+          version: '1',
+          properties: [
+            {
+              iri: 'https://schema.org/name',
+              name: 'name',
+              label: '显示名',
+              valueType: 'string',
+              multiValued: true,
+              required: true,
+              deprecated: false,
+              group: '基本信息',
+              order: 1,
+              showInDetail: true,
+              showInList: true,
+              searchable: true
+            }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options')) {
+      return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/search')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          items: [
+            {
+              iri: 'https://archive.local/id/person/unknown-name',
+              type: 'Person',
+              displayName: '王五',
+              publicValues: { 'https://schema.org/name': ['未知'] }
+            },
+            {
+              iri: 'https://archive.local/id/person/unknown-token',
+              type: 'Person',
+              publicValues: { 'https://schema.org/name': ['__unknown__'] }
+            }
+          ],
+          total: 2,
+          page: 1,
+          size: 20
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+  }))
+
+  const router = stubRouter()
+  await router.push('/persons')
+  await router.isReady()
+  const wrapper = mount(ArchiveListPage, {
+    props: { type: 'Person' },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+
+  const cards = wrapper.findAll('.archive-card')
+  expect(cards).toHaveLength(2)
+  expect(cards[0].text()).toContain('王五')
+  expect(cards[1].text()).toContain('未命名档案')
+  expect(wrapper.text()).not.toContain('未知')
+  expect(wrapper.text()).not.toContain('__unknown__')
+})
+
+test('list page hides unknown related and advanced filter options', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/ontology/schema') && url.includes('Organization')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { type: 'Organization', version: '1', properties: [] },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          type: 'Person',
+          version: '1',
+          properties: [
+            {
+              iri: 'https://schema.org/worksFor',
+              name: 'worksFor',
+              label: '任职机构',
+              valueType: 'object',
+              multiValued: true,
+              required: false,
+              deprecated: false,
+              group: '任职与教育',
+              order: 1,
+              showInDetail: true,
+              showInList: true,
+              searchable: true
+            }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          'https://schema.org/worksFor': [
+            { value: 'https://archive.local/id/org/1', label: '某研究所' },
+            { value: '__unknown__', label: '未知' }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/search') && url.includes('type=Organization')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          items: [
+            {
+              iri: 'https://archive.local/id/org/1',
+              type: 'Organization',
+              publicValues: { 'https://schema.org/name': ['某研究所'] }
+            },
+            {
+              iri: 'https://archive.local/id/org/unknown',
+              type: 'Organization',
+              displayName: '未知',
+              publicValues: { 'https://schema.org/name': ['未知'] }
+            }
+          ],
+          total: 2,
+          page: 1,
+          size: 100
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/search')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { items: [], total: 0, page: 1, size: 20 },
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  }))
+
+  const router = stubRouter()
+  await router.push('/persons')
+  await router.isReady()
+  const wrapper = mount(ArchiveListPage, {
+    props: { type: 'Person' },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+
+  const more = wrapper.findAll('button').find((button) => button.text().includes('更多条件'))
+  expect(more).toBeTruthy()
+  await more!.trigger('click')
+  await flushPromises()
+
+  const optionText = wrapper.findAllComponents({ name: 'ASelect' }).flatMap((select) => {
+    const items = (select.props('options') || []) as Array<{ value?: string; label?: string }>
+    return items.map((item) => `${item.value ?? ''} ${item.label ?? ''}`)
+  }).join(' ')
+  expect(optionText).toContain('某研究所')
+  expect(optionText).not.toContain('未知')
+  expect(optionText).not.toContain('__unknown__')
+  expect(wrapper.text()).not.toContain('未知')
+})
+
+test('create form on the list page does not offer unknown options', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          type: 'Person',
+          version: '1',
+          properties: [
+            {
+              iri: 'https://schema.org/worksFor',
+              name: 'worksFor',
+              label: '任职机构',
+              valueType: 'object',
+              multiValued: true,
+              required: false,
+              deprecated: false,
+              group: '任职与教育',
+              order: 1,
+              showInDetail: true,
+              showInList: false,
+              searchable: false
+            }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: {
+          'https://schema.org/worksFor': [
+            { value: 'https://archive.local/id/org/1', label: '某研究所' },
+            { value: '__unknown__', label: '未知' }
+          ]
+        },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/search')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { items: [], total: 0, page: 1, size: 20 },
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  }))
+
+  const router = stubRouter()
+  await router.push('/persons')
+  await router.isReady()
+  const wrapper = mount(ArchiveListPage, {
+    props: { type: 'Person' },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+
+  const createButton = wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '').includes('新建'))
+  expect(createButton).toBeTruthy()
+  await createButton!.trigger('click')
+  await flushPromises()
+
+  const optionText = wrapper.findAllComponents({ name: 'ASelect' }).flatMap((select) => {
+    const items = (select.props('options') || []) as Array<{ value?: string; label?: string }>
+    return items.map((item) => `${item.value ?? ''} ${item.label ?? ''}`)
+  }).join(' ')
+  expect(optionText).toContain('某研究所')
+  expect(optionText).not.toContain('未知')
+  expect(optionText).not.toContain('__unknown__')
+})
+
+test('list page hides tag chips when there are no visible tags', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '1',
+    loginName: 'admin',
+    tgt: 'mock-tgt-admin'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/ontology/schema')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { type: 'Person', version: '1', properties: [] },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.includes('/api/ontology/options') || url.includes('/api/tags')) {
+      return new Response(JSON.stringify({ code: 0, data: url.includes('/api/tags') ? [] : {}, message: 'success' }), { status: 200 })
+    }
+    if (url.includes('/api/search')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { items: [], total: 0, page: 1, size: 20 },
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  }))
+
+  const router = stubRouter()
+  await router.push('/persons')
+  await router.isReady()
+  const wrapper = mount(ArchiveListPage, {
+    props: { type: 'Person' },
+    global: { plugins: [router] }
+  })
+  await flushPromises()
+
+  expect(wrapper.find('.tag-filter').exists()).toBe(false)
+  expect(wrapper.findAll('.tag-chip')).toHaveLength(0)
+  expect(wrapper.text()).not.toContain('当前没有可见标签')
+  expect(wrapper.text()).not.toContain('未知')
+})

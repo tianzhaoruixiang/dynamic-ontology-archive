@@ -18,6 +18,12 @@ services:
 
   qianxun-mocks:
     build: ./qianxun-mocks
+    environment:
+      ARCHIVE_LLM_BASE_URL: ${ARCHIVE_LLM_BASE_URL:-https://api.deepseek.com}
+      ARCHIVE_LLM_API_KEY: ${ARCHIVE_LLM_API_KEY:-}
+      ARCHIVE_LLM_MODEL: ${ARCHIVE_LLM_MODEL:-deepseek-flash}
+      ARCHIVE_LLM_TIMEOUT_MS: ${ARCHIVE_LLM_TIMEOUT_MS:-60000}
+      ARCHIVE_LLM_MAX_TOKENS: ${ARCHIVE_LLM_MAX_TOKENS:-16384}
     ports:
       - "${QIANXUN_PORT:-18080}:18080"
     healthcheck:
@@ -93,9 +99,11 @@ services:
       ARCHIVE_PLATFORM_DEV_GRANT_ALL: "true"
       ARCHIVE_QIANXUN_BASE_URL: http://qianxun-mocks:18080
       ARCHIVE_QIANXUN_EXTRACT_PROFILE: ${ARCHIVE_QIANXUN_EXTRACT_PROFILE:-extract-expert}
+      ARCHIVE_QIANXUN_TIMEOUT_MS: ${ARCHIVE_QIANXUN_TIMEOUT_MS:-90000}
       ARCHIVE_LLM_BASE_URL: ${ARCHIVE_LLM_BASE_URL:-https://api.deepseek.com}
       ARCHIVE_LLM_API_KEY: ${ARCHIVE_LLM_API_KEY:-}
-      ARCHIVE_LLM_MODEL: ${ARCHIVE_LLM_MODEL:-deepseek-chat}
+      ARCHIVE_LLM_MODEL: ${ARCHIVE_LLM_MODEL:-deepseek-flash}
+      ARCHIVE_LLM_TIMEOUT_MS: ${ARCHIVE_LLM_TIMEOUT_MS:-60000}
       ARCHIVE_MINIO_ENABLED: "true"
       ARCHIVE_MINIO_ENDPOINT: http://minio:9000
       ARCHIVE_MINIO_ACCESS_KEY: archive

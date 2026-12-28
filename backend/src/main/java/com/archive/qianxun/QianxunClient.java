@@ -10,6 +10,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -121,6 +122,8 @@ public class QianxunClient {
             return content.asText();
         } catch (ExtractExpertException ex) {
             throw ex;
+        } catch (RestClientResponseException ex) {
+            throw new ExtractExpertException("Qianxun expert call failed: " + qianxunErrorDetail(ex), ex);
         } catch (RestClientException ex) {
             throw new ExtractExpertException("Qianxun expert call failed: " + ex.getMessage(), ex);
         } catch (Exception ex) {
@@ -130,6 +133,27 @@ public class QianxunClient {
 
     public QianxunProperties properties() {
         return properties;
+    }
+
+    private String qianxunErrorDetail(RestClientResponseException ex) {
+        String body = ex.getResponseBodyAsString();
+        if (body != null && !body.isBlank()) {
+            try {
+                JsonNode root = mapper.readTree(body);
+                String error = text(root, "error");
+                if (error != null && !error.isBlank()) {
+                    return error;
+                }
+                String message = text(root, "message");
+                if (message != null && !message.isBlank()) {
+                    return message;
+                }
+            } catch (Exception ignored) {
+                // keep the raw body when it is not JSON
+            }
+            return body;
+        }
+        return ex.getMessage();
     }
 
     private static String text(JsonNode node, String field) {

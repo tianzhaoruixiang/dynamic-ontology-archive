@@ -35,7 +35,10 @@ const personItem = {
   displayName: '吴永展',
   publicValues: {
     'https://schema.org/name': '吴永展',
+    'https://schema.org/gender': '男',
+    'https://schema.org/nationality': '中国',
     'https://schema.org/birthDate': '1958-07-17',
+    'https://schema.org/address': '平壤市中区域',
     'https://schema.org/identifier': '745220551',
     'https://schema.org/telephone': '13800000001'
   }
@@ -101,7 +104,10 @@ test('person list filters by facet, switches card tabs, and keeps create export 
           displayName: '吴永展',
           publicValues: {
             'https://schema.org/name': '吴永展',
+            'https://schema.org/gender': '男',
+            'https://schema.org/nationality': '中国',
             'https://schema.org/birthDate': '1958-07-17',
+            'https://schema.org/address': '平壤市中区域',
             'https://schema.org/identifier': '745220551',
             'https://schema.org/telephone': '13800000001'
           }
@@ -134,8 +140,13 @@ test('person list filters by facet, switches card tabs, and keeps create export 
   await flushPromises()
 
   expect(wrapper.text()).toContain('吴永展')
+  expect(wrapper.text()).toContain('性别')
+  expect(wrapper.text()).toContain('男')
+  expect(wrapper.text()).toContain('住址')
+  expect(wrapper.text()).toContain('平壤市中区域')
   expect(wrapper.text()).toContain('身份证号')
   expect(wrapper.text()).toContain('745220551')
+  expect(wrapper.find('.person-id-card').exists()).toBe(true)
   expect(wrapper.text().replace(/\s/g, '')).toContain('新建')
   expect(wrapper.text().replace(/\s/g, '')).toContain('导出')
   expect(wrapper.text().replace(/\s/g, '')).toContain('治理')
@@ -201,9 +212,10 @@ test('person list loads tags and organizations, and does not offer image search'
   expect(wrapper.text()).toContain('重点关注')
   expect(wrapper.text()).toContain('朝鲜贸易促进委员会会长代表处')
   expect(wrapper.text()).not.toContain('以图搜图')
-  expect(wrapper.text()).toContain('最高学历')
-  expect(wrapper.text()).toContain('婚姻状况')
-  expect(wrapper.text()).toContain('宗教信仰')
+  expect(wrapper.text()).toContain('性别')
+  expect(wrapper.text()).not.toContain('最高学历')
+  expect(wrapper.text()).not.toContain('婚姻状况')
+  expect(wrapper.text()).not.toContain('宗教信仰')
 })
 
 test('person list collapse keeps selected filters, and clear resets facets and tags', async () => {
@@ -550,4 +562,76 @@ test('person list creates a person from the schema form', async () => {
   expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/persons') && call[1]?.method === 'POST')).toBe(true)
   expect(router.currentRoute.value.path).toContain('/archives/')
   wrapper.unmount()
+})
+
+test('person list cards show visible private identity fields', async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/search') && url.includes('type=Organization')) {
+      return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
+    }
+    if (url.includes('/api/search')) {
+      return json(personSearch({
+        items: [{
+          iri: 'https://archive.local/id/person/9',
+          type: 'Person',
+          displayName: '赵明远',
+          publicValues: {},
+          visibleValues: {
+            'https://schema.org/gender': '男',
+            'https://schema.org/birthDate': '1982-05-17',
+            'https://schema.org/address': '上海市徐汇区梅陇路130号',
+            'https://schema.org/identifier': '330101198205177712',
+            'https://schema.org/jobTitle': '教授'
+          }
+        }]
+      }))
+    }
+    return json(url.includes('/api/tags') ? [] : {})
+  })
+  const { wrapper } = await mountPage(fetchMock)
+  expect(wrapper.text()).toContain('赵明远')
+  expect(wrapper.text()).toContain('教授')
+  expect(wrapper.text()).toContain('上海市徐汇区梅陇路130号')
+  expect(wrapper.text()).toContain('330101198205177712')
+})
+
+test('person list hides unknown facets and empty tag rows', async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/tags')) {
+      return json([])
+    }
+    if (url.includes('/api/search') && url.includes('type=Organization')) {
+      return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
+    }
+    if (url.includes('/api/search')) {
+      return json(personSearch({
+        facets: [
+          {
+            key: 'https://schema.org/gender',
+            label: '性别',
+            options: [
+              { value: '__unknown__', label: '未知', count: 6 }
+            ]
+          },
+          {
+            key: 'https://schema.org/nationality',
+            label: '国籍',
+            options: [
+              { value: '__unknown__', label: '未知', count: 5 },
+              { value: '中国', label: '中国', count: 1 }
+            ]
+          }
+        ]
+      }))
+    }
+    return json({})
+  })
+  const { wrapper } = await mountPage(fetchMock)
+  expect(wrapper.text()).not.toContain('未知')
+  expect(wrapper.findAll('.person-facet').some((row) => row.text().includes('性别'))).toBe(false)
+  expect(wrapper.text()).toContain('国籍')
+  expect(wrapper.text()).toContain('中国')
+  expect(wrapper.text()).not.toContain('人员类别')
 })
