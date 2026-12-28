@@ -157,15 +157,12 @@ public class SearchService {
         int normalizedPage = page <= 0 ? 1 : page;
         int normalizedSize = size <= 0 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
         Map<String, List<String>> selectedFacets = facetFilters == null ? Map.of() : facetFilters;
-        boolean person = "Person".equals(normalizedType);
-        if (!person && !selectedFacets.isEmpty()) {
-            throw new IllegalArgumentException("facetFilters is only supported for Person");
-        }
+        FacetFilters.requireKeysFor(normalizedType, selectedFacets);
         String needle = normalize(q);
         List<String> tagIds = parseTagIds(tag);
         for (String tagId : tagIds) {
             if (!tagService.canSee(tagId, user)) {
-                return emptyPage(person, selectedFacets, normalizedPage, normalizedSize, started);
+                return emptyPage(normalizedType, selectedFacets, normalizedPage, normalizedSize, started);
             }
         }
         Map<String, String> propertyFilters = filters == null ? Map.of() : filters;
@@ -211,7 +208,7 @@ public class SearchService {
         }
         List<SearchDocument> matchedDocuments = new ArrayList<>();
         for (SearchDocument document : candidates) {
-            if (person && !matchesFacetFilters(document, selectedFacets, null)) {
+            if (!matchesFacetFilters(document, selectedFacets, null)) {
                 continue;
             }
             matchedDocuments.add(document);
@@ -232,7 +229,7 @@ public class SearchService {
         int total = matched.size();
         int from = Math.min((normalizedPage - 1) * normalizedSize, total);
         int to = Math.min(from + normalizedSize, total);
-        List<SearchFacet> facets = person ? personFacets(candidates, selectedFacets) : List.of();
+        List<SearchFacet> facets = facets(normalizedType, candidates, selectedFacets);
         return new SearchPage(
             List.copyOf(matched.subList(from, to)),
             total,
@@ -243,12 +240,12 @@ public class SearchService {
     }
 
     private SearchPage emptyPage(
-            boolean person,
+            String type,
             Map<String, List<String>> selectedFacets,
             int page,
             int size,
             long started) {
-        List<SearchFacet> facets = person ? personFacets(List.of(), selectedFacets) : List.of();
+        List<SearchFacet> facets = facets(type, List.of(), selectedFacets);
         return new SearchPage(List.of(), 0, page, size, facets, elapsedMs(started));
     }
 
@@ -256,10 +253,10 @@ public class SearchService {
         return Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
     }
 
-    private static List<SearchFacet> personFacets(
-            List<SearchDocument> candidates, Map<String, List<String>> selectedFacets) {
+    private static List<SearchFacet> facets(
+            String type, List<SearchDocument> candidates, Map<String, List<String>> selectedFacets) {
         List<SearchFacet> facets = new ArrayList<>();
-        for (String key : FacetFilters.KEYS) {
+        for (String key : FacetFilters.keysFor(type)) {
             List<SearchDocument> counted = new ArrayList<>();
             for (SearchDocument document : candidates) {
                 if (matchesFacetFilters(document, selectedFacets, key)) {
@@ -341,8 +338,9 @@ public class SearchService {
     }
 
     private static List<String> facetValues(SearchDocument document, String key) {
-        if (FacetFilters.BIRTH_YEAR.equals(key)) {
-            String decade = birthDecade(document);
+        if (FacetFilters.BIRTH_YEAR.equals(key) || FacetFilters.FOUNDING_YEAR.equals(key)) {
+            String decade = decade(document, FacetFilters.BIRTH_YEAR.equals(key)
+                ? "https://schema.org/birthDate" : "https://schema.org/foundingDate");
             return decade == null ? List.of() : List.of(decade);
         }
         LinkedHashSet<String> values = new LinkedHashSet<>();
@@ -357,8 +355,8 @@ public class SearchService {
         return List.copyOf(values);
     }
 
-    private static String birthDecade(SearchDocument document) {
-        String birthDate = firstPublicText(document, "https://schema.org/birthDate");
+    private static String decade(SearchDocument document, String propertyIri) {
+        String birthDate = firstPublicText(document, propertyIri);
         if (birthDate == null || birthDate.length() < 4) {
             return null;
         }

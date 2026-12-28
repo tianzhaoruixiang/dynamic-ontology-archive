@@ -57,6 +57,9 @@ public class ArchiveService {
     };
     private volatile java.util.function.Consumer<String> subjectChangeListener = iri -> {
     };
+    private volatile java.util.function.Consumer<Collection<String>> subjectsChangeListener;
+    /** 本次变更涉及的主体；为 null 时按全量持久化。 */
+    private java.util.Set<String> dirty;
 
     public ArchiveService(OntologyService ontologyService) {
         this(ontologyService, null);
@@ -117,6 +120,14 @@ public class ArchiveService {
     public void setSubjectChangeListener(java.util.function.Consumer<String> listener) {
         this.subjectChangeListener = listener == null ? iri -> {
         } : listener;
+    }
+
+    public void setSubjectsChangeListener(java.util.function.Consumer<Collection<String>> listener) {
+        this.subjectsChangeListener = listener;
+    }
+
+    public static String newSubjectIri(String type) {
+        return newIri(requireType(type));
     }
 
     public synchronized List<String> subjectIris() {
@@ -528,6 +539,109 @@ public class ArchiveService {
         notifyChanged(iri);
     }
 
+    public record IngestWrite(String iri, String type, boolean create, Map<String, Object> values) {
+    }
+
+    /**
+     * 一次提交多条导入写入。单条校验失败只记录该条错误，其余照常写入。
+     *
+     * @return 与 writes 一一对应的错误信息，成功为 null
+     */
+    public List<String> ingestBatch(List<IngestWrite> writes, String layer, CurrentUser user) {
+        String normalizedLayer = requireLayer(layer);
+        Map<String, UiSchema> schemas = Map.of(
+            "Person", ontologyService.uiSchema("Person"),
+            "Organization", ontologyService.uiSchema("Organization"));
+        List<String> errors = new ArrayList<>();
+        for (IngestWrite write : writes) {
+            try {
+                Map<String, Object> values = write.values() == null ? Map.of() : write.values();
+                UiSchema schema = schemas.get(requireType(write.type()));
+                if (write.create() || values.containsKey(NAME_IRI)) {
+                    requireName(values);
+                }
+                validateWritable(schema, values);
+                validateRequired(schema, values, write.create());
+                errors.add(null);
+            } catch (RuntimeException ex) {
+                errors.add(ex.getMessage() == null ? "写入校验失败" : ex.getMessage());
+            }
+        }
+        Long owner = ArchiveFact.PUBLIC.equals(normalizedLayer) ? null : user.userId();
+        java.util.Set<String> changed;
+        synchronized (this) {
+            java.util.Set<String> touched = new LinkedHashSet<>();
+            mutateAndPersist(() -> {
+                for (int i = 0; i < writes.size(); i++) {
+                    if (errors.get(i) != null) {
+                        continue;
+                    }
+                    IngestWrite write = writes.get(i);
+                    Map<String, Object> values = write.values() == null ? Map.of() : write.values();
+                    String iri = write.iri();
+                    if (write.create()) {
+                        if (subjects.containsKey(iri)) {
+                            errors.set(i, "archive already exists");
+                            continue;
+                        }
+                        subjects.put(iri, new Subject(iri, write.type(), displayName(values), user.userId()));
+                        List<ArchiveFact> facts = new ArrayList<>();
+                        factsByIri.put(iri, facts);
+                        writeValues(iri, write.type(), values, normalizedLayer, owner, facts);
+                    } else {
+                        Subject subject = subjects.get(iri);
+                        if (subject == null || !subject.type().equals(write.type())) {
+                            errors.set(i, "archive not found");
+                            continue;
+                        }
+                        List<ArchiveFact> facts = factsByIri.computeIfAbsent(iri, key -> new ArrayList<>());
+                        Map<String, Object> merged = mergeIncomingLayerValues(
+                            schemas.get(subject.type()), facts, values, normalizedLayer, owner);
+                        replaceLayerValues(iri, facts, merged.keySet(), normalizedLayer, owner);
+                        writeValues(iri, subject.type(), merged, normalizedLayer, owner, facts);
+                    }
+                }
+                touched.addAll(dirty);
+            });
+            changed = touched;
+        }
+        if (!changed.isEmpty()) {
+            changeListener.run();
+            java.util.function.Consumer<Collection<String>> batchListener = subjectsChangeListener;
+            if (batchListener != null) {
+                batchListener.accept(List.copyOf(changed));
+            } else {
+                changed.forEach(subjectChangeListener);
+            }
+        }
+        return errors;
+    }
+
+    /** 返回当前用户可用于对齐的属性值，供批量导入建立索引。 */
+    public synchronized Map<String, Map<String, List<Object>>> alignmentSnapshot(
+            String type, java.util.Set<String> propertyIris, CurrentUser user) {
+        String normalizedType = requireType(type);
+        Map<String, Map<String, List<Object>>> snapshot = new LinkedHashMap<>();
+        List<String> iris = new ArrayList<>(subjects.keySet());
+        iris.sort(String::compareTo);
+        for (String iri : iris) {
+            if (!normalizedType.equals(subjects.get(iri).type())) {
+                continue;
+            }
+            Map<String, List<Object>> values = new LinkedHashMap<>();
+            for (ArchiveFact fact : factsByIri.getOrDefault(iri, List.of())) {
+                if (propertyIris.contains(fact.propertyIri()) && fact.value() != null
+                        && factVisibleForAlignment(fact, user)) {
+                    values.computeIfAbsent(fact.propertyIri(), key -> new ArrayList<>()).add(fact.value());
+                }
+            }
+            if (!values.isEmpty()) {
+                snapshot.put(iri, values);
+            }
+        }
+        return snapshot;
+    }
+
     /** 导入融合时保留同层已有多值，避免后一次导入把职务、任职机构等静默覆盖掉。 */
     private Map<String, Object> mergeIncomingLayerValues(
             UiSchema schema,
@@ -714,6 +828,7 @@ public class ArchiveService {
             }
             return match;
         });
+        markDirty(subjectIri);
         for (ArchiveFact fact : removed) {
             removeReverse(subjectIri, fact.propertyIri(), fact.value(), fact.layer(), fact.ownerUserId());
         }
@@ -726,6 +841,7 @@ public class ArchiveService {
             String layer,
             Long ownerUserId,
             List<ArchiveFact> facts) {
+        markDirty(iri);
         for (Map.Entry<String, Object> entry : values.entrySet()) {
             for (Object value : flatten(entry.getValue())) {
                 ArchiveFact fact = ArchiveFact.PUBLIC.equals(layer)
@@ -775,6 +891,7 @@ public class ArchiveService {
         if (exists) {
             return;
         }
+        markDirty(targetIri);
         targetFacts.add(ArchiveFact.PUBLIC.equals(layer)
             ? ArchiveFact.publicValue(reverseIri, sourceIri)
             : ArchiveFact.privateValue(reverseIri, sourceIri, ownerUserId));
@@ -794,6 +911,7 @@ public class ArchiveService {
         if (targetFacts == null) {
             return;
         }
+        markDirty(targetIri);
         targetFacts.removeIf(fact ->
             reverseIri.equals(fact.propertyIri())
                 && sourceIri.equals(fact.value())
@@ -923,12 +1041,20 @@ public class ArchiveService {
         return !String.valueOf(value).isBlank();
     }
 
+    private void markDirty(String iri) {
+        if (dirty != null) {
+            dirty.add(iri);
+        }
+    }
+
     private void mutateAndPersist(Runnable mutation) {
         MemoryState backup = capture();
+        dirty = new LinkedHashSet<>();
         try {
             mutation.run();
             persist();
         } catch (RuntimeException ex) {
+            dirty = null;
             restore(backup);
             if (hybridStore != null) {
                 try {
@@ -938,6 +1064,8 @@ public class ArchiveService {
                 }
             }
             throw ex;
+        } finally {
+            dirty = null;
         }
     }
 
@@ -1143,19 +1271,32 @@ public class ArchiveService {
     }
 
     private void persistHybrid() {
-        java.util.Set<String> current = new java.util.LinkedHashSet<>(subjects.keySet());
-        for (Subject subject : subjects.values()) {
-            factStore.replaceFacts(subject.iri(), new ArrayList<>(factsByIri.getOrDefault(subject.iri(), List.of())));
+        Collection<String> targets = dirty != null ? dirty : subjects.keySet();
+        Map<String, List<ArchiveFact>> factBatch = new LinkedHashMap<>();
+        List<PostgresArchiveRepository.SubjectRow> subjectRows = new ArrayList<>();
+        Map<String, List<PostgresArchiveRepository.FactAlign>> alignBatch = new LinkedHashMap<>();
+        for (String iri : targets) {
+            Subject subject = subjects.get(iri);
+            if (subject == null) {
+                continue;
+            }
+            List<ArchiveFact> current = new ArrayList<>(factsByIri.getOrDefault(iri, List.of()));
+            factBatch.put(iri, current);
             List<PostgresArchiveRepository.FactAlign> facts = new ArrayList<>();
-            for (ArchiveFact fact : factsByIri.getOrDefault(subject.iri(), List.of())) {
+            for (ArchiveFact fact : current) {
                 facts.add(new PostgresArchiveRepository.FactAlign(
                     fact.propertyIri(), fact.value(), fact.layer(), fact.ownerUserId()));
             }
-            archiveRepository.upsert(
-                new PostgresArchiveRepository.SubjectRow(
-                    subject.iri(), subject.type(), subject.displayName(), subject.createdBy()),
-                facts);
+            subjectRows.add(new PostgresArchiveRepository.SubjectRow(
+                subject.iri(), subject.type(), subject.displayName(), subject.createdBy()));
+            alignBatch.put(iri, facts);
         }
+        factStore.replaceFactsBatch(factBatch);
+        archiveRepository.upsertBatch(subjectRows, alignBatch);
+        if (dirty != null) {
+            return;
+        }
+        java.util.Set<String> current = new java.util.LinkedHashSet<>(subjects.keySet());
         for (PostgresArchiveRepository.SubjectRow existing : archiveRepository.loadSubjects()) {
             if (!current.contains(existing.iri())) {
                 archiveRepository.delete(existing.iri());

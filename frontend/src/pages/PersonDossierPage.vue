@@ -1,10 +1,12 @@
 <template>
   <div>
+    <div class="dossier-toolbar">
+      <a-button data-test="back-to-list" @click="router.push('/persons')">返回列表</a-button>
+    </div>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-spin :spinning="loading">
       <div v-if="archive && schema" class="person-dossier">
         <aside class="dossier-side">
-          <a-button size="small" @click="router.push('/persons')">返回列表</a-button>
           <AvatarImage :src="firstOrOthers(IRI.image)" :fallback="title.slice(0, 1)" :alt="title" size="dossier" />
           <div class="avatar-actions">
             <label v-if="canWrite" class="avatar-upload">上传头像
@@ -25,11 +27,10 @@
           <div class="dossier-facts">
             <div v-for="fact in sideFacts" :key="fact.label" :class="{ private: fact.isPrivate }">
               <span>{{ fact.label }}</span>
-              <strong>{{ fact.value }}<em v-if="fact.isPrivate" class="private-mark">私有补充</em></strong>
+              <strong>{{ fact.value }}<em v-if="fact.isPrivate" class="private-mark">私有</em></strong>
             </div>
           </div>
           <a-button v-if="hasEditable(sideProperties(schema))" size="small" :disabled="writing" @click="editing = { kind: 'fields', key: 'side', title: '编辑身份信息', properties: sideProperties(schema) }">编辑身份信息</a-button>
-          <FieldEditor v-if="editing?.kind === 'fields' && editing.key === 'side'" :title="editing.title" :properties="editing.properties" :archive="archive" :options="options" :can-write-public="canWrite" :disabled="removing" @busy="editorBusy = $event" @saved="onSaved" @close="editing = null" />
           <TagPanel compact :iri="archive.iri" :archive-tags="archiveTags" :available-tags="availableTags" :current-user="currentUser" @changed="load" @error="error = $event" />
         </aside>
         <main class="dossier-main">
@@ -37,15 +38,12 @@
             <template #actions>
               <a-space v-if="section.kind === 'values'">
                 <a-button v-if="hasEditable(section.fields)" size="small" :disabled="writing" @click="editing = { kind: 'fields', key: section.key, title: `编辑${section.title}`, properties: section.fields }">编辑</a-button>
-                <a-button v-for="property in section.records.filter((item) => !item.deprecated)" :key="property.iri" size="small" type="primary" :disabled="writing" @click="editing = { kind: 'record', key: section.key, property }">
-                  {{ uploads.includes(section.key) ? '上传' : '新增' }}{{ section.records.length > 1 ? property.label : '' }}
+                <a-button v-for="property in creatableRecords(section).filter((item) => !item.deprecated)" :key="property.iri" size="small" type="primary" :disabled="writing" @click="editing = { kind: 'record', key: section.key, property }">
+                  {{ uploads.includes(section.key) ? '上传' : '新增' }}{{ creatableRecords(section).length > 1 ? property.label : '' }}
                 </a-button>
               </a-space>
               <a-button v-else size="small" type="primary" :disabled="writing" @click="editing = { kind: 'peer', key: section.key, target: section.kind }">新增</a-button>
             </template>
-            <FieldEditor v-if="editing?.kind === 'fields' && editing.key === section.key" :title="editing.title" :properties="editing.properties" :archive="archive" :options="options" :can-write-public="canWrite" :disabled="removing" @busy="editorBusy = $event" @saved="onSaved" @close="editing = null" />
-            <RecordEditor v-if="editing?.kind === 'record' && editing.key === section.key" :key="editing.property.iri + JSON.stringify(editing.record ?? '')" :iri="archive.iri" :property="editing.property" :record="editing.record" :record-layer="editing.layer" :has-private="overlay(archive, editing.property.iri).isPrivate" :can-write-public="canWrite" :disabled="removing" @busy="editorBusy = $event" @saved="onSaved" @close="editing = null" />
-            <PeerEditor v-if="editing?.kind === 'peer' && editing.key === section.key" :iri="archive.iri" :kind="editing.target" :can-write-public="canWrite" :disabled="removing" @busy="editorBusy = $event" @saved="onSaved" @close="editing = null" />
             <RelationPanel v-if="section.kind === 'relations'" :analysis="analysis" :error="relationError" @select="openArchive" />
             <CommunicationPanel v-else-if="section.kind === 'communications'" :analysis="analysis" :error="analysisError" @page="loadAnalysis" />
             <template v-else>
@@ -54,7 +52,7 @@
             </template>
           </DossierSection>
           <section v-if="adminEntries.length" class="dossier-others">
-            <h3>他人私有补充</h3>
+            <h3>他人私有</h3>
             <div v-for="entry in adminEntries" :key="entry.userId">
               <h4>用户 {{ entry.userId }}</h4>
               <FieldList :properties="scalarProperties" :archive="othersView(entry.values)" :options="options" />
@@ -63,6 +61,9 @@
           </section>
         </main>
         <DossierNav v-model:show-empty="showEmpty" :items="navItems" />
+        <FieldEditor v-if="editing?.kind === 'fields'" :title="editing.title" :properties="editing.properties" :archive="archive" :options="options" :can-write-public="canWrite" :disabled="removing" @busy="editorBusy = $event" @saved="onSaved" @close="editing = null" />
+        <RecordEditor v-else-if="editing?.kind === 'record'" :key="editing.property.iri + JSON.stringify(editing.record ?? '')" :iri="archive.iri" :property="editing.property" :record="editing.record" :record-layer="editing.layer" :has-private="overlay(archive, editing.property.iri).isPrivate" :can-write-public="canWrite" :disabled="removing" @busy="editorBusy = $event" @saved="onSaved" @close="editing = null" />
+        <PeerEditor v-else-if="editing?.kind === 'peer'" :iri="archive.iri" :kind="editing.target" :can-write-public="canWrite" :disabled="removing" @busy="editorBusy = $event" @saved="onSaved" @close="editing = null" />
       </div>
     </a-spin>
   </div>
@@ -209,8 +210,12 @@ function shownLayer(property: UiProperty): Layer {
   return overlay(archive.value, property.iri).isPrivate ? 'private' : 'public'
 }
 
+function creatableRecords(section: ResolvedSection) {
+  return section.records.filter((item) => item.iri !== IRI.provenance)
+}
+
 function canEdit(property: UiProperty) {
-  return !property.deprecated && (canWrite.value || shownLayer(property) === 'private')
+  return property.iri !== IRI.provenance && !property.deprecated && (canWrite.value || shownLayer(property) === 'private')
 }
 
 function editRecord(key: string, property: UiProperty, record: RecordValue) {

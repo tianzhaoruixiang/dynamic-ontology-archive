@@ -337,3 +337,56 @@ test('selected unstructured file is posted and listed as an import task', async 
   expect(wrapper.text()).toContain('导入已提交')
   expect(wrapper.text()).toContain('batch-file')
 })
+
+test('selected sql file is posted to the sql import endpoint', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '2',
+    loginName: 'zhangsan',
+    tgt: 'mock-tgt-zhangsan'
+  }))
+  let submitted = false
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/me')) {
+      return meResponse()
+    }
+    if (url.includes('/api/extract/sql') && init?.method === 'POST') {
+      submitted = true
+      return new Response(JSON.stringify({ code: 0, data: { batchId: 'batch-sql' }, message: 'success' }), { status: 200 })
+    }
+    if (url.endsWith('/api/extract/batches')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: submitted ? [{ ...batchPayload('batch-sql', 'completed', 1), kind: 'sql', filename: 'people.sql' }] : [],
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+
+  const router = stubRouter()
+  await router.push('/import')
+  await router.isReady()
+  const wrapper = mount(ImportPage, { global: { plugins: [router] } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('SQL 文件')
+  expect(wrapper.text()).toContain('只解析人物 INSERT')
+  const submit = wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '').includes('提交SQL文件'))
+  await submit!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('请先选择 SQL 文件')
+
+  const input = wrapper.get('input[accept*=".sql"]')
+  const selected = new File(["INSERT INTO t (chinese_name) VALUES ('甲');"], 'people.sql', { type: 'application/sql' })
+  Object.defineProperty(input.element, 'files', { value: [selected] })
+  await input.trigger('change')
+  await submit!.trigger('click')
+  await flushPromises()
+  const uploadCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/extract/sql'))
+  const body = uploadCall?.[1]?.body as FormData
+  expect(body.get('file')).toBe(selected)
+  expect(body.get('layer')).toBe('private')
+  expect(wrapper.text()).toContain('batch-sql')
+  expect(wrapper.find('.task-list').text()).toContain('people.sql')
+})

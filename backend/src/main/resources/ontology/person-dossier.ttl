@@ -54,7 +54,10 @@ archive:educationExperience a owl:DatatypeProperty ;
         [ archive:fieldName "major" ; rdfs:label "专业" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] ,
         [ archive:fieldName "startDate" ; rdfs:label "开始日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] ,
         [ archive:fieldName "endDate" ; rdfs:label "结束日期" ; archive:valueType "date" ; archive:required false ; archive:order 5 ] ,
-        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 6 ] .
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 6 ] ,
+        [ archive:fieldName "chinaArrivalDate" ; rdfs:label "来华日期" ; archive:valueType "date" ; archive:required false ; archive:order 7 ] ,
+        [ archive:fieldName "foreignStudentType" ; rdfs:label "留学生类别" ; archive:valueType "string" ; archive:required false ; archive:order 8 ] ,
+        [ archive:fieldName "preChinaUnit" ; rdfs:label "来华前单位" ; archive:valueType "string" ; archive:required false ; archive:order 9 ] .
 
 archive:workExperience a owl:DatatypeProperty ;
     rdfs:label "工作经历" ; rdfs:comment "工作经历" ; rdfs:range xsd:string ;
@@ -66,7 +69,8 @@ archive:workExperience a owl:DatatypeProperty ;
         [ archive:fieldName "title" ; rdfs:label "职务" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
         [ archive:fieldName "startDate" ; rdfs:label "开始日期" ; archive:valueType "date" ; archive:required false ; archive:order 3 ] ,
         [ archive:fieldName "endDate" ; rdfs:label "结束日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] ,
-        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 5 ] .
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 5 ] ,
+        [ archive:fieldName "department" ; rdfs:label "部门" ; archive:valueType "string" ; archive:required false ; archive:order 6 ] .
 
 archive:activityTrack a owl:DatatypeProperty ;
     rdfs:label "活动轨迹" ; rdfs:comment "活动轨迹" ; rdfs:range xsd:string ;

@@ -182,6 +182,15 @@ public class TaggingJob {
         persist();
     }
 
+    public void markAllChanged(java.util.Collection<String> iris) {
+        for (String iri : iris) {
+            if (iri != null && !iri.isBlank()) {
+                changed.add(iri);
+            }
+        }
+        persist();
+    }
+
     public synchronized void seedNeverTaggedSubjects() {
         for (String iri : archiveService.subjectIris()) {
             if (!successfullyTagged.contains(iri)) {

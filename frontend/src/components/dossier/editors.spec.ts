@@ -1,8 +1,11 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { DatePicker } from 'ant-design-vue'
 import type { UiProperty } from '../../api/archive'
 import SchemaForm from '../SchemaForm.vue'
 import FieldEditor from './FieldEditor.vue'
 import RecordEditor from './RecordEditor.vue'
+
+enableAutoUnmount(afterEach)
 
 const base = {
   multiValued: true, required: false, deprecated: false, group: '', order: 1,
@@ -68,7 +71,7 @@ test('users without public permission can only write private', () => {
 test('record editor warns about hidden public records only when private ones exist', () => {
   const text = (hasPrivate: boolean) =>
     mount(RecordEditor, { props: { iri: 'p1', property: interest, canWritePublic: true, hasPrivate } }).text()
-  expect(text(true)).toContain('该项已有私有补充，保存公开记录后，页面仍只显示私有记录。')
+  expect(text(true)).toContain('已有私有记录，页面仍只显示私有记录。')
   expect(text(false)).not.toContain('私有记录')
 })
 
@@ -102,7 +105,7 @@ test('uploaded attachment address is written into the record', async () => {
   const writes = stubWrites(archive, (init) =>
     init?.method === 'POST' ? new Response(JSON.stringify({ code: 0, data: { url: '/api/files/1' } })) : undefined)
   const wrapper = mount(RecordEditor, { props: { iri: 'p1', property: report, canWritePublic: true } })
-  const input = wrapper.find('[data-field="fileUrl"]')
+  const input = wrapper.find('[data-item="fileUrl"] input[type="file"]')
   Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] })
   await input.trigger('change')
   await flushPromises()
@@ -134,7 +137,7 @@ test('changed times are written as ISO time', async () => {
   const writes = stubWrites()
   const wrapper = mount(RecordEditor, { props: { iri: 'p1', property: report, canWritePublic: true } })
   await wrapper.find('[data-field="title"]').setValue('报告')
-  await wrapper.find('[data-field="occurredAt"]').setValue('2026-12-01T08:00')
+  wrapper.findComponent(DatePicker).vm.$emit('update:value', '2026-12-01T08:00')
   await wrapper.find('[data-test="save"]').trigger('click')
   await flushPromises()
   expect(writes[0].body).toEqual({
@@ -233,7 +236,7 @@ test('record editor is locked and reports busy while saving', async () => {
   const wrapper = mount(RecordEditor, { props: { iri: 'p1', property: interest, canWritePublic: true } })
   const controls = () => [
     ...wrapper.findAll('input, textarea'),
-    ...wrapper.findAll('button').filter((item) => item.attributes('data-test') !== 'save')
+    wrapper.find('[data-test="cancel"]')
   ].map((item) => item.attributes('disabled') !== undefined)
   await wrapper.find('[data-field="name"]').setValue('围棋')
   expect(controls()).toEqual([false, false, false, false, false])
@@ -254,7 +257,7 @@ test('field editor is locked and reports busy while saving', async () => {
   const locked = () => ({
     layers: wrapper.findAll('input[type="radio"]').map((item) => item.attributes('disabled') !== undefined),
     fields: wrapper.findAll('.ant-select').map((item) => item.classes('ant-select-disabled')),
-    cancel: wrapper.findAll('button').slice(-1)[0].attributes('disabled') !== undefined
+    cancel: wrapper.find('[data-test="cancel"]').attributes('disabled') !== undefined
   })
   wrapper.findComponent(SchemaForm).vm.model.remark = ['新备注']
   await flushPromises()
@@ -298,7 +301,7 @@ test('uploading an attachment also reports busy', async () => {
   const uploading = pending()
   stubWrites(archive, (init) => (init?.method === 'POST' ? uploading.response : undefined))
   const wrapper = mount(RecordEditor, { props: { iri: 'p1', property: report, canWritePublic: true } })
-  const input = wrapper.find('[data-field="fileUrl"]')
+  const input = wrapper.find('[data-item="fileUrl"] input[type="file"]')
   Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] })
   await input.trigger('change')
   expect(wrapper.emitted('busy')).toEqual([[true]])

@@ -28,7 +28,7 @@
         >{{ option.label }} ({{ option.count }})</button>
       </div>
       <div v-if="tags.length" class="person-facet">
-        <span>人员类别</span>
+        <span>{{ view.tagLabel }}</span>
         <button
           v-for="tag in tags"
           :key="tag.id"
@@ -48,9 +48,7 @@
     </div>
     <GovernanceNav v-if="showGovernance" />
     <div class="person-tabs">
-      <button type="button" :class="{ active: tab === 'identity' }" @click="tab = 'identity'">身份证件</button>
-      <button type="button" :class="{ active: tab === 'comms' }" @click="tab = 'comms'">通信码址</button>
-      <button type="button" :class="{ active: tab === 'social' }" @click="tab = 'social'">社交码址</button>
+      <button v-for="item in view.tabs" :key="item.key" type="button" :class="{ active: tab === item.key }" @click="tab = item.key">{{ item.label }}</button>
     </div>
     <a-alert v-if="error" type="error" :message="error" show-icon />
     <a-spin :spinning="loading">
@@ -62,15 +60,15 @@
           @click="router.push(`/archives/${encodeArchiveIri(record.iri)}`)"
         >
           <div class="person-id-photo">
-            <AvatarImage :src="personCardAvatar(record)" :fallback="personCardTitle(record).slice(0, 1)" :alt="personCardTitle(record)" />
+            <AvatarImage :src="view.avatar(record)" :fallback="view.title(record).slice(0, 1)" :alt="view.title(record)" />
           </div>
           <div class="person-result-body">
             <div class="person-id-name">
-              <span>姓名</span>
-              <h3>{{ personCardTitle(record) }}</h3>
+              <span>{{ view.nameLabel }}</span>
+              <h3>{{ view.title(record) }}</h3>
             </div>
             <div
-              v-for="field in personListFields(record, tab, orgNames)"
+              v-for="field in view.fields(record, tab, orgNames)"
               :key="field.key"
               class="person-result-field"
               :class="{ 'person-id-number': field.key === 'identifier' }"
@@ -81,7 +79,7 @@
           </div>
         </article>
       </div>
-      <a-empty v-else-if="loaded && !error" description="当前条件下没有可见人物" />
+      <a-empty v-else-if="loaded && !error" :description="`当前条件下没有可见${view.noun}`" />
     </a-spin>
     <a-pagination
       :current="page"
@@ -92,7 +90,7 @@
       @change="onPageChange"
       @showSizeChange="onPageChange"
     />
-    <a-modal v-model:open="creating" title="新建人物" ok-text="创建" cancel-text="取消" :confirm-loading="saving" @ok="create">
+    <a-modal v-model:open="creating" :title="`新建${view.noun}`" :width="760" ok-text="创建" cancel-text="取消" :confirm-loading="saving" @ok="create">
       <SchemaForm v-if="schema" :schema="schema" :values="draft" :readonly="false" :options="options" @update:values="draft = $event" />
     </a-modal>
   </div>
@@ -105,6 +103,7 @@ import AvatarImage from '../components/AvatarImage.vue'
 import GovernanceNav from '../components/GovernanceNav.vue'
 import {
   ApiError,
+  createOrg,
   createPerson,
   encodeArchiveIri,
   downloadExportFile,
@@ -129,6 +128,24 @@ import {
   visibleFacetOptions,
   type PersonListTab
 } from '../archive/personList'
+import { ORG_FACETS, orgCardAvatar, orgCardTitle, orgListFields } from '../archive/orgList'
+import { ORG_IRI } from '../archive/orgStructure'
+
+const props = withDefaults(defineProps<{ type?: 'Person' | 'Organization' }>(), { type: 'Person' })
+const isOrg = props.type === 'Organization'
+const view = isOrg
+  ? {
+      noun: '机构', nameLabel: '机构名称', tagLabel: '机构类别', facets: ORG_FACETS as readonly { key: string; label: string }[],
+      tabs: [{ key: 'identity', label: '基本信息' }, { key: 'comms', label: '联系方式' }, { key: 'social', label: '机构简介' }] as { key: PersonListTab; label: string }[],
+      title: orgCardTitle, avatar: orgCardAvatar, fields: orgListFields, create: createOrg, file: 'orgs.csv',
+      nameKeys: [ORG_IRI.parent] as string[]
+    }
+  : {
+      noun: '人物', nameLabel: '姓名', tagLabel: '人员类别', facets: PERSON_FACETS as readonly { key: string; label: string }[],
+      tabs: [{ key: 'identity', label: '身份证件' }, { key: 'comms', label: '通信码址' }, { key: 'social', label: '社交码址' }] as { key: PersonListTab; label: string }[],
+      title: personCardTitle, avatar: personCardAvatar, fields: personListFields, create: createPerson, file: 'persons.csv',
+      nameKeys: ['https://schema.org/worksFor', 'https://schema.org/affiliation']
+    }
 
 const router = useRouter()
 const q = ref('')
@@ -157,16 +174,16 @@ const showGovernance = ref(false)
 let searchSeq = 0
 
 const visibleFacetRows = computed(() =>
-  PERSON_FACETS
+  view.facets
     .map((facet) => ({ ...facet, options: visibleFacetOptions(optionsOf(facet.key)) }))
     .filter((facet) => facet.options.length > 0)
 )
 
 const selectedChips = computed(() => {
   const chips: Array<{ id: string; label: string; remove: () => void }> = []
-  for (const facet of PERSON_FACETS) {
+  for (const facet of view.facets) {
     for (const value of selectedFacets.value[facet.key] ?? []) {
-      const option = visibleFacetOptions(optionsOf(facet.key)).find((item) => item.value === value)
+      const option = optionsOf(facet.key).find((item) => item.value === value)
       if (!option && (value === '__unknown__' || value === '未知')) {
         continue
       }
@@ -193,7 +210,12 @@ const selectedChips = computed(() => {
 })
 
 function optionsOf(key: string) {
-  return facets.value.find((facet) => facet.key === key)?.options ?? []
+  const options = facets.value.find((facet) => facet.key === key)?.options ?? []
+  if (key !== ORG_IRI.parent) return options
+  return options.flatMap((option) => {
+    const label = orgNames.value[option.value] ?? (/^https?:\/\//i.test(option.value) ? '' : option.label)
+    return label ? [{ ...option, label }] : []
+  })
 }
 
 function isFacetSelected(key: string, value: string) {
@@ -224,7 +246,7 @@ async function runSearch() {
   error.value = ''
   try {
     const result = await searchArchives({
-      type: 'Person',
+      type: props.type,
       q: q.value || undefined,
       tag: selectedTags.value,
       facetFilters: activeFacetFilters(),
@@ -297,9 +319,9 @@ async function onPageChange(nextPage: number, nextSize: number) {
 }
 
 async function loadOrgNames() {
-  const optionMap = await fetchOptions('Person')
+  const optionMap = await fetchOptions(props.type)
   const names: Record<string, string> = {}
-  for (const key of ['https://schema.org/worksFor', 'https://schema.org/affiliation']) {
+  for (const key of view.nameKeys) {
     for (const option of optionMap[key] ?? []) {
       const value = String(option.value ?? '').trim()
       const label = String(option.label ?? '').trim()
@@ -331,15 +353,15 @@ async function load() {
 async function openCreate() {
   error.value = ''
   try {
-    schema.value = await fetchSchema('Person')
-    options.value = await fetchOptions('Person')
+    schema.value = await fetchSchema(props.type)
+    options.value = await fetchOptions(props.type)
     draft.value = {}
     creating.value = true
   } catch (ex) {
     if (await redirectIfUnauthorized(ex)) {
       return
     }
-    error.value = ex instanceof Error ? ex.message : '加载人物模式失败'
+    error.value = ex instanceof Error ? ex.message : `加载${view.noun}模式失败`
   }
 }
 
@@ -348,7 +370,7 @@ async function create() {
   error.value = ''
   try {
     const payload = schema.value ? writableValues(schema.value, draft.value) : draft.value
-    const created = await createPerson(payload)
+    const created = await view.create(payload)
     creating.value = false
     draft.value = {}
     await router.push(`/archives/${encodeArchiveIri(created.iri)}`)
@@ -367,7 +389,7 @@ async function exportCurrent() {
   error.value = ''
   try {
     const job = await submitExport({
-      type: 'Person',
+      type: props.type,
       q: q.value || undefined,
       tag: selectedTags.value,
       facetFilters: activeFacetFilters()
@@ -384,7 +406,7 @@ async function exportCurrent() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'persons.csv'
+    link.download = view.file
     link.click()
     URL.revokeObjectURL(url)
   } catch (ex) {

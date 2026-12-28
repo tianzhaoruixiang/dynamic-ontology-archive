@@ -38,6 +38,7 @@ public class AgentConfig {
         TaggingJob job = TaggingJob.open(
             archiveService, tagService, expert, taskUser, threshold, concurrency, ratePerMinute, hybridStore);
         archiveService.setSubjectChangeListener(job::markChanged);
+        archiveService.setSubjectsChangeListener(job::markAllChanged);
         tagService.setSubjectChangeListener(job::markChanged);
         job.seedNeverTaggedSubjects();
         return job;

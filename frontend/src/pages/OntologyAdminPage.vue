@@ -6,10 +6,15 @@
         <h1>本体管理</h1>
         <p class="page-lead">新增本地扩展属性后发布，档案页刷新即可按新模式渲染，无需改前端代码。</p>
       </div>
+      <a-space>
+        <a-select v-model:value="form.type" :options="typeOptions" aria-label="类型" style="width: 160px" />
+        <a-button type="primary" @click="openAdd">新增属性</a-button>
+        <a-button :loading="publishing" @click="publish">发布</a-button>
+      </a-space>
     </div>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-alert v-if="success" type="success" :message="success" show-icon style="margin-bottom: 16px" />
-    <div class="import-grid" style="margin-bottom: 20px">
+    <div style="margin-bottom: 20px">
       <section class="home-panel">
         <h2>本体建议</h2>
         <a-form layout="vertical">
@@ -24,9 +29,9 @@
           </ul>
         </a-form>
       </section>
-      <section class="home-panel">
-        <h2>新增本地属性</h2>
-        <a-form layout="vertical">
+    </div>
+    <EditorModal v-if="addOpen" title="新增本地属性" save-text="新增" :busy="saving" :error="addError" @save="addProperty" @close="addOpen = false">
+        <a-form class="editor-form" layout="vertical" :disabled="saving">
           <a-form-item label="类型">
             <a-select v-model:value="form.type" :options="typeOptions" />
           </a-form-item>
@@ -42,13 +47,8 @@
           <a-form-item label="多值">
             <a-switch v-model:checked="form.multiValued" disabled />
           </a-form-item>
-          <a-space>
-            <a-button type="primary" :loading="saving" @click="addProperty">新增属性</a-button>
-            <a-button :loading="publishing" @click="publish">发布</a-button>
-          </a-space>
         </a-form>
-      </section>
-    </div>
+    </EditorModal>
     <h3>抽取提出的属性建议</h3>
     <p class="page-lead">抽取专家提出的清单外属性先进入草稿。确认后请发布；驳回后对应待发布事实作废。发布前档案页不会展示这些值。</p>
     <a-table
@@ -184,6 +184,7 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import GovernanceNav from '../components/GovernanceNav.vue'
+import EditorModal from '../components/dossier/EditorModal.vue'
 import {
   addOntologyProperty,
   ApiError,
@@ -206,6 +207,8 @@ import {
 const router = useRouter()
 const schema = ref<UiSchema | null>(null)
 const saving = ref(false)
+const addOpen = ref(false)
+const addError = ref('')
 const publishing = ref(false)
 const updatingIri = ref('')
 const deprecatingIri = ref('')
@@ -287,15 +290,23 @@ async function loadSchema() {
   }
 }
 
+function openAdd() {
+  addError.value = ''
+  addOpen.value = true
+}
+
 async function addProperty() {
+  if (saving.value) return
   saving.value = true
+  addError.value = ''
   error.value = ''
   success.value = ''
   try {
     await addOntologyProperty({ ...form })
+    addOpen.value = false
     success.value = '属性已加入草稿，请发布后生效'
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '新增属性失败'
+    addError.value = ex instanceof Error ? ex.message : '新增属性失败'
   } finally {
     saving.value = false
   }

@@ -30,6 +30,31 @@ public class Tdb2RelationStore {
         });
     }
 
+    public void addPairs(List<PersonRelation> relations) {
+        if (relations.isEmpty()) {
+            return;
+        }
+        FusekiDataset.scoped(dataset, relations.stream().map(r -> Tdb2FactStore.subjectGraph(r.fromIri())).distinct().toList(),
+            true, () -> relations.forEach(this::write));
+    }
+
+    public java.util.Map<String, List<PersonRelation>> listByPersons(java.util.Collection<String> personIris) {
+        java.util.Map<String, List<PersonRelation>> result = new java.util.LinkedHashMap<>();
+        if (personIris.isEmpty()) {
+            return result;
+        }
+        FusekiDataset.scoped(dataset, personIris.stream().map(Tdb2FactStore::subjectGraph).toList(), false, () -> {
+            for (String personIri : personIris) {
+                List<PersonRelation> relations = new ArrayList<>();
+                Model model = dataset.getNamedModel(Tdb2FactStore.subjectGraph(personIri));
+                model.listStatements(null, RDF.type, model.createResource(ARCHIVE_NS + "PersonRelation"))
+                    .forEachRemaining(stmt -> relations.add(toRelation(stmt.getSubject())));
+                result.put(personIri, relations);
+            }
+        });
+        return result;
+    }
+
     public void deletePair(String forwardIri, String reverseIri) {
         dataset.executeWrite(() -> {
             deleteByIri(forwardIri);
@@ -42,7 +67,7 @@ public class Tdb2RelationStore {
             return List.of();
         }
         List<PersonRelation> relations = new ArrayList<>();
-        dataset.executeRead(() -> {
+        FusekiDataset.scoped(dataset, List.of(Tdb2FactStore.subjectGraph(personIri)), false, () -> {
             Model model = dataset.getNamedModel(Tdb2FactStore.subjectGraph(personIri));
             model.listStatements(null, RDF.type, model.createResource(ARCHIVE_NS + "PersonRelation"))
                 .forEachRemaining(stmt -> relations.add(toRelation(stmt.getSubject())));

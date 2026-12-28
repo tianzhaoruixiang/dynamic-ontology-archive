@@ -12,7 +12,8 @@ export const IRI = {
   birthDate: `${S}birthDate`,
   identifier: `${S}identifier`,
   address: `${S}address`,
-  stain: `${A}stainRecord`
+  stain: `${A}stainRecord`,
+  provenance: `${A}importProvenance`
 }
 
 export type SectionKind = 'values' | 'relations' | 'communications'
@@ -44,10 +45,14 @@ const SECTIONS: SectionDef[] = [
   },
   {
     key: 'codes', title: '码址信息', fields: [
-      [IRI.identifier, '身份证号'], [`${A}wechatAccount`, '微信账号'], [`${S}telephone`, '手机号']
+      [IRI.identifier, '身份证号'], [`${A}wechatAccount`, '微信账号'], [`${S}telephone`, '手机号'],
+      [`${S}email`, '邮箱'], [`${S}url`, '主页']
     ]
   },
-  { key: 'resume', title: '履历信息', records: [`${A}educationExperience`, `${A}workExperience`] },
+  {
+    key: 'resume', title: '履历信息',
+    records: [`${A}educationExperience`, `${A}workExperience`, `${A}politicalExperience`]
+  },
   { key: 'relations', title: '关系图谱', kind: 'relations' },
   { key: 'communications', title: '通联行为', kind: 'communications' },
   { key: 'tracks', title: '活动轨迹', records: [`${A}activityTrack`] },
@@ -92,20 +97,31 @@ export function resolveSections(schema: UiSchema): ResolvedSection[] {
     .filter((item) => item.showInDetail && !isMapped(item))
     .sort((a, b) => a.order - b.order)
   return SECTIONS.map((section) => {
-    const last = section.key === 'other'
+    const grouped = unmapped.filter((item) => sectionOf(item) === section.key)
+    const records = (section.records ?? []).flatMap((iri) =>
+      schema.properties.filter((item) => item.iri === iri && item.showInDetail && item.valueType === 'record'))
     return {
       key: section.key,
       title: section.title,
       kind: section.kind ?? 'values',
       fields: [
         ...pick(schema, section.fields ?? []),
-        ...(last ? unmapped.filter((item) => item.valueType !== 'record').map((item) => ({ ...item, group: '' })) : [])
+        ...grouped.filter((item) => item.valueType !== 'record').map((item) => ({ ...item, group: '' }))
       ],
-      records: [
-        ...schema.properties.filter((item) =>
-          item.showInDetail && item.valueType === 'record' && section.records?.includes(item.iri)),
-        ...(last ? unmapped.filter((item) => item.valueType === 'record') : [])
-      ]
+      records: [...records, ...grouped.filter((item) => item.valueType === 'record')]
     }
   })
+}
+
+const mappedRecordIris = new Set(SECTIONS.flatMap((section) => section.records ?? []))
+const GROUP_SECTIONS = new Map<string, string>([
+  ...SECTIONS.filter((section) => !section.kind).map((section): [string, string] => [section.title, section.key]),
+  ['任职与教育', 'resume']
+])
+
+function sectionOf(item: UiProperty): string {
+  if (mappedRecordIris.has(item.iri)) {
+    return 'other'
+  }
+  return GROUP_SECTIONS.get(item.group) ?? 'other'
 }

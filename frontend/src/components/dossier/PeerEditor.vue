@@ -1,65 +1,66 @@
 <template>
-  <form class="dossier-editor" @submit.prevent="save">
-    <h4>{{ kind === 'relations' ? '新增关系' : '新增通联' }}</h4>
-    <a-radio-group v-model:value="layer" :disabled="busy">
-      <a-radio value="public" :disabled="!canWritePublic">公开层</a-radio>
-      <a-radio value="private">私有补充层</a-radio>
-    </a-radio-group>
-    <label><span>查找人物</span>
-      <input v-model="keyword" data-field="keyword" :disabled="busy" placeholder="输入姓名后回车" @keydown.enter="onEnter" />
-    </label>
-    <label><span>对端人物<em> *</em></span>
-      <select v-model="peerIri" data-field="peer" :disabled="busy">
-        <option value="">请选择</option>
-        <option v-for="peer in peerOptions" :key="peer.iri" :value="peer.iri">{{ peer.label }}</option>
-      </select>
-    </label>
-    <p v-if="notFound" class="muted">没有找到人物</p>
-    <p v-if="hasMore" class="muted">结果较多，请输入更完整的姓名</p>
-    <template v-if="kind === 'relations'">
-      <label><span>关系类型</span>
-        <select v-model="type" data-field="type" :disabled="busy">
-          <option value="family">亲属</option>
-          <option value="colleague">同事</option>
-          <option value="classmate">同学</option>
-          <option value="superior">上下级</option>
-          <option value="associate">其他关联</option>
-        </select>
-      </label>
-      <label v-if="type === 'superior'"><span>当前人物是</span>
-        <select v-model="relationDirection" data-field="relation-direction" :disabled="busy">
-          <option value="superior">上级</option>
-          <option value="subordinate">下级</option>
-        </select>
-      </label>
-    </template>
-    <template v-else>
-      <label><span>渠道</span>
-        <select v-model="channel" data-field="channel" :disabled="busy">
-          <option v-for="item in channels" :key="item.value" :value="item.value">{{ item.label }}</option>
-        </select>
-      </label>
-      <label><span>发生时间<em> *</em></span>
-        <input v-model="occurredAt" data-field="occurredAt" :disabled="busy" type="datetime-local" />
-      </label>
-      <label><span>方向</span>
-        <select v-model="direction" data-field="direction" :disabled="busy">
-          <option v-for="item in directions" :key="item" :value="item">{{ directionLabel(channel, item) }}</option>
-        </select>
-      </label>
-      <label><span>{{ channel === 'call' ? '时长（秒）' : '篇幅' }}</span>
-        <input ref="amountInput" v-model="amount" data-field="amount" :disabled="busy" type="number" min="0" step="1" />
-      </label>
-    </template>
-    <p v-if="error" class="record-error">{{ error }}</p>
-    <a-space>
-      <a-button data-test="save" type="primary" :loading="busy" :disabled="disabled" @click="save">保存</a-button>
-      <a-button :disabled="busy" @click="emit('close')">取消</a-button>
-    </a-space>
-  </form>
+  <EditorModal :title="kind === 'relations' ? '新增关系' : '新增通联'" :busy="busy" :disabled="disabled" :error="error" @save="save" @close="emit('close')">
+    <a-form class="editor-form" layout="vertical" :disabled="busy" @finish="save">
+      <a-form-item label="可见范围">
+        <a-radio-group v-model:value="layer" :disabled="busy">
+          <a-radio value="public" :disabled="!canWritePublic">公开</a-radio>
+          <a-radio value="private">私有</a-radio>
+        </a-radio-group>
+      </a-form-item>
+      <a-form-item label="对端人物" required data-item="peer" :extra="peerHint">
+        <a-select
+          v-model:value="peerIri"
+          show-search
+          allow-clear
+          :options="peerOptions"
+          :filter-option="false"
+          :loading="searching"
+          :not-found-content="searching ? '查找中…' : '没有找到人物'"
+          placeholder="输入姓名查找人物"
+          @search="onSearch"
+          @change="onPick"
+        />
+      </a-form-item>
+      <template v-if="kind === 'relations'">
+        <a-form-item label="关系类型" data-item="type">
+          <a-select v-model:value="type" :options="relationTypes" />
+        </a-form-item>
+        <a-form-item v-if="type === 'superior'" label="当前人物是" data-item="relation-direction">
+          <a-radio-group v-model:value="relationDirection" option-type="button" :options="relationDirections" />
+        </a-form-item>
+      </template>
+      <template v-else>
+        <a-form-item label="渠道" data-item="channel">
+          <a-select v-model:value="channel" :options="channels" />
+        </a-form-item>
+        <a-form-item label="发生时间" required data-item="occurredAt">
+          <a-date-picker
+            :value="occurredAt || undefined"
+            :show-time="{ format: 'HH:mm' }"
+            format="YYYY-MM-DD HH:mm"
+            value-format="YYYY-MM-DDTHH:mm"
+            placeholder="请选择时间"
+            style="width: 100%"
+            @update:value="occurredAt = $event ? String($event) : ''"
+          />
+        </a-form-item>
+        <a-form-item label="方向" data-item="direction">
+          <a-select v-model:value="direction" :options="directionOptions" />
+        </a-form-item>
+        <a-form-item :label="channel === 'call' ? '时长（秒）' : '篇幅'" data-item="amount">
+          <a-input-number
+            :value="amount ?? ''"
+            string-mode
+            style="width: 100%"
+            @update:value="amount = $event == null || $event === '' ? undefined : String($event)"
+          />
+        </a-form-item>
+      </template>
+    </a-form>
+  </EditorModal>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   addCommunication, addRelation, searchArchives, type ArchiveListItem, type Layer
 } from '../../api/archive'
@@ -67,6 +68,7 @@ import { channels, directionLabel } from '../../dossier/communication'
 import { asItems } from '../../dossier/overlay'
 import { IRI } from '../../dossier/sections'
 import { useEditorBusy } from '../../dossier/useEditorBusy'
+import EditorModal from './EditorModal.vue'
 
 const props = defineProps<{
   iri: string
@@ -77,31 +79,45 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ saved: []; close: []; busy: [value: boolean] }>()
 
+const relationTypes = [
+  { value: 'family', label: '亲属' },
+  { value: 'colleague', label: '同事' },
+  { value: 'classmate', label: '同学' },
+  { value: 'superior', label: '上下级' },
+  { value: 'associate', label: '其他关联' }
+]
+const relationDirections = [{ value: 'superior', label: '上级' }, { value: 'subordinate', label: '下级' }]
 const directions = ['outbound', 'inbound', 'unknown']
 const layer = ref<Layer>(props.canWritePublic ? 'public' : 'private')
 const keyword = ref('')
 const peers = ref<ArchiveListItem[]>([])
 const notFound = ref(false)
 const hasMore = ref(false)
-const peerIri = ref('')
+const searching = ref(false)
+const peerIri = ref<string | undefined>()
 const type = ref('colleague')
 const relationDirection = ref('superior')
 const channel = ref('call')
 const occurredAt = ref('')
 const direction = ref('outbound')
-const amount = ref<string | number>('')
-const amountInput = ref<HTMLInputElement>()
+const amount = ref<string | undefined>()
 const busy = useEditorBusy(emit)
 const error = ref('')
 let lastSearch = 0
+let shownKeyword = ''
+let timer: ReturnType<typeof setTimeout> | undefined
+
+const directionOptions = computed(() => directions.map((value) => ({ value, label: directionLabel(channel.value, value) })))
+const peerHint = computed(() =>
+  notFound.value ? '没有找到人物' : hasMore.value ? '结果较多，请输入更完整的姓名' : undefined)
 
 // 允许同名建档，选项要带上能区分的信息，避免写到别人的档案里
 const peerOptions = computed(() => {
-  const rows = peers.value.map((peer) => ({ iri: peer.iri, label: describe(peer) }))
-  return rows.map(({ iri, label }) => ({
-    iri,
+  const rows = peers.value.map((peer) => ({ value: peer.iri, label: describe(peer) }))
+  return rows.map(({ value, label }) => ({
+    value,
     label: rows.filter((item) => item.label === label).length > 1
-      ? `${label} · ${iri.slice(iri.lastIndexOf('/') + 1).slice(0, 8)}`
+      ? `${label} · ${value.slice(value.lastIndexOf('/') + 1).slice(0, 8)}`
       : label
   }))
 })
@@ -113,11 +129,27 @@ function describe(peer: ArchiveListItem) {
   return (peer.displayName || peer.iri) + (details.length ? `（${details.join('，')}）` : '')
 }
 
-function onEnter(event: KeyboardEvent) {
-  // 输入法组字时的回车用于确认文字；Safari 此时 isComposing 已为 false，只能靠 229 识别
-  if (event.isComposing || event.keyCode === 229) return
-  event.preventDefault()
-  search()
+function cancelSearch() {
+  clearTimeout(timer)
+  timer = undefined
+  lastSearch++
+  searching.value = false
+}
+
+function onSearch(value: string) {
+  cancelSearch()
+  const next = value.trim()
+  if (next === shownKeyword) return
+  searching.value = true
+  timer = setTimeout(() => {
+    timer = undefined
+    keyword.value = next
+    search()
+  }, 250)
+}
+
+function onPick() {
+  cancelSearch()
 }
 
 async function search() {
@@ -125,26 +157,29 @@ async function search() {
   error.value = ''
   notFound.value = false
   hasMore.value = false
+  searching.value = true
+  const q = keyword.value
   try {
-    const page = await searchArchives({ type: 'Person', q: keyword.value.trim() || undefined, page: 1, size: 20 })
+    const page = await searchArchives({ type: 'Person', q: q || undefined, page: 1, size: 20 })
     // 请求可能乱序返回，只采用最后一次搜索的结果
     if (current !== lastSearch) return
+    shownKeyword = q
     peers.value = page.items.filter((item) => item.iri !== props.iri)
     notFound.value = !peers.value.length
     hasMore.value = page.total > page.items.length
     if (!peers.value.some((item) => item.iri === peerIri.value)) {
-      peerIri.value = ''
+      peerIri.value = undefined
     }
   } catch (ex) {
     if (current !== lastSearch) return
     error.value = ex instanceof Error ? ex.message : '查找人物失败'
+  } finally {
+    if (current === lastSearch) searching.value = false
   }
 }
 
 function amountValid() {
-  // 内容无效时浏览器给出空字符串，不能当作没填
-  if (amountInput.value?.validity.badInput) return false
-  return amount.value === '' || (Number.isInteger(Number(amount.value)) && Number(amount.value) >= 0)
+  return amount.value === undefined || amount.value === '' || /^\d+$/.test(amount.value)
 }
 
 async function save() {
@@ -163,7 +198,7 @@ async function save() {
     return
   }
   // 作废未返回的搜索，避免保存失败后已选的人物被清空
-  lastSearch++
+  cancelSearch()
   busy.value = true
   try {
     if (props.kind === 'relations') {
@@ -174,7 +209,9 @@ async function save() {
         layer: layer.value
       })
     } else {
-      const measure = amount.value === '' ? {} : { [channel.value === 'call' ? 'durationSeconds' : 'size']: Number(amount.value) }
+      const measure = amount.value === undefined || amount.value === ''
+        ? {}
+        : { [channel.value === 'call' ? 'durationSeconds' : 'size']: Number(amount.value) }
       await addCommunication(props.iri, {
         peerIri: peerIri.value,
         channel: channel.value,
@@ -193,4 +230,5 @@ async function save() {
 }
 
 onMounted(search)
+onBeforeUnmount(cancelSearch)
 </script>

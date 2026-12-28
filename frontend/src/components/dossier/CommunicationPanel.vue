@@ -28,7 +28,7 @@
       <a :href="path(item.peerIri)">{{ item.peerName }}</a>
       <span v-if="item.durationSeconds != null">{{ item.durationSeconds }} 秒</span>
       <span v-else-if="item.size != null">{{ item.size }}</span>
-      <span v-if="item.layer === 'private'" class="private-mark">私有补充</span>
+      <span v-if="item.layer === 'private'" class="private-mark">私有</span>
     </li>
   </ul>
   <a-pagination

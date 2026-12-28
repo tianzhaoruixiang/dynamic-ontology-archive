@@ -1,11 +1,12 @@
 <template>
-  <div class="dossier-editor">
-    <h4>{{ title }}</h4>
-    <a-radio-group v-model:value="layer" :disabled="busy">
-      <a-radio value="public" :disabled="!canWritePublic">公开层</a-radio>
-      <a-radio value="private">私有补充层</a-radio>
-    </a-radio-group>
-    <p v-if="hasPrivate && layer === 'public'" class="muted">部分字段已有私有补充，保存公开值后，页面仍优先显示私有值。</p>
+  <EditorModal :title="title" :busy="busy" :disabled="disabled" :error="error" :width="760" @save="save" @close="emit('close')">
+    <a-space direction="vertical" class="editor-layer" :size="8">
+      <a-radio-group v-model:value="layer" :disabled="busy">
+        <a-radio value="public" :disabled="!canWritePublic">公开</a-radio>
+        <a-radio value="private">私有</a-radio>
+      </a-radio-group>
+      <a-alert v-if="hasPrivate && layer === 'public'" type="info" message="已有私有值，页面仍优先显示私有值。" show-icon />
+    </a-space>
     <!-- disabled 不是 SchemaForm 的属性，会透传给它的根元素 a-form，由后者禁用全部输入 -->
     <SchemaForm
       :key="layer"
@@ -16,12 +17,7 @@
       :disabled="busy"
       @update:values="draft = $event"
     />
-    <p v-if="error" class="record-error">{{ error }}</p>
-    <a-space>
-      <a-button data-test="save" type="primary" :loading="busy" :disabled="disabled" @click="save">保存</a-button>
-      <a-button :disabled="busy" @click="emit('close')">取消</a-button>
-    </a-space>
-  </div>
+  </EditorModal>
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
@@ -31,6 +27,7 @@ import {
 import { asItems, layerItems } from '../../dossier/overlay'
 import { useEditorBusy } from '../../dossier/useEditorBusy'
 import SchemaForm from '../SchemaForm.vue'
+import EditorModal from './EditorModal.vue'
 
 const props = defineProps<{
   title: string

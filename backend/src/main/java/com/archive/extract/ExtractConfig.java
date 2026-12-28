@@ -36,6 +36,7 @@ public class ExtractConfig {
             ProposedPropertyService proposedPropertyService,
             RelationService relationService,
             com.archive.avatar.AvatarService avatarService,
+            com.archive.tag.TagService tagService,
             @Value("${archive.data-dir:./data}") String dataDir,
             @Value("${archive.extract.concurrency:2}") int concurrency,
             @Value("${archive.extract.rate-per-minute:60}") int ratePerMinute,
@@ -59,6 +60,7 @@ public class ExtractConfig {
         extractService.attachProposedProperties(proposedPropertyService);
         extractService.attachRelationService(relationService);
         extractService.attachAvatarService(avatarService);
+        extractService.attachTagService(tagService);
         return extractService;
     }
 

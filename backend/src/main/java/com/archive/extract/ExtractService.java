@@ -52,6 +52,7 @@ public class ExtractService {
     static final String SCHEMA_NS = "https://schema.org/";
     static final String ARCHIVE_NS = "https://archive.local/ontology/archive#";
     private static final String MANUAL_ENTRY = "manualEntry";
+    static final String SQL_KIND = "sql";
     private static final List<String> PERSON_KEYS = List.of(
         SCHEMA_NS + "identifier", SCHEMA_NS + "email", SCHEMA_NS + "telephone");
     private static final List<String> ORG_KEYS = List.of(
@@ -77,6 +78,14 @@ public class ExtractService {
     private RelationService relationService;
     private CommunicationService communicationService;
     private AvatarService avatarService;
+    private com.archive.tag.TagService tagService;
+    private final Map<String, byte[]> sqlUploads = new ConcurrentHashMap<>();
+    private final java.util.concurrent.ExecutorService sqlExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "sql-import-worker");
+            thread.setDaemon(true);
+            return thread;
+        });
     private final ObjectMapper mapper;
     private final Map<String, BatchRecord> batches = new ConcurrentHashMap<>();
     private final Map<String, TaskRecord> tasks = new ConcurrentHashMap<>();
@@ -238,6 +247,10 @@ public class ExtractService {
         this.communicationService = CommunicationService.open(store, archives, ontology);
     }
 
+    public void attachTagService(com.archive.tag.TagService tagService) {
+        this.tagService = tagService;
+    }
+
     public void attachRelationService(RelationService relationService) {
         if (relationService != null) {
             this.relationService = relationService;
@@ -287,6 +300,192 @@ public class ExtractService {
 
     public void shutdown() {
         queue.shutdown();
+        sqlExecutor.shutdownNow();
+    }
+
+    public String submitSql(byte[] content, String filename, String layer, CurrentUser user) {
+        requireImportPermission(layer, user);
+        String name = filename == null ? "" : filename.trim();
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".sql")) {
+            throw new IllegalArgumentException("请上传 .sql 文件");
+        }
+        if (content == null || content.length == 0) {
+            throw new IllegalArgumentException("SQL 文件为空");
+        }
+        name = name.replace('\\', '_').replace('/', '_');
+        String batchId = UUID.randomUUID().toString();
+        String normalizedLayer = layer.trim().toLowerCase(Locale.ROOT);
+        synchronized (this) {
+            BatchRecord batch = new BatchRecord(batchId, normalizedLayer, user.userId(), 0, "queued");
+            batch.kind = SQL_KIND;
+            batch.filename = name;
+            batch.createdAt = Instant.now();
+            batch.ownerName = user.trueName() == null || user.trueName().isBlank() ? user.loginName() : user.trueName();
+            batches.put(batchId, batch);
+            items.put(batchId, new java.util.concurrent.CopyOnWriteArrayList<>());
+            persistUpload(batchId, name, content);
+            persistMeta();
+        }
+        if (uploadDir == null) {
+            sqlUploads.put(batchId, content);
+        }
+        scheduleSql(batchId, user, null);
+        return batchId;
+    }
+
+    private void scheduleSql(String batchId, CurrentUser user, Set<Integer> only) {
+        try {
+            sqlExecutor.execute(() -> runSql(batchId, user, only));
+        } catch (java.util.concurrent.RejectedExecutionException ex) {
+            failSqlBatch(batchId, "导入服务已停止");
+        }
+    }
+
+    private byte[] sqlContent(BatchRecord batch) {
+        byte[] content = sqlUploads.get(batch.id);
+        if (content != null) {
+            return content;
+        }
+        ItemRecord probe = new ItemRecord();
+        probe.batchId = batch.id;
+        probe.filename = batch.filename;
+        return loadItemContent(probe);
+    }
+
+    private void runSql(String batchId, CurrentUser user, Set<Integer> only) {
+        BatchRecord batch = batches.get(batchId);
+        if (batch == null) {
+            return;
+        }
+        try {
+            byte[] content = sqlContent(batch);
+            batch.status = "running";
+            int rows = SqlDumpParser.parse(sqlReader(content), row -> {
+            });
+            if (batch.total != rows) {
+                synchronized (this) {
+                    batch.total = rows;
+                    persistMeta();
+                }
+            }
+            SqlImporter importer = new SqlImporter(ontologyService, archiveService, relationService, tagService,
+                new SqlImporter.Context(batchId, batch.filename, batch.layer, user,
+                    batch.createdAt == null ? Instant.now() : batch.createdAt));
+            int cursor = only == null ? batch.sqlCursor : 0;
+            importer.run(sqlReader(content), cursor, only, (outcomes, next) -> {
+                synchronized (this) {
+                    List<ItemRecord> batchItems = items.computeIfAbsent(batchId,
+                        key -> new java.util.concurrent.CopyOnWriteArrayList<>());
+                    for (SqlImporter.Outcome outcome : outcomes) {
+                        switch (outcome.status()) {
+                            case "success" -> batch.success++;
+                            case "pending_review" -> {
+                                batch.pendingReview++;
+                                ReviewRecord review = new ReviewRecord();
+                                review.id = UUID.randomUUID().toString();
+                                review.batchId = batchId;
+                                review.taskId = batchId;
+                                review.type = "Person";
+                                review.layer = batch.layer;
+                                review.ownerUserId = user.userId();
+                                review.status = "pending";
+                                review.reason = outcome.reason();
+                                review.candidate = outcome.review();
+                                review.createdAt = Instant.now();
+                                reviews.put(review.id, review);
+                            }
+                            default -> {
+                                batch.failed++;
+                                batchItems.add(sqlFailure(batch, outcome.index(), outcome.error()));
+                            }
+                        }
+                    }
+                    batch.sqlCursor = Math.max(batch.sqlCursor, next);
+                    persistMeta();
+                }
+            });
+            finishBatch(batchId, batch.success, batch.failed, batch.pendingReview);
+        } catch (RuntimeException ex) {
+            failSqlBatch(batchId, ex.getMessage() == null ? "SQL 导入失败" : ex.getMessage());
+        }
+        synchronized (this) {
+            if (batch.failed == 0) {
+                sqlUploads.remove(batchId);
+            }
+        }
+    }
+
+    private static java.io.Reader sqlReader(byte[] content) {
+        return new java.io.InputStreamReader(new java.io.ByteArrayInputStream(content),
+            java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static ItemRecord sqlFailure(BatchRecord batch, int index, String error) {
+        ItemRecord item = new ItemRecord();
+        item.id = UUID.randomUUID().toString();
+        item.batchId = batch.id;
+        item.index = index;
+        item.kind = SQL_KIND;
+        item.layer = batch.layer;
+        item.ownerUserId = batch.ownerUserId;
+        item.status = "failed";
+        item.error = error;
+        item.filename = batch.filename;
+        return item;
+    }
+
+    private void failSqlBatch(String batchId, String error) {
+        synchronized (this) {
+            BatchRecord batch = batches.get(batchId);
+            if (batch == null) {
+                return;
+            }
+            List<ItemRecord> batchItems = items.computeIfAbsent(batchId,
+                key -> new java.util.concurrent.CopyOnWriteArrayList<>());
+            batchItems.add(sqlFailure(batch, 0, error));
+            batch.total = Math.max(batch.total, batch.success + batch.pendingReview + batch.failed + 1);
+            finishBatch(batchId, batch.success, batch.failed + 1, batch.pendingReview);
+        }
+    }
+
+    private String retrySql(BatchRecord batch, CurrentUser user) {
+        Set<Integer> only = new LinkedHashSet<>();
+        synchronized (this) {
+            if (!isTerminal(batch.status)) {
+                return batch.id;
+            }
+            List<ItemRecord> batchItems = items.computeIfAbsent(batch.id,
+                key -> new java.util.concurrent.CopyOnWriteArrayList<>());
+            if (batchItems.isEmpty()) {
+                return batch.id;
+            }
+            boolean whole = false;
+            for (ItemRecord item : batchItems) {
+                if (item.index == 0) {
+                    whole = true;
+                } else {
+                    only.add(item.index);
+                }
+            }
+            batchItems.clear();
+            batch.failed = 0;
+            batch.status = "running";
+            persistMeta();
+            if (whole) {
+                if (batch.sqlCursor == 0) {
+                    batch.total = 0;
+                }
+                for (int index = batch.sqlCursor + 1; index <= batch.total; index++) {
+                    only.add(index);
+                }
+            }
+        }
+        CurrentUser owner = user.isAdmin() && user.userId() != batch.ownerUserId
+            ? new CurrentUser(batch.ownerUserId, "retry", batch.ownerName == null ? "retry" : batch.ownerName, 0,
+                List.of(), Set.of("archive:import", "archive:write"))
+            : user;
+        scheduleSql(batch.id, owner, only.isEmpty() ? null : only);
+        return batch.id;
     }
 
     public ExtractResult importStructured(List<Map<String, Object>> records, String layer, CurrentUser user) {
@@ -502,6 +701,9 @@ public class ExtractService {
         if (user == null || (!user.isAdmin() && batch.ownerUserId != user.userId())) {
             throw new ExtractForbiddenException("permission denied");
         }
+        if (SQL_KIND.equals(batch.kind)) {
+            return retrySql(batch, user);
+        }
         List<ItemRecord> batchItems = items.getOrDefault(batchId, List.of());
         List<ItemRecord> failedItems = new ArrayList<>();
         synchronized (this) {
@@ -578,9 +780,17 @@ public class ExtractService {
                 if (review.candidate.get("existingIri") == null) {
                     review.candidate.put("existingIri", approvedIri);
                 }
-                backfillPendingRelations(review, approvedIri);
-                storeApprovedProposedFacts(review, approvedIri, owner);
-                enqueueApprovedRecordValues(review, approvedIri, owner);
+                if (review.candidate.get("sqlImport") instanceof Map<?, ?> sql) {
+                    BatchRecord batch = batches.get(review.batchId);
+                    new SqlImporter(ontologyService, archiveService, relationService, tagService,
+                        new SqlImporter.Context(review.batchId, batch == null ? "" : batch.filename, review.layer,
+                            owner, batch == null || batch.createdAt == null ? Instant.now() : batch.createdAt))
+                        .applyReviewed(approvedIri, stringifyKeys(sql));
+                } else {
+                    backfillPendingRelations(review, approvedIri);
+                    storeApprovedProposedFacts(review, approvedIri, owner);
+                    enqueueApprovedRecordValues(review, approvedIri, owner);
+                }
             }
             review.status = "approved";
             review.decidedAt = Instant.now();
@@ -2980,6 +3190,14 @@ public class ExtractService {
             }
         }
         for (BatchRecord batch : batches.values()) {
+            if (SQL_KIND.equals(batch.kind)) {
+                items.put(batch.id, new java.util.concurrent.CopyOnWriteArrayList<>(
+                    items.getOrDefault(batch.id, List.of())));
+                if (!isTerminal(batch.status)) {
+                    failSqlBatch(batch.id, "服务重启导致 SQL 导入中断，可重试继续");
+                }
+                continue;
+            }
             if (!isTerminal(batch.status)) {
                 batch.remaining = openCount(batch.id);
                 if (batch.remaining == 0) {
@@ -3297,6 +3515,8 @@ public class ExtractService {
         public String kind;
         public String filename;
         public Instant createdAt;
+        public int sqlCursor;
+        public String ownerName;
 
         public BatchRecord() {
         }

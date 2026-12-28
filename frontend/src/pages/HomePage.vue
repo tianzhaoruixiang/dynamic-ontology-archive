@@ -3,7 +3,7 @@
     <div class="page-hero">
       <div>
         <h1>档案总览</h1>
-        <p class="page-lead">从人物、机构和标签进入日常监测。列表只展示当前身份可见的公开档案与本人补充。</p>
+        <p class="page-lead">从人物、机构和标签进入日常监测。列表只展示当前身份可见的公开档案与本人私有内容。</p>
       </div>
       <a-space>
         <a-button @click="$router.push('/import')">导入材料</a-button>

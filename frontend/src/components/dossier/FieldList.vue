@@ -8,7 +8,7 @@
           <span v-else>{{ text(row.property, item) }}</span>
           <span v-if="index < row.items.length - 1">、</span>
         </template>
-        <span v-if="row.isPrivate" class="private-mark">私有补充</span>
+        <span v-if="row.isPrivate" class="private-mark">私有</span>
       </dd>
     </div>
   </dl>

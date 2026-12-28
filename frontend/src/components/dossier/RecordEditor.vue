@@ -1,37 +1,68 @@
 <template>
-  <form class="dossier-editor" @submit.prevent="save">
-    <h4>{{ record ? '编辑' : '新增' }}{{ property.label }}</h4>
-    <a-radio-group v-model:value="layer" :disabled="Boolean(record) || busy">
-      <a-radio value="public" :disabled="!canWritePublic">公开层</a-radio>
-      <a-radio value="private">私有补充层</a-radio>
-    </a-radio-group>
-    <p v-if="layer === 'private' && !record" class="muted">保存后，你在这里只显示私有记录，公开记录不再并列显示。</p>
-    <p v-if="layer === 'public' && hasPrivate" class="muted">该项已有私有补充，保存公开记录后，页面仍只显示私有记录。</p>
-    <label v-for="field in property.recordFields" :key="field.name">
-      <span>{{ field.label }}<em v-if="field.required"> *</em></span>
-      <input v-if="field.valueType === 'boolean'" v-model="draft[field.name]" :data-field="field.name" :disabled="busy" type="checkbox" />
-      <template v-else-if="field.valueType === 'file'">
-        <input :data-field="field.name" :disabled="busy || disabled" type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" @change="upload($event, field.name)" />
-        <span v-if="draft[field.name]" class="muted">
-          附件已上传
-          <a-button data-test="remove-attachment" size="small" type="link" danger :disabled="busy" @click="draft[field.name] = ''">移除附件</a-button>
-        </span>
-      </template>
-      <textarea v-else-if="longFields.includes(field.name)" v-model="draft[field.name]" :data-field="field.name" :disabled="busy" rows="3" />
-      <input v-else v-model="draft[field.name]" :data-field="field.name" :disabled="busy" :type="inputType(field.valueType)" />
-    </label>
-    <p v-if="error" class="record-error">{{ error }}</p>
-    <a-space>
-      <a-button data-test="save" type="primary" :loading="busy" :disabled="disabled" @click="save">保存</a-button>
-      <a-button :disabled="busy" @click="emit('close')">取消</a-button>
-    </a-space>
-  </form>
+  <EditorModal :title="`${record ? '编辑' : '新增'}${property.label}`" :busy="busy" :disabled="disabled" :error="error" @save="save" @close="emit('close')">
+    <a-form class="editor-form" layout="vertical" :disabled="busy" @finish="save">
+      <a-form-item label="可见范围">
+        <a-radio-group v-model:value="layer" :disabled="Boolean(record) || busy">
+          <a-radio value="public" :disabled="!canWritePublic">公开</a-radio>
+          <a-radio value="private">私有</a-radio>
+        </a-radio-group>
+      </a-form-item>
+      <a-alert v-if="layer === 'private' && !record" class="editor-hint" type="info" message="保存后，这里只显示私有记录。" show-icon />
+      <a-alert v-if="layer === 'public' && hasPrivate" class="editor-hint" type="info" message="已有私有记录，页面仍只显示私有记录。" show-icon />
+      <a-form-item v-for="field in property.recordFields" :key="field.name" :label="field.label" :required="field.required" :data-item="field.name">
+        <a-checkbox v-if="field.valueType === 'boolean'" v-model:checked="draft[field.name]" :data-field="field.name">{{ draft[field.name] ? '是' : '否' }}</a-checkbox>
+        <a-space v-else-if="field.valueType === 'file'" wrap>
+          <a-upload
+            accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+            :show-upload-list="false"
+            :disabled="busy || disabled"
+            :before-upload="(file: File) => pick(file, field.name)"
+          >
+            <a-button :disabled="busy || disabled">{{ draft[field.name] ? '替换附件' : '选择附件' }}</a-button>
+          </a-upload>
+          <template v-if="draft[field.name]">
+            <a-tag>附件已上传</a-tag>
+            <a-button data-test="remove-attachment" size="small" type="link" danger :disabled="busy" @click="draft[field.name] = ''">移除附件</a-button>
+          </template>
+        </a-space>
+        <a-date-picker
+          v-else-if="field.valueType === 'datetime'"
+          :value="pickerValue(draft[field.name])"
+          :show-time="{ format: 'HH:mm' }"
+          format="YYYY-MM-DD HH:mm"
+          value-format="YYYY-MM-DDTHH:mm"
+          :placeholder="rawHint(field.name) || '请选择时间'"
+          style="width: 100%"
+          @update:value="draft[field.name] = $event ?? ''"
+        />
+        <a-date-picker
+          v-else-if="field.valueType === 'date'"
+          :value="pickerValue(draft[field.name])"
+          value-format="YYYY-MM-DD"
+          :placeholder="rawHint(field.name) || '请选择日期'"
+          style="width: 100%"
+          @update:value="draft[field.name] = $event ?? ''"
+        />
+        <a-input-number
+          v-else-if="field.valueType === 'number'"
+          :value="draft[field.name] ?? ''"
+          :data-field="field.name"
+          style="width: 100%"
+          @update:value="draft[field.name] = $event ?? ''"
+        />
+        <a-textarea v-else-if="longFields.includes(field.name)" v-model:value="draft[field.name]" :data-field="field.name" :auto-size="{ minRows: 3, maxRows: 8 }" />
+        <a-input v-else v-model:value="draft[field.name]" :data-field="field.name" />
+      </a-form-item>
+    </a-form>
+  </EditorModal>
 </template>
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { uploadAttachment, type Layer, type UiProperty } from '../../api/archive'
 import { saveRecord, type RecordValue } from '../../dossier/recordOps'
+import dayjs from 'dayjs'
 import { useEditorBusy } from '../../dossier/useEditorBusy'
+import EditorModal from './EditorModal.vue'
 
 const props = defineProps<{
   iri: string
@@ -74,8 +105,14 @@ function toLocalInput(value: string) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 }
 
-function inputType(type: string) {
-  return type === 'date' ? 'date' : type === 'datetime' ? 'datetime-local' : type === 'number' ? 'number' : 'text'
+function pickerValue(value: unknown) {
+  const text = String(value ?? '')
+  return /^\d{4}-\d{2}-\d{2}/.test(text) && dayjs(text).isValid() ? text : undefined
+}
+
+// 无法解析的旧值保留在草稿里，只在占位文字中提示
+function rawHint(name: string) {
+  return draft[name] && !pickerValue(draft[name]) ? String(draft[name]) : ''
 }
 
 function payload(): RecordValue {
@@ -97,12 +134,13 @@ function payload(): RecordValue {
   return result
 }
 
-async function upload(event: Event, name: string) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  // 是否有附件以 draft 为准；清空后，失败或移除后还能重新选择同一个文件
-  input.value = ''
-  if (!file) return
+function pick(file: File, name: string) {
+  upload(file, name)
+  return false
+}
+
+async function upload(file: File, name: string) {
+  if (busy.value || props.disabled) return
   busy.value = true
   error.value = ''
   try {

@@ -36,12 +36,31 @@ test('sections follow prototype order and relabel shared properties', () => {
     '污点劣迹', '调研报告', '经济状况', '兴趣爱好', '高光时刻', '健康状况', '生物特征', '手写笔迹', '其他信息'
   ])
   expect(sections[0].fields.map((item) => item.label)).toEqual(['中文名'])
-  expect(sections[1].fields.map((item) => item.label)).toEqual(['身份证号'])
+  expect(sections[1].fields.map((item) => item.label)).toEqual(['身份证号', '邮箱'])
+})
+
+test('properties follow their ontology group', () => {
+  const A = 'https://archive.local/ontology/archive#'
+  const sections = resolveSections(withProperties(
+    prop(`${A}passport`, '护照号码', { group: '码址信息' }),
+    prop(`${A}birthplace`, '出生地点', { group: '基本信息' }),
+    prop(`${A}height`, '身高', { group: '生物特征' }),
+    prop('https://schema.org/alumniOf', '毕业院校', { group: '任职与教育', valueType: 'object' }),
+    prop(`${A}politicalExperience`, '政治履历', { group: '履历信息', valueType: 'record' }),
+    prop(`${A}extraResume`, '其他履历', { group: '履历信息', valueType: 'record' })
+  ))
+  const section = (key: string) => sections.find((item) => item.key === key)!
+  expect(section('codes').fields.map((item) => item.label)).toEqual(['护照号码'])
+  expect(section('basic').fields.map((item) => item.label)).toEqual(['出生地点'])
+  expect(section('biometrics').fields.map((item) => item.label)).toEqual(['身高'])
+  expect(section('resume').fields.map((item) => item.label)).toEqual(['毕业院校'])
+  expect(section('resume').records.map((item) => item.label)).toEqual(['政治履历', '其他履历'])
+  expect(section('other').fields).toEqual([])
 })
 
 test('unmapped properties go to the last section and side-only ones do not', () => {
   const other = resolveSections(schema).slice(-1)[0]
-  expect(other.fields.map((item) => item.label)).toEqual(['邮箱', '风险等级'])
+  expect(other.fields.map((item) => item.label)).toEqual(['风险等级'])
   expect(sideProperties(schema).map((item) => item.iri)).toContain(IRI.jobTitle)
 })
 

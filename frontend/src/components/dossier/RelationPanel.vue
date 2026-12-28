@@ -7,7 +7,7 @@
         <a :href="appHref(`/archives/${encodeArchiveIri(person.iri)}`)">{{ person.name }}</a>
         <span>{{ person.typeLabel }}</span>
         <span v-if="person.directionLabel">{{ person.directionLabel }}</span>
-        <span v-if="person.layer === 'private'" class="private-mark">私有补充</span>
+        <span v-if="person.layer === 'private'" class="private-mark">私有</span>
       </li>
     </ul>
   </template>

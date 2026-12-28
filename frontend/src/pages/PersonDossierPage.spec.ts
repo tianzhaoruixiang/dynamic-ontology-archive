@@ -1,5 +1,5 @@
 import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
-import { Popconfirm } from 'ant-design-vue'
+import { Popconfirm, Select } from 'ant-design-vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SchemaForm from '../components/SchemaForm.vue'
 import TagPanel from '../components/TagPanel.vue'
@@ -24,6 +24,11 @@ const properties = [
     ]
   }
 ]
+
+const mounted: (() => void)[] = []
+afterEach(() => {
+  while (mounted.length) mounted.pop()!()
+})
 
 export async function mountPerson(
   archive: Record<string, unknown>, roles = ['ADMIN'], schemaProperties: unknown[] = properties,
@@ -58,6 +63,7 @@ export async function mountPerson(
     props: { iri: encodeURIComponent(PERSON) },
     global: { plugins: [router] }
   })
+  mounted.push(() => wrapper.unmount())
   await flushPromises()
   return { wrapper, fetchMock }
 }
@@ -78,7 +84,7 @@ test('private value hides the public value and is marked', async () => {
   })
   const codes = wrapper.find('#dossier-codes')
   expect(codes.text()).toContain('私有号码')
-  expect(codes.text()).toContain('私有补充')
+  expect(codes.find('.private-mark').text()).toBe('私有')
   expect(codes.text()).not.toContain('公开号码')
 })
 
@@ -328,13 +334,14 @@ test('removing an avatar sends one request, blocks other writes and shows the re
 })
 
 test('adding a public record warns when own private records hide it', async () => {
-  const hint = '该项已有私有补充，保存公开记录后，页面仍只显示私有记录。'
+  const hint = '已有私有记录，页面仍只显示私有记录。'
   const { wrapper } = await mountPerson({ privateValues: { [STAIN]: { summary: '私有记录' } } })
   const stains = wrapper.find('#dossier-stains')
   await buttonIn(stains, '新增')?.trigger('click')
-  expect(stains.text()).toContain(hint)
-  await stains.find('input[type="radio"][value="private"]').setValue(true)
-  expect(stains.text()).not.toContain(hint)
+  const editor = wrapper.find('.dossier-editor')
+  expect(editor.text()).toContain(hint)
+  await editor.find('input[type="radio"][value="private"]').setValue(true)
+  expect(editor.text()).not.toContain(hint)
 })
 
 const STAIN = `${A}stainRecord`
@@ -358,8 +365,8 @@ function buttonIn(area: DOMWrapper<Element>, text: string) {
 test('adding a record closes the editor and reloads the page', async () => {
   const { wrapper, fetchMock } = await mountPerson({ publicValues: { [STAIN]: { summary: '旧记录' } } })
   await buttonIn(wrapper.find('#dossier-stains'), '新增')?.trigger('click')
-  await wrapper.find('#dossier-stains [data-field="summary"]').setValue('新记录')
-  await wrapper.find('#dossier-stains [data-test="save"]').trigger('click')
+  await wrapper.find('[data-field="summary"]').setValue('新记录')
+  await wrapper.find('[data-test="save"]').trigger('click')
   await flushPromises()
   expect(puts(fetchMock).map((item) => item.body)).toEqual([
     { [STAIN]: [{ summary: '旧记录' }, { summary: '新记录', negative: true }] }
@@ -369,12 +376,13 @@ test('adding a record closes the editor and reloads the page', async () => {
   expect(archiveLoads(fetchMock)).toBe(3)
 })
 
-test('identity fields are edited in the side bar', async () => {
+test('identity fields opened from the side bar are edited in a dialog', async () => {
   const { wrapper, fetchMock } = await mountPerson({ publicValues: { 'https://schema.org/jobTitle': '旧职务' } })
   const side = wrapper.find('.dossier-side')
   await buttonIn(side, '编辑身份信息')?.trigger('click')
+  expect(wrapper.find('.dossier-editor .ant-modal-title').text()).toBe('编辑身份信息')
   wrapper.findComponent(SchemaForm).vm.$emit('update:values', { 'https://schema.org/jobTitle': ['新职务'] })
-  await side.find('[data-test="save"]').trigger('click')
+  await wrapper.find('.dossier-editor [data-test="save"]').trigger('click')
   await flushPromises()
   expect(puts(fetchMock).map((item) => item.body)).toEqual([{ 'https://schema.org/jobTitle': ['新职务'] }])
   expect(wrapper.find('.dossier-editor').exists()).toBe(false)
@@ -412,16 +420,16 @@ test('users without public permission cannot change public records but can add p
   const stains = wrapper.find('#dossier-stains')
   expect(stains.find('.record-actions').exists()).toBe(false)
   await buttonIn(stains, '新增')?.trigger('click')
-  expect(stains.find('input[value="public"]').attributes('disabled')).toBeDefined()
-  expect((stains.find('input[value="private"]').element as HTMLInputElement).checked).toBe(true)
+  expect(wrapper.find('.dossier-editor input[value="public"]').attributes('disabled')).toBeDefined()
+  expect((wrapper.find('.dossier-editor input[value="private"]').element as HTMLInputElement).checked).toBe(true)
 })
 
 test('own private records are edited in the private layer', async () => {
   const { wrapper, fetchMock } = await mountPerson({ privateValues: { [STAIN]: { summary: '私有记录' } } }, MEMBER)
   const stains = wrapper.find('#dossier-stains')
   await buttonIn(stains, '编辑')?.trigger('click')
-  await stains.find('[data-field="summary"]').setValue('改后')
-  await stains.find('[data-test="save"]').trigger('click')
+  await wrapper.find('.dossier-editor [data-field="summary"]').setValue('改后')
+  await wrapper.find('.dossier-editor [data-test="save"]').trigger('click')
   await flushPromises()
   const [write] = puts(fetchMock)
   expect(write.url).toContain('/private')
@@ -451,7 +459,7 @@ test('attachment sections offer upload instead of add', async () => {
   const reports = wrapper.find('#dossier-reports')
   expect(buttonIn(reports, '新增')).toBeUndefined()
   await buttonIn(reports, '上传')?.trigger('click')
-  expect(reports.find('input[type="file"]').exists()).toBe(true)
+  expect(wrapper.find('.dossier-editor input[type="file"]').exists()).toBe(true)
 })
 
 test('reloading clears the previous analysis error', async () => {
@@ -499,11 +507,11 @@ test('saving blocks every other write and keeps the editor', async () => {
   const { wrapper, fetchMock, entriesDisabled, finish } = await mountWithPendingPut()
   const stains = wrapper.find('#dossier-stains')
   await buttonIn(stains, '新增')?.trigger('click')
-  await stains.find('[data-field="summary"]').setValue('新记录')
+  await wrapper.find('.dossier-editor [data-field="summary"]').setValue('新记录')
   expect(entriesDisabled()).toHaveLength(12)
   expect(entriesDisabled()).not.toContain(true)
 
-  await stains.find('[data-test="save"]').trigger('click')
+  await wrapper.find('.dossier-editor [data-test="save"]').trigger('click')
   await flushPromises()
   expect(entriesDisabled()).not.toContain(false)
   await buttonIn(wrapper.find('.dossier-side'), '编辑身份信息')?.trigger('click')
@@ -513,8 +521,8 @@ test('saving blocks every other write and keeps the editor', async () => {
 
   finish(failed('保存被拒绝'))
   await flushPromises()
-  expect(stains.find('.dossier-editor').text()).toContain('保存被拒绝')
-  expect((stains.find('[data-field="summary"]').element as HTMLTextAreaElement).value).toBe('新记录')
+  expect(wrapper.find('.dossier-editor').text()).toContain('保存被拒绝')
+  expect((wrapper.find('.dossier-editor [data-field="summary"]').element as HTMLTextAreaElement).value).toBe('新记录')
   expect(entriesDisabled()).not.toContain(true)
 })
 
@@ -522,8 +530,8 @@ test('entries are available again after a successful save and reload', async () 
   const { wrapper, fetchMock, entriesDisabled, finish } = await mountWithPendingPut()
   const stains = wrapper.find('#dossier-stains')
   await buttonIn(stains, '新增')?.trigger('click')
-  await stains.find('[data-field="summary"]').setValue('新记录')
-  await stains.find('[data-test="save"]').trigger('click')
+  await wrapper.find('.dossier-editor [data-field="summary"]').setValue('新记录')
+  await wrapper.find('.dossier-editor [data-test="save"]').trigger('click')
   await flushPromises()
   expect(entriesDisabled()).not.toContain(false)
 
@@ -539,8 +547,8 @@ test('entries are available again when the editor is unmounted while saving', as
   const { wrapper, fetchMock, entriesDisabled } = await mountWithPendingPut()
   const stains = wrapper.find('#dossier-stains')
   await buttonIn(stains, '新增')?.trigger('click')
-  await stains.find('[data-field="summary"]').setValue('新记录')
-  await stains.find('[data-test="save"]').trigger('click')
+  await wrapper.find('.dossier-editor [data-field="summary"]').setValue('新记录')
+  await wrapper.find('.dossier-editor [data-test="save"]').trigger('click')
   await flushPromises()
   expect(entriesDisabled()).not.toContain(false)
 
@@ -570,8 +578,8 @@ test('adding a relation closes the editor and requests the analysis again', asyn
   expect(analysisLoads()).toBe(1)
   await buttonIn(relations, '新增')?.trigger('click')
   await flushPromises()
-  await relations.find('[data-field="peer"]').setValue(peer)
-  await relations.find('[data-test="save"]').trigger('click')
+  wrapper.find('.dossier-editor [data-item="peer"]').findComponent(Select).vm.$emit('update:value', peer)
+  await wrapper.find('.dossier-editor [data-test="save"]').trigger('click')
   await flushPromises()
   const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
   expect(String(post?.[0])).toContain(`/api/archives/${encodeURIComponent(PERSON)}/relations`)
@@ -585,9 +593,9 @@ test('communications are added from their own section', async () => {
   const { wrapper } = await mountPerson({}, MEMBER)
   const communications = wrapper.find('#dossier-communications')
   await buttonIn(communications, '新增')?.trigger('click')
-  expect(communications.find('.dossier-editor').text()).toContain('新增通联')
-  expect(communications.find('input[value="public"]').attributes('disabled')).toBeDefined()
-  await buttonIn(communications, '取消')?.trigger('click')
+  expect(wrapper.find('.dossier-editor').text()).toContain('新增通联')
+  expect(wrapper.find('.dossier-editor input[value="public"]').attributes('disabled')).toBeDefined()
+  await wrapper.find('[data-test="cancel"]')?.trigger('click')
   expect(wrapper.find('.dossier-editor').exists()).toBe(false)
 })
 
@@ -607,19 +615,19 @@ test('an open editor cannot save while a record is being deleted', async () => {
   const { wrapper, fetchMock, entriesDisabled, finish } = await mountWithPendingPut()
   const stains = wrapper.find('#dossier-stains')
   await buttonIn(stains, '新增')?.trigger('click')
-  await stains.find('[data-field="summary"]').setValue('新记录')
+  await wrapper.find('.dossier-editor [data-field="summary"]').setValue('新记录')
   wrapper.findComponent(RecordList).vm.$emit('remove', { summary: '记录一' })
   await flushPromises()
   expect(entriesDisabled()).not.toContain(false)
-  expect(stains.find('[data-test="save"]').attributes('disabled')).toBeDefined()
-  await stains.find('form').trigger('submit')
+  expect(wrapper.find('.dossier-editor [data-test="save"]').attributes('disabled')).toBeDefined()
+  await wrapper.find('.dossier-editor form').trigger('submit')
   await flushPromises()
   expect(puts(fetchMock)).toHaveLength(1)
 
   finish()
   await flushPromises()
-  expect(stains.find('[data-test="save"]').attributes('disabled')).toBeUndefined()
-  expect((stains.find('[data-field="summary"]').element as HTMLTextAreaElement).value).toBe('新记录')
+  expect(wrapper.find('.dossier-editor [data-test="save"]').attributes('disabled')).toBeUndefined()
+  expect((wrapper.find('.dossier-editor [data-field="summary"]').element as HTMLTextAreaElement).value).toBe('新记录')
 })
 
 test('field editor cannot save while a record is being deleted', async () => {
@@ -627,21 +635,21 @@ test('field editor cannot save while a record is being deleted', async () => {
   await buttonIn(wrapper.find('#dossier-codes'), '编辑')?.trigger('click')
   wrapper.findComponent(RecordList).vm.$emit('remove', { summary: '记录一' })
   await flushPromises()
-  expect(wrapper.find('#dossier-codes [data-test="save"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.find('[data-test="save"]').attributes('disabled')).toBeDefined()
   finish()
   await flushPromises()
-  expect(wrapper.find('#dossier-codes [data-test="save"]').attributes('disabled')).toBeUndefined()
+  expect(wrapper.find('[data-test="save"]').attributes('disabled')).toBeUndefined()
 })
 
 test('hiding empty panels keeps the section being edited', async () => {
   const { wrapper } = await mountPerson({ publicValues: { 'https://schema.org/name': '甲' } })
   const shown = () => wrapper.findAll('.dossier-section').map((item) => item.attributes('id'))
   await buttonIn(wrapper.find('#dossier-stains'), '新增')?.trigger('click')
-  await wrapper.find('#dossier-stains [data-field="summary"]').setValue('新记录')
+  await wrapper.find('[data-field="summary"]').setValue('新记录')
   await wrapper.find('.dossier-nav .ant-switch').trigger('click')
   expect(shown()).toEqual(['dossier-basic', 'dossier-stains'])
   expect((wrapper.find('[data-field="summary"]').element as HTMLTextAreaElement).value).toBe('新记录')
-  await buttonIn(wrapper.find('#dossier-stains'), '取消')?.trigger('click')
+  await wrapper.find('[data-test="cancel"]')?.trigger('click')
   expect(shown()).toEqual(['dossier-basic'])
 })
 
@@ -653,4 +661,12 @@ test('person dossier hides empty side facts and empty tags', async () => {
   expect(wrapper.find('.dossier-side').text()).not.toContain('当前没有可见标签')
   expect(wrapper.text()).toContain('管理标签')
   expect(wrapper.findAll('.dossier-section')).toHaveLength(18)
+})
+
+test('back to list sits in the page toolbar', async () => {
+  const { wrapper } = await mountPerson({})
+  expect(wrapper.find('.dossier-side').text()).not.toContain('返回列表')
+  await wrapper.find('.dossier-toolbar [data-test="back-to-list"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.vm.$router.currentRoute.value.path).toBe('/persons')
 })

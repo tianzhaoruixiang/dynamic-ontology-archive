@@ -53,6 +53,7 @@ public class OntologyService {
     private static final String DEFAULT_RESOURCE = "ontology/schemaorg-core.ttl";
     private static final String DOSSIER_RESOURCE = "ontology/person-dossier.ttl";
     private static final String ORG_STRUCTURE_RESOURCE = "ontology/org-structure.ttl";
+    private static final String PERSON_SQL_RESOURCE = "ontology/person-sql.ttl";
     private static final String RECORD = "record";
 
     private static final Set<String> ALLOWED_TYPES = Set.of("Person", "Organization");
@@ -820,7 +821,38 @@ public class OntologyService {
     // 已声明的属性一律不动，保留管理员改过的标签、顺序和显示开关。
     private boolean ensurePersonDossier(Model model) {
         return mergePublishedResource(model, DOSSIER_RESOURCE)
-            | mergePublishedResource(model, ORG_STRUCTURE_RESOURCE);
+            | mergePublishedResource(model, ORG_STRUCTURE_RESOURCE)
+            | mergePublishedResource(model, PERSON_SQL_RESOURCE);
+    }
+
+    /** 已发布的记录属性只补缺少的字段，已有字段保持不变。 */
+    private boolean mergeMissingRecordFields(Model model, Resource existing, Resource expected) {
+        if (!RECORD.equals(stringValue(existing, valueTypeProp, inferValueType(existing)))
+                || !RECORD.equals(stringValue(expected, valueTypeProp, inferValueType(expected)))) {
+            return false;
+        }
+        Set<String> present = new HashSet<>();
+        for (RecordField field : recordFields(existing)) {
+            present.add(field.name());
+        }
+        boolean changed = false;
+        for (Statement statement : expected.listProperties(recordFieldProp).toList()) {
+            if (!statement.getObject().isResource()) {
+                continue;
+            }
+            Resource field = statement.getResource();
+            String name = stringValue(field, fieldNameProp, "");
+            if (name.isBlank() || !present.add(name)) {
+                continue;
+            }
+            Resource copy = model.createResource();
+            model.add(existing, recordFieldProp, copy);
+            for (Statement detail : field.listProperties().toList()) {
+                model.add(copy, detail.getPredicate(), detail.getObject());
+            }
+            changed = true;
+        }
+        return changed;
     }
 
     private boolean mergePublishedResource(Model model, String resource) {
@@ -836,6 +868,7 @@ public class OntologyService {
             Resource existing = model.getResource(property.getURI());
             if (isDeclaredProperty(model, existing)) {
                 warnIfIncompatible(model, existing, property);
+                changed |= mergeMissingRecordFields(model, existing, property);
                 continue;
             }
             copyWithBlankNodes(property, model);

@@ -83,10 +83,11 @@ function revoke() {
   display: block;
 }
 .archive-avatar.dossier {
-  width: 96px;
-  height: 96px;
+  width: 140px;
+  height: 140px;
+  max-width: 100%;
   margin: 0 auto 16px;
-  border-radius: 28px;
-  font-size: 40px;
+  border-radius: 32px;
+  font-size: 56px;
 }
 </style>

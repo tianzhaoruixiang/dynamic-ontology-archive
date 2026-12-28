@@ -190,6 +190,70 @@ public class TagService {
         notifyChanged(archiveIri);
     }
 
+    /** 批量按名称打标签：复用当前用户可见的同名标签，否则由导入人新建。 */
+    public void importTags(Map<String, ? extends java.util.Collection<String>> namesByArchive, String layer,
+                           CurrentUser user) {
+        requireUser(user);
+        String normalizedLayer = normalizeLayer(layer);
+        if (namesByArchive == null || namesByArchive.isEmpty()) {
+            return;
+        }
+        Map<String, java.util.Collection<String>> accepted = new LinkedHashMap<>();
+        for (Map.Entry<String, ? extends java.util.Collection<String>> entry : namesByArchive.entrySet()) {
+            if (entry.getValue() == null || entry.getValue().isEmpty()) {
+                continue;
+            }
+            archiveService.getVisible(entry.getKey(), user);
+            if ("private".equals(normalizedLayer) && !canTagPrivateLayer(entry.getKey(), user)) {
+                continue;
+            }
+            accepted.put(entry.getKey(), entry.getValue());
+        }
+        if (accepted.isEmpty()) {
+            return;
+        }
+        Long ownerUserId = "private".equals(normalizedLayer) ? user.userId() : null;
+        synchronized (this) {
+            mutateAndPersist(() -> {
+                Map<String, Tag> byName = new LinkedHashMap<>();
+                for (Tag tag : listVisibleUnlocked(user)) {
+                    Tag known = byName.get(tag.name());
+                    if (known == null || tag.ownerUserId() == user.userId()) {
+                        byName.put(tag.name(), tag);
+                    }
+                }
+                Set<String> existing = new java.util.HashSet<>();
+                for (Assignment assignment : assignments) {
+                    if (normalizedLayer.equals(assignment.layer()) && sameOwner(ownerUserId, assignment.ownerUserId())) {
+                        existing.add(assignment.archiveIri() + "\0" + assignment.tagId());
+                    }
+                }
+                List<Assignment> added = new ArrayList<>();
+                for (Map.Entry<String, java.util.Collection<String>> entry : accepted.entrySet()) {
+                    for (String raw : entry.getValue()) {
+                        String name = raw == null ? "" : raw.trim();
+                        if (name.isEmpty()) {
+                            continue;
+                        }
+                        Tag tag = byName.get(name);
+                        if (tag == null) {
+                            tag = new Tag(UUID.randomUUID().toString(), name, user.userId(), false);
+                            tags.put(tag.id(), tag);
+                            grantsByTag.put(tag.id(), new ArrayList<>());
+                            byName.put(name, tag);
+                        }
+                        if (existing.add(entry.getKey() + "\0" + tag.id())) {
+                            added.add(new Assignment(entry.getKey(), tag.id(), normalizedLayer, ownerUserId, false));
+                        }
+                        suppressions.remove(new Suppression(entry.getKey(), tag.name(), normalizedLayer, ownerUserId));
+                    }
+                }
+                assignments.addAll(added);
+            });
+        }
+        changeListener.run();
+    }
+
     public List<Tag> visibleTags(String archiveIri, CurrentUser user) {
         List<Tag> visible = new ArrayList<>();
         LinkedHashSet<String> ids = new LinkedHashSet<>();
@@ -728,9 +792,7 @@ public class TagService {
                 suppression.archiveIri(), tagId, suppression.layer(), suppression.ownerUserId()));
         }
         tagRepository.replaceAll(new ArrayList<>(tags.values()), grants, assignmentRows, suppressionRows);
-        for (Map.Entry<String, List<Tdb2FactStore.TagAssertion>> entry : tagsByArchive.entrySet()) {
-            factStore.replaceTags(entry.getKey(), entry.getValue());
-        }
+        factStore.replaceTagsBatch(tagsByArchive);
     }
 
     private void loadHybrid() {

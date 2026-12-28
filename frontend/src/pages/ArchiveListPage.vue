@@ -114,6 +114,7 @@
     <a-modal
       v-model:open="creating"
       :title="type === 'Person' ? '新建人物' : '新建机构'"
+      :width="760"
       ok-text="创建"
       cancel-text="取消"
       :confirm-loading="saving"
@@ -232,7 +233,7 @@ const pageTitle = computed(() => {
 const pageLead = computed(() =>
   props.type === 'Person'
     ? '按已发布本体展示可见人物。卡片展示性别、年龄、国籍、证件号码等基本信息，详情进入完整卷宗。'
-    : '组织机构与人物档案同构管理，公开层共享，私有补充仅本人可见。'
+    : '组织机构与人物档案同构管理，公开内容共享，私有内容仅本人可见。'
 )
 
 function cardFields(record: ArchiveListItem): CardField[] {

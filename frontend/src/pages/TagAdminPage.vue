@@ -6,13 +6,27 @@
         <h1>标签授权</h1>
         <p class="page-lead">新建标签默认仅创建者可见。创建者或具备标签管理权限的用户可授权给用户、部门、角色或用户组。</p>
       </div>
+      <a-button type="primary" @click="openCreate">新建标签</a-button>
     </div>
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-alert v-if="success" type="success" :message="success" show-icon style="margin-bottom: 16px" />
-    <div class="filter-bar">
-      <a-input v-model:value="newName" placeholder="标签名称" style="width: 240px" />
-      <a-button type="primary" :loading="creating" @click="create">创建标签</a-button>
-    </div>
+    <EditorModal
+      v-if="createOpen"
+      title="新建标签"
+      save-text="创建"
+      :busy="creating"
+      :disabled="!newName.trim()"
+      :error="createError"
+      :width="420"
+      @save="create"
+      @close="createOpen = false"
+    >
+      <a-form class="editor-form" layout="vertical" :disabled="creating">
+        <a-form-item label="标签名称" required>
+          <a-input v-model:value="newName" placeholder="标签名称" @press-enter="create" />
+        </a-form-item>
+      </a-form>
+    </EditorModal>
     <div v-if="tags.length" class="tag-grid">
       <article v-for="record in tags" :key="record.id" class="tag-card">
         <div class="tag-card-head">
@@ -34,6 +48,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import GovernanceNav from '../components/GovernanceNav.vue'
+import EditorModal from '../components/dossier/EditorModal.vue'
 import {
   ApiError,
   createTag,
@@ -50,6 +65,8 @@ const tags = ref<ArchiveTag[]>([])
 const currentUser = ref<CurrentUser | null>(null)
 const newName = ref('')
 const creating = ref(false)
+const createOpen = ref(false)
+const createError = ref('')
 const grantingId = ref('')
 const error = ref('')
 const success = ref('')
@@ -89,17 +106,26 @@ async function load() {
   }
 }
 
+function openCreate() {
+  newName.value = ''
+  createError.value = ''
+  createOpen.value = true
+}
+
 async function create() {
+  if (creating.value || !newName.value.trim()) return
   creating.value = true
+  createError.value = ''
   error.value = ''
   success.value = ''
   try {
     await createTag(newName.value)
     newName.value = ''
+    createOpen.value = false
     success.value = '标签已创建，默认仅自己可见'
     await load()
   } catch (ex) {
-    error.value = ex instanceof Error ? ex.message : '创建失败'
+    createError.value = ex instanceof Error ? ex.message : '创建失败'
   } finally {
     creating.value = false
   }

@@ -3,7 +3,7 @@ import { fetchMe, loadSession } from './api/archive'
 import { resolveOntologyNavigation } from './auth/access'
 import LoginPage from './pages/LoginPage.vue'
 import ArchiveListPage from './pages/ArchiveListPage.vue'
-import OrgStructurePage from './pages/OrgStructurePage.vue'
+import OrgListPage from './pages/OrgListPage.vue'
 import PersonListPage from './pages/PersonListPage.vue'
 import ArchiveDetailPage from './pages/ArchiveDetailPage.vue'
 import OntologyAdminPage from './pages/OntologyAdminPage.vue'
@@ -18,7 +18,7 @@ const router = createRouter({
     { path: '/', redirect: '/persons' },
     { path: '/home', redirect: '/persons' },
     { path: '/persons', name: 'persons', component: PersonListPage },
-    { path: '/orgs', name: 'orgs', component: OrgStructurePage },
+    { path: '/orgs', name: 'orgs', component: OrgListPage },
     { path: '/archives/:iri(.*)', name: 'archive-detail', component: ArchiveDetailPage, props: true },
     { path: '/ontology', name: 'ontology', component: OntologyAdminPage },
     { path: '/tags', name: 'tags', component: TagAdminPage },

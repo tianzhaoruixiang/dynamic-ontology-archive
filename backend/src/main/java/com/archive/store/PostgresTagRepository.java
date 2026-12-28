@@ -34,14 +34,19 @@ public class PostgresTagRepository {
                 "INSERT INTO archive_tag_grant(tag_id, principal_type, principal_id) VALUES (?,?,?)",
                 grant.tagId(), grant.principalType(), grant.principalId());
         }
+        List<Object[]> assignmentRows = new ArrayList<>();
         for (AssignmentRow assignment : assignments) {
-            jdbc.update(
-                "INSERT INTO archive_tag_assignment(archive_iri, tag_id, layer, owner_user_id, assigned_by) VALUES (?,?,?,?,?)",
+            assignmentRows.add(new Object[] {
                 assignment.archiveIri(),
                 assignment.tagId(),
                 assignment.layer(),
                 assignment.ownerUserId() == null ? 0L : assignment.ownerUserId(),
-                assignment.assignedBy());
+                assignment.assignedBy()});
+        }
+        if (!assignmentRows.isEmpty()) {
+            jdbc.batchUpdate(
+                "INSERT INTO archive_tag_assignment(archive_iri, tag_id, layer, owner_user_id, assigned_by) VALUES (?,?,?,?,?)",
+                assignmentRows);
         }
         for (SuppressionRow suppression : suppressions) {
             jdbc.update(

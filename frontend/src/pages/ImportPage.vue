@@ -12,8 +12,8 @@
     <div class="filter-bar">
       <span>写入层</span>
       <a-radio-group v-model:value="layer">
-        <a-radio value="private">私有补充层</a-radio>
-        <a-radio value="public" :disabled="!canWritePublic">公开层</a-radio>
+        <a-radio value="private">私有</a-radio>
+        <a-radio value="public" :disabled="!canWritePublic">公开</a-radio>
       </a-radio-group>
     </div>
     <div class="import-grid">
@@ -41,6 +41,16 @@
           <span class="muted">点击选择简历、纪要或其他材料</span>
         </label>
         <a-button :loading="submittingFile" style="margin-top: 16px" @click="submitFile">提交文件导入</a-button>
+      </section>
+      <section class="home-panel">
+        <h2>SQL 文件</h2>
+        <p class="page-lead">只解析人物 INSERT，不执行上传的 SQL。按字段直接生成人物和机构档案，不调用抽取专家。</p>
+        <label class="file-drop">
+          <input ref="sqlInput" type="file" accept=".sql,application/sql" @change="onSqlFile" />
+          <strong>{{ sqlFile ? sqlFile.name : '选择 SQL 文件' }}</strong>
+          <span class="muted">支持 Navicat 或 MySQL 导出的人物档案 INSERT 转储</span>
+        </label>
+        <a-button :loading="submittingSql" style="margin-top: 16px" @click="submitSql">提交 SQL 文件</a-button>
       </section>
     </div>
     <section class="home-panel" style="margin-top: 16px">
@@ -81,6 +91,7 @@ import {
   listExtractBatches,
   retryExtractBatch,
   submitExtractFile,
+  submitExtractSql,
   submitExtractTabular,
   type BatchTask,
   type CurrentUser
@@ -97,6 +108,9 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const tabularFile = ref<File | null>(null)
 const tabularInput = ref<HTMLInputElement | null>(null)
 const submittingTabular = ref(false)
+const sqlFile = ref<File | null>(null)
+const sqlInput = ref<HTMLInputElement | null>(null)
+const submittingSql = ref(false)
 const submittingFile = ref(false)
 const retryingId = ref('')
 const error = ref('')
@@ -117,6 +131,14 @@ function onTabularFile(event: Event) {
   const input = event.target as HTMLInputElement
   tabularFile.value = input.files && input.files[0] ? input.files[0] : null
   if (tabularFile.value) {
+    error.value = ''
+  }
+}
+
+function onSqlFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  sqlFile.value = input.files && input.files[0] ? input.files[0] : null
+  if (sqlFile.value) {
     error.value = ''
   }
 }
@@ -168,6 +190,9 @@ async function refreshTasks() {
     schedulePoll()
   } catch (ex) {
     handleError(ex)
+    if (!(ex instanceof ApiError && ex.status === 401)) {
+      schedulePoll()
+    }
   }
 }
 
@@ -189,6 +214,32 @@ async function submitTabular() {
     handleError(ex)
   } finally {
     submittingTabular.value = false
+  }
+}
+
+async function submitSql() {
+  if (!sqlFile.value) {
+    error.value = '请先选择 SQL 文件'
+    success.value = ''
+    sqlInput.value?.click()
+    return
+  }
+  if (!sqlFile.value.name.toLowerCase().endsWith('.sql')) {
+    error.value = '请上传 .sql 文件'
+    success.value = ''
+    return
+  }
+  error.value = ''
+  success.value = ''
+  submittingSql.value = true
+  try {
+    const result = await submitExtractSql(sqlFile.value, layer.value)
+    success.value = '导入已提交 ' + result.batchId
+    await refreshTasks()
+  } catch (ex) {
+    handleError(ex)
+  } finally {
+    submittingSql.value = false
   }
 }
 

@@ -534,6 +534,10 @@ export async function submitExtractTabular(file: File, layer: 'private' | 'publi
   return submitExtractUpload('/api/extract/tabular', file, layer)
 }
 
+export async function submitExtractSql(file: File, layer: 'private' | 'public'): Promise<{ batchId: string }> {
+  return submitExtractUpload('/api/extract/sql', file, layer)
+}
+
 export async function submitExtractFile(file: File, layer: 'private' | 'public'): Promise<{ batchId: string }> {
   return submitExtractUpload('/api/extract/files', file, layer)
 }

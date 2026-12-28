@@ -3,9 +3,7 @@
     <div class="layer-head">
       <h3>标签</h3>
       <span v-if="!compact" class="layer-badge">按授权可见</span>
-      <a-button v-if="compact" data-test="manage-tags" size="small" @click="managing = !managing">
-        {{ managing ? '收起标签' : '管理标签' }}
-      </a-button>
+      <a-button data-test="manage-tags" size="small" @click="openManager">管理标签</a-button>
     </div>
     <a-space v-if="archiveTags.length" wrap style="margin-bottom: 12px">
       <a-tag
@@ -18,29 +16,53 @@
       </a-tag>
     </a-space>
     <span v-else-if="!compact">当前没有可见标签</span>
-    <template v-if="showEditor">
-      <a-space wrap style="margin-bottom: 12px">
-        <a-select
-          v-model:value="selectedTagId"
-          :options="tagOptions"
-          placeholder="选择可见标签"
-          style="width: 220px"
-          allow-clear
-        />
-        <a-select v-model:value="tagLayer" :options="layerOptions" style="width: 140px" />
-        <a-button type="primary" :loading="tagging" @click="applyTag">打标</a-button>
-      </a-space>
-      <a-space wrap style="margin-bottom: 12px">
-        <a-input v-model:value="newTagName" placeholder="新建标签" style="width: 220px" />
-        <a-button :loading="creatingTag" @click="createAndMaybeApply">创建标签</a-button>
-      </a-space>
-      <div v-for="tag in grantableTags" :key="tag.id" class="tag-grant">
-        <span>{{ tag.name }} 授权：</span>
-        <a-select :value="grantType[tag.id] || 'user'" :options="subjectTypeOptions" style="width: 120px" @update:value="grantType[tag.id] = $event" />
-        <a-input v-model:value="grantSubjectId[tag.id]" placeholder="对象 ID" style="width: 140px" />
-        <a-button size="small" :loading="grantingId === tag.id" @click="grant(tag)">授权</a-button>
-      </div>
-    </template>
+    <a-modal
+      v-if="managing"
+      :open="true"
+      title="管理标签"
+      :width="560"
+      :footer="null"
+      :closable="!busy"
+      :keyboard="!busy"
+      :mask-closable="false"
+      @cancel="managing = false"
+    >
+      <a-form class="editor-form" layout="vertical">
+        <a-form-item label="可见范围">
+          <a-radio-group v-model:value="tagLayer" :options="layerOptions" />
+        </a-form-item>
+        <a-form-item label="已有标签">
+          <a-space-compact block>
+            <a-select
+              v-model:value="selectedTagId"
+              :options="tagOptions"
+              placeholder="选择可见标签"
+              style="flex: 1; min-width: 0"
+              show-search
+              option-filter-prop="label"
+              allow-clear
+            />
+            <a-button type="primary" :loading="tagging" :disabled="!selectedTagId" @click="applyTag">打标</a-button>
+          </a-space-compact>
+        </a-form-item>
+        <a-form-item label="新建标签">
+          <a-space-compact block>
+            <a-input v-model:value="newTagName" placeholder="标签名称" style="flex: 1; min-width: 0" />
+            <a-button :loading="creatingTag" :disabled="!newTagName.trim()" @click="createAndMaybeApply">创建标签</a-button>
+          </a-space-compact>
+        </a-form-item>
+        <a-form-item v-if="grantableTags.length" label="授权">
+          <a-space-compact v-for="tag in grantableTags" :key="tag.id" class="tag-grant" block>
+            <a-input :value="tag.name" readonly style="width: 120px" />
+            <a-select :value="grantType[tag.id] || 'user'" :options="subjectTypeOptions" style="width: 96px" @update:value="grantType[tag.id] = String($event)" />
+            <a-input v-model:value="grantSubjectId[tag.id]" placeholder="对象 ID" style="flex: 1; min-width: 0" />
+            <a-button :loading="grantingId === tag.id" @click="grant(tag)">授权</a-button>
+          </a-space-compact>
+        </a-form-item>
+      </a-form>
+      <a-alert v-if="modalError" type="error" :message="modalError" show-icon />
+      <a-alert v-else-if="modalSuccess" type="success" :message="modalSuccess" show-icon />
+    </a-modal>
   </section>
 </template>
 <script setup lang="ts">
@@ -61,7 +83,8 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: []; error: [message: string] }>()
 
 const managing = ref(false)
-const showEditor = computed(() => !props.compact || managing.value)
+const modalError = ref('')
+const modalSuccess = ref('')
 const selectedTagId = ref<string | undefined>()
 const tagLayer = ref<Layer>('public')
 const newTagName = ref('')
@@ -71,8 +94,8 @@ const grantingId = ref('')
 const grantType = ref<Record<string, string>>({})
 const grantSubjectId = ref<Record<string, string>>({})
 const layerOptions = [
-  { value: 'public', label: '公开层' },
-  { value: 'private', label: '私有补充层' }
+  { value: 'public', label: '公开' },
+  { value: 'private', label: '私有' }
 ]
 const subjectTypeOptions = [
   { value: 'user', label: '用户' },
@@ -83,13 +106,26 @@ const subjectTypeOptions = [
 const tagOptions = computed(() => props.availableTags.map((tag) => ({ value: tag.id, label: tag.name })))
 const grantableTags = computed(() => props.archiveTags.filter((tag) => canGrantTag(props.currentUser, tag)))
 
-async function run(action: () => Promise<unknown>, fallback: string, reload = true) {
+const busy = computed(() => tagging.value || creatingTag.value || Boolean(grantingId.value))
+
+function openManager() {
+  modalError.value = ''
+  modalSuccess.value = ''
+  managing.value = true
+}
+
+async function run(action: () => Promise<unknown>, fallback: string, reload = true, done = '') {
   emit('error', '')
+  modalError.value = ''
+  modalSuccess.value = ''
   try {
     await action()
+    modalSuccess.value = done
     if (reload) emit('changed')
   } catch (ex) {
-    emit('error', ex instanceof Error ? ex.message : fallback)
+    const message = ex instanceof Error ? ex.message : fallback
+    if (managing.value) modalError.value = message
+    else emit('error', message)
   }
 }
 
@@ -101,7 +137,7 @@ function removeTag(tag: ArchiveTag) {
 async function applyTag() {
   if (!selectedTagId.value) return
   tagging.value = true
-  await run(() => tagArchive(props.iri, selectedTagId.value!, tagLayer.value), '打标失败')
+  await run(() => tagArchive(props.iri, selectedTagId.value!, tagLayer.value), '打标失败', true, '已打标')
   tagging.value = false
 }
 
@@ -114,7 +150,7 @@ async function createAndMaybeApply() {
     newTagName.value = ''
     selectedTagId.value = tag.id
     await tagArchive(props.iri, tag.id, tagLayer.value)
-  }, '创建标签失败')
+  }, '创建标签失败', true, '已创建并打标')
   creatingTag.value = false
 }
 
@@ -123,7 +159,7 @@ async function grant(tag: ArchiveTag) {
   await run(async () => {
     await grantTag(tag.id, grantType.value[tag.id] || 'user', grantSubjectId.value[tag.id] || '')
     grantSubjectId.value[tag.id] = ''
-  }, '授权失败', false)
+  }, '授权失败', false, '已授权')
   grantingId.value = ''
 }
 </script>

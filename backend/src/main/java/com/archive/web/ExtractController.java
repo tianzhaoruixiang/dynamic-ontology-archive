@@ -58,6 +58,20 @@ public class ExtractController {
         return envelope(Map.of("batchId", batchId));
     }
 
+    @PostMapping(value = "/api/extract/sql", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> importSql(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "layer", defaultValue = "private") String layer,
+            HttpServletRequest request) throws Exception {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("请上传 SQL 文件");
+        }
+        String batchId = extractService.submitSql(
+            file.getBytes(), file.getOriginalFilename(), layer, currentUser(request));
+        return envelope(Map.of("batchId", batchId));
+    }
+
     @PostMapping(value = "/api/extract/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
     public Map<String, Object> importFile(

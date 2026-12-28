@@ -14,25 +14,25 @@
         <router-link class="nav-link" :class="{ active: selected === 'persons' }" to="/persons">人物档案</router-link>
         <router-link class="nav-link" :class="{ active: selected === 'orgs' }" to="/orgs">机构档案</router-link>
       </nav>
+      <div class="session-chip">
+        <div class="session-avatar">{{ avatarText }}</div>
+        <div>
+          <div>{{ currentUser?.trueName || session.loginName }}</div>
+          <div class="muted">{{ currentUser?.roles?.join(' / ') || session.loginName }}</div>
+        </div>
+        <a-button type="link" @click="logout">退出</a-button>
+      </div>
     </header>
     <div class="app-main">
       <header class="app-topbar">
         <div class="topbar-search">
-          <div class="topbar-kicker">组织级情报档案 · 公开层与私有补充层分权可见</div>
+          <div class="topbar-kicker">组织级情报档案 · 公开与私有分权可见</div>
           <a-input-search
             v-model:value="topQuery"
             placeholder="检索人物、机构或可检索属性"
             style="width: 320px"
             @search="goSearch"
           />
-        </div>
-        <div class="session-chip">
-          <div class="session-avatar">{{ avatarText }}</div>
-          <div>
-            <div>{{ currentUser?.trueName || session.loginName }}</div>
-            <div class="muted">{{ currentUser?.roles?.join(' / ') || session.loginName }}</div>
-          </div>
-          <a-button type="link" @click="logout">退出</a-button>
         </div>
       </header>
       <main class="app-content">

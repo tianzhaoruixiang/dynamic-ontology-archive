@@ -43,11 +43,27 @@ public class Tdb2FactStore {
     }
 
     public void replaceFacts(String iri, List<ArchiveFact> facts) {
-        dataset.executeWrite(() -> writeFacts(iri, facts == null ? List.of() : facts));
+        FusekiDataset.scoped(dataset, List.of(subjectGraph(iri)), true, () -> writeFacts(iri, facts == null ? List.of() : facts));
+    }
+
+    public void replaceFactsBatch(Map<String, List<ArchiveFact>> factsByIri) {
+        if (factsByIri.isEmpty()) {
+            return;
+        }
+        FusekiDataset.scoped(dataset, factsByIri.keySet().stream().map(Tdb2FactStore::subjectGraph).toList(), true,
+            () -> factsByIri.forEach(this::writeFacts));
+    }
+
+    public void replaceTagsBatch(Map<String, List<TagAssertion>> tagsByIri) {
+        if (tagsByIri.isEmpty()) {
+            return;
+        }
+        FusekiDataset.scoped(dataset, tagsByIri.keySet().stream().map(Tdb2FactStore::subjectGraph).toList(), true,
+            () -> tagsByIri.forEach(this::writeTags));
     }
 
     public void deleteSubject(String iri) {
-        dataset.executeWrite(() -> dataset.removeNamedModel(subjectGraph(iri)));
+        FusekiDataset.scoped(dataset, List.of(subjectGraph(iri)), true, () -> dataset.removeNamedModel(subjectGraph(iri)));
     }
 
     public void replaceAllFacts(Map<String, List<ArchiveFact>> factsByIri) {
@@ -75,7 +91,7 @@ public class Tdb2FactStore {
 
     public List<ArchiveFact> readFacts(String iri) {
         List<ArchiveFact> facts = new ArrayList<>();
-        dataset.executeRead(() -> facts.addAll(readFactsUnlocked(iri)));
+        FusekiDataset.scoped(dataset, List.of(subjectGraph(iri)), false, () -> facts.addAll(readFactsUnlocked(iri)));
         return facts;
     }
 
@@ -99,12 +115,12 @@ public class Tdb2FactStore {
     }
 
     public void replaceTags(String iri, List<TagAssertion> tags) {
-        dataset.executeWrite(() -> writeTags(iri, tags == null ? List.of() : tags));
+        FusekiDataset.scoped(dataset, List.of(subjectGraph(iri)), true, () -> writeTags(iri, tags == null ? List.of() : tags));
     }
 
     public List<TagAssertion> readTags(String iri) {
         List<TagAssertion> tags = new ArrayList<>();
-        dataset.executeRead(() -> {
+        FusekiDataset.scoped(dataset, List.of(subjectGraph(iri)), false, () -> {
             Model model = dataset.getNamedModel(subjectGraph(iri));
             StmtIterator statements = model.listStatements(null, RDF.type, model.createResource(ARCHIVE_NS + "TagAssertion"));
             while (statements.hasNext()) {

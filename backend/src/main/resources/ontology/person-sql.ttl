@@ -1,0 +1,532 @@
+@prefix schema: <https://schema.org/> .
+@prefix archive: <https://archive.local/ontology/archive#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+archive:birthplace a owl:DatatypeProperty ;
+    rdfs:label "出生地点" ; rdfs:comment "出生地点" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 100 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:birthCountry a owl:DatatypeProperty ;
+    rdfs:label "出生国家" ; rdfs:comment "出生国家" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 101 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:originPlace a owl:DatatypeProperty ;
+    rdfs:label "籍贯" ; rdfs:comment "籍贯" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 102 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:householdAddress a owl:DatatypeProperty ;
+    rdfs:label "户籍地址" ; rdfs:comment "户籍地址" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 103 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:officeAddress a owl:DatatypeProperty ;
+    rdfs:label "办公地址" ; rdfs:comment "办公地址" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 104 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:formerName a owl:DatatypeProperty ;
+    rdfs:label "曾用名" ; rdfs:comment "曾用名" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 105 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:ethnicity a owl:DatatypeProperty ;
+    rdfs:label "民族" ; rdfs:comment "民族" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 106 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:race a owl:DatatypeProperty ;
+    rdfs:label "种族" ; rdfs:comment "种族" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 107 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:sexOrientation a owl:DatatypeProperty ;
+    rdfs:label "性别倾向" ; rdfs:comment "性别倾向" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 108 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:deathDate a owl:DatatypeProperty ;
+    rdfs:label "死亡日期" ; rdfs:comment "死亡日期" ; rdfs:range xsd:date ;
+    archive:appliesTo schema:Person ; archive:valueType "date" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 109 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:nativeLanguage a owl:DatatypeProperty ;
+    rdfs:label "母语" ; rdfs:comment "母语" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 110 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:proficientLanguage a owl:DatatypeProperty ;
+    rdfs:label "熟练语言" ; rdfs:comment "熟练语言" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 111 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:constellation a owl:DatatypeProperty ;
+    rdfs:label "星座" ; rdfs:comment "星座" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 112 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:hasChildren a owl:DatatypeProperty ;
+    rdfs:label "是否有子女" ; rdfs:comment "是否有子女" ; rdfs:range xsd:boolean ;
+    archive:appliesTo schema:Person ; archive:valueType "boolean" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 113 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:numberOfChildren a owl:DatatypeProperty ;
+    rdfs:label "子女数量" ; rdfs:comment "子女数量" ; rdfs:range xsd:decimal ;
+    archive:appliesTo schema:Person ; archive:valueType "number" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 114 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:presentCountry a owl:DatatypeProperty ;
+    rdfs:label "当前所在国家" ; rdfs:comment "当前所在国家" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 115 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:presentRegion a owl:DatatypeProperty ;
+    rdfs:label "当前所在地区" ; rdfs:comment "当前所在地区" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 116 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:activeRegion a owl:DatatypeProperty ;
+    rdfs:label "活动地区" ; rdfs:comment "活动地区" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 117 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:crowd a owl:DatatypeProperty ;
+    rdfs:label "所属群体" ; rdfs:comment "所属群体" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 118 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:politicalParty a owl:DatatypeProperty ;
+    rdfs:label "所属党派" ; rdfs:comment "所属党派" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 119 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:politicalStand a owl:DatatypeProperty ;
+    rdfs:label "政治立场" ; rdfs:comment "政治立场" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 120 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:politicalStatus a owl:DatatypeProperty ;
+    rdfs:label "政治面貌" ; rdfs:comment "政治面貌" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 121 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:joinPartyDate a owl:DatatypeProperty ;
+    rdfs:label "入党时间" ; rdfs:comment "入党时间" ; rdfs:range xsd:date ;
+    archive:appliesTo schema:Person ; archive:valueType "date" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 122 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:leavePartyDate a owl:DatatypeProperty ;
+    rdfs:label "离党时间" ; rdfs:comment "离党时间" ; rdfs:range xsd:date ;
+    archive:appliesTo schema:Person ; archive:valueType "date" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 123 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:personality a owl:DatatypeProperty ;
+    rdfs:label "人物性格" ; rdfs:comment "人物性格" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 124 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:weakness a owl:DatatypeProperty ;
+    rdfs:label "人物弱点" ; rdfs:comment "人物弱点" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 125 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:skill a owl:DatatypeProperty ;
+    rdfs:label "人物技能" ; rdfs:comment "人物技能" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 126 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:specialHobby a owl:DatatypeProperty ;
+    rdfs:label "癖好" ; rdfs:comment "癖好" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 127 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:avatarUrl a owl:DatatypeProperty ;
+    rdfs:label "头像地址" ; rdfs:comment "头像地址" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 128 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:photoUrl a owl:DatatypeProperty ;
+    rdfs:label "照片地址" ; rdfs:comment "照片地址" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "基本信息" ; archive:order 129 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:passport a owl:DatatypeProperty ;
+    rdfs:label "护照号码" ; rdfs:comment "护照号码" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 130 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:homeReturnPermit a owl:DatatypeProperty ;
+    rdfs:label "回乡证号码" ; rdfs:comment "回乡证号码" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 131 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:taiwanCompatriotPermit a owl:DatatypeProperty ;
+    rdfs:label "台胞证" ; rdfs:comment "台胞证" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 132 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:drivingLicense a owl:DatatypeProperty ;
+    rdfs:label "驾驶证" ; rdfs:comment "驾驶证" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 133 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable true .
+
+archive:fax a owl:DatatypeProperty ;
+    rdfs:label "传真" ; rdfs:comment "传真" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 134 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:wechatUsername a owl:DatatypeProperty ;
+    rdfs:label "微信昵称" ; rdfs:comment "微信昵称" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 135 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:facebookAccount a owl:DatatypeProperty ;
+    rdfs:label "Facebook账号" ; rdfs:comment "Facebook账号" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 136 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:facebookUsername a owl:DatatypeProperty ;
+    rdfs:label "Facebook显示名称" ; rdfs:comment "Facebook显示名称" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 137 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:xAccount a owl:DatatypeProperty ;
+    rdfs:label "Twitter/X平台账号" ; rdfs:comment "Twitter/X平台账号" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 138 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:xUsername a owl:DatatypeProperty ;
+    rdfs:label "Twitter/X平台显示名称" ; rdfs:comment "Twitter/X平台显示名称" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 139 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:telegramAccount a owl:DatatypeProperty ;
+    rdfs:label "Telegram账号" ; rdfs:comment "Telegram账号" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 140 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:telegramUsername a owl:DatatypeProperty ;
+    rdfs:label "Telegram显示名称" ; rdfs:comment "Telegram显示名称" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 141 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:instagramAccount a owl:DatatypeProperty ;
+    rdfs:label "Instagram账号" ; rdfs:comment "Instagram账号" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 142 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:instagramUsername a owl:DatatypeProperty ;
+    rdfs:label "Instagram显示名称" ; rdfs:comment "Instagram显示名称" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 143 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:whatsappAccount a owl:DatatypeProperty ;
+    rdfs:label "WhatsApp账号" ; rdfs:comment "WhatsApp账号" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 144 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:whatsappUsername a owl:DatatypeProperty ;
+    rdfs:label "WhatsApp显示名称" ; rdfs:comment "WhatsApp显示名称" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 145 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:linkedinAccount a owl:DatatypeProperty ;
+    rdfs:label "领英账号" ; rdfs:comment "领英账号" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 146 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:youtubeAccount a owl:DatatypeProperty ;
+    rdfs:label "YouTube账号" ; rdfs:comment "YouTube账号" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 147 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:socialAccountInfo a owl:DatatypeProperty ;
+    rdfs:label "社交账号信息" ; rdfs:comment "社交账号信息" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 148 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:otherCodeInfo a owl:DatatypeProperty ;
+    rdfs:label "其他码址信息" ; rdfs:comment "其他码址信息" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "码址信息" ; archive:order 149 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:workDepartment a owl:DatatypeProperty ;
+    rdfs:label "当前工作部门" ; rdfs:comment "当前工作部门" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 150 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:industry a owl:DatatypeProperty ;
+    rdfs:label "所属行业领域" ; rdfs:comment "所属行业领域" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 151 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:majorSubject a owl:DatatypeProperty ;
+    rdfs:label "学科专业" ; rdfs:comment "学科专业" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 152 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:occupation a owl:DatatypeProperty ;
+    rdfs:label "职业" ; rdfs:comment "职业" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 153 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:careerRank a owl:DatatypeProperty ;
+    rdfs:label "职级" ; rdfs:comment "职级" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 154 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:careerTitle a owl:DatatypeProperty ;
+    rdfs:label "职称" ; rdfs:comment "职称" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 155 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:duty a owl:DatatypeProperty ;
+    rdfs:label "岗位职责" ; rdfs:comment "岗位职责" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 156 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:serviceOrganization a owl:DatatypeProperty ;
+    rdfs:label "服务组织" ; rdfs:comment "服务组织" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 157 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:managementDepartment a owl:DatatypeProperty ;
+    rdfs:label "管理部门" ; rdfs:comment "管理部门" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 158 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:leaderLevel a owl:DatatypeProperty ;
+    rdfs:label "领导人级别" ; rdfs:comment "领导人级别" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 159 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:militaryServiceStatus a owl:DatatypeProperty ;
+    rdfs:label "兵役状况" ; rdfs:comment "兵役状况" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 160 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:militaryRank a owl:DatatypeProperty ;
+    rdfs:label "军衔" ; rdfs:comment "军衔" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 161 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:confidentialPersonnel a owl:DatatypeProperty ;
+    rdfs:label "是否涉密人员" ; rdfs:comment "是否涉密人员" ; rdfs:range xsd:boolean ;
+    archive:appliesTo schema:Person ; archive:valueType "boolean" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 162 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:securityClearanceLevel a owl:DatatypeProperty ;
+    rdfs:label "涉密等级" ; rdfs:comment "涉密等级" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 163 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:sensitiveExperience a owl:DatatypeProperty ;
+    rdfs:label "敏感经历" ; rdfs:comment "敏感经历" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 164 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:visitYear a owl:DatatypeProperty ;
+    rdfs:label "出访年份" ; rdfs:comment "出访年份" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 165 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:visitCountry a owl:DatatypeProperty ;
+    rdfs:label "出访目标国家" ; rdfs:comment "出访目标国家" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 166 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:exitEntryInfo a owl:DatatypeProperty ;
+    rdfs:label "出入境信息" ; rdfs:comment "出入境信息" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 167 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:visaType a owl:DatatypeProperty ;
+    rdfs:label "签证类型" ; rdfs:comment "签证类型" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 168 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:bloodType a owl:DatatypeProperty ;
+    rdfs:label "血型" ; rdfs:comment "血型" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "健康状况" ; archive:order 169 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:disabled a owl:DatatypeProperty ;
+    rdfs:label "是否残疾" ; rdfs:comment "是否残疾" ; rdfs:range xsd:boolean ;
+    archive:appliesTo schema:Person ; archive:valueType "boolean" ; archive:multiValued true ;
+    archive:group "健康状况" ; archive:order 170 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:height a owl:DatatypeProperty ;
+    rdfs:label "身高" ; rdfs:comment "身高" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "生物特征" ; archive:order 171 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:bodyWeight a owl:DatatypeProperty ;
+    rdfs:label "体重" ; rdfs:comment "体重" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "生物特征" ; archive:order 172 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:businessSourceChannel a owl:DatatypeProperty ;
+    rdfs:label "业务来源渠道" ; rdfs:comment "业务来源渠道" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 173 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:securityRisk a owl:DatatypeProperty ;
+    rdfs:label "安全风险" ; rdfs:comment "安全风险" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 174 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:permissionInfo a owl:DatatypeProperty ;
+    rdfs:label "权限信息" ; rdfs:comment "权限信息" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 175 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:antiChinaActivity a owl:DatatypeProperty ;
+    rdfs:label "反华活动" ; rdfs:comment "反华活动" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 176 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:chinaRelatedView a owl:DatatypeProperty ;
+    rdfs:label "涉华观点言论" ; rdfs:comment "涉华观点言论" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 177 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:chinaRelatedEvent a owl:DatatypeProperty ;
+    rdfs:label "涉华活动事件" ; rdfs:comment "涉华活动事件" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 178 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:dataSource a owl:DatatypeProperty ;
+    rdfs:label "来源" ; rdfs:comment "来源" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 179 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:enteredBy a owl:DatatypeProperty ;
+    rdfs:label "填报人员" ; rdfs:comment "填报人员" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 180 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:sourceDepartment a owl:DatatypeProperty ;
+    rdfs:label "来源厅局" ; rdfs:comment "来源厅局" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 181 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:attachmentUrl a owl:DatatypeProperty ;
+    rdfs:label "附件地址" ; rdfs:comment "附件地址" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "string" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 182 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false .
+
+archive:politicalExperience a owl:DatatypeProperty ;
+    rdfs:label "政治履历" ; rdfs:comment "政治履历" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "履历信息" ; archive:order 71 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "organization" ; rdfs:label "单位" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "department" ; rdfs:label "部门" ; archive:valueType "string" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "title" ; rdfs:label "职务" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "startDate" ; rdfs:label "开始日期" ; archive:valueType "date" ; archive:required false ; archive:order 4 ] ,
+        [ archive:fieldName "endDate" ; rdfs:label "结束日期" ; archive:valueType "date" ; archive:required false ; archive:order 5 ] ,
+        [ archive:fieldName "description" ; rdfs:label "说明" ; archive:valueType "string" ; archive:required false ; archive:order 6 ] .
+
+archive:importProvenance a owl:DatatypeProperty ;
+    rdfs:label "导入溯源" ; rdfs:comment "导入来源文件、行号、源编号、导入人和原始字段值" ; rdfs:range xsd:string ;
+    archive:appliesTo schema:Person , schema:Organization ; archive:valueType "record" ; archive:multiValued true ;
+    archive:group "其他信息" ; archive:order 95 ;
+    archive:showInDetail true ; archive:showInList false ; archive:searchable false ;
+    archive:recordField
+        [ archive:fieldName "sourceFile" ; rdfs:label "来源文档" ; archive:valueType "string" ; archive:required true ; archive:order 1 ] ,
+        [ archive:fieldName "rowNumber" ; rdfs:label "行号" ; archive:valueType "number" ; archive:required false ; archive:order 2 ] ,
+        [ archive:fieldName "sourceId" ; rdfs:label "源编号" ; archive:valueType "string" ; archive:required false ; archive:order 3 ] ,
+        [ archive:fieldName "displayName" ; rdfs:label "显示名" ; archive:valueType "string" ; archive:required false ; archive:order 4 ] ,
+        [ archive:fieldName "importedBy" ; rdfs:label "导入人" ; archive:valueType "string" ; archive:required false ; archive:order 5 ] ,
+        [ archive:fieldName "importedAt" ; rdfs:label "导入时间" ; archive:valueType "datetime" ; archive:required false ; archive:order 6 ] ,
+        [ archive:fieldName "batchId" ; rdfs:label "批次号" ; archive:valueType "string" ; archive:required false ; archive:order 7 ] ,
+        [ archive:fieldName "originalValues" ; rdfs:label "原始字段值" ; archive:valueType "string" ; archive:required false ; archive:order 8 ] ,
+        [ archive:fieldName "warnings" ; rdfs:label "警告" ; archive:valueType "string" ; archive:required false ; archive:order 9 ] .

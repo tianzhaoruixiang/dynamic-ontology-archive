@@ -38,6 +38,56 @@ public class PostgresArchiveRepository {
         writeFacts(subject, facts == null ? List.of() : facts);
     }
 
+    public void upsertBatch(List<SubjectRow> subjects, Map<String, List<FactAlign>> factsByIri) {
+        if (subjects.isEmpty()) {
+            return;
+        }
+        List<Object[]> subjectRows = new ArrayList<>();
+        List<Object[]> iris = new ArrayList<>();
+        List<Object[]> keyRows = new ArrayList<>();
+        List<Object[]> ownerRows = new ArrayList<>();
+        for (SubjectRow subject : subjects) {
+            subjectRows.add(new Object[] {subject.iri(), subject.type(), subject.displayName(), subject.createdBy()});
+            iris.add(new Object[] {subject.iri()});
+            Set<Long> owners = new LinkedHashSet<>();
+            Set<String> insertedKeys = new LinkedHashSet<>();
+            List<String> keys = "Organization".equals(subject.type()) ? ORG_KEYS : PERSON_KEYS;
+            for (FactAlign fact : factsByIri.getOrDefault(subject.iri(), List.of())) {
+                if ("private".equals(fact.layer()) && fact.ownerUserId() != null) {
+                    owners.add(fact.ownerUserId());
+                }
+                if (keys.contains(fact.propertyIri())) {
+                    for (String value : valuesOf(fact.value())) {
+                        if (insertedKeys.add(fact.propertyIri() + "\0" + value)) {
+                            keyRows.add(new Object[] {subject.type(), fact.propertyIri(), value, subject.iri()});
+                        }
+                    }
+                }
+            }
+            for (Long owner : owners) {
+                ownerRows.add(new Object[] {subject.iri(), owner});
+            }
+        }
+        jdbc.batchUpdate(
+            """
+            INSERT INTO archive_subject(iri, subject_type, display_name, created_by) VALUES (?,?,?,?)
+            ON CONFLICT (iri) DO UPDATE SET
+              subject_type = EXCLUDED.subject_type,
+              display_name = EXCLUDED.display_name,
+              created_by = EXCLUDED.created_by,
+              updated_at = NOW()
+            """, subjectRows);
+        jdbc.batchUpdate("DELETE FROM archive_alignment_key WHERE iri = ?", iris);
+        jdbc.batchUpdate("DELETE FROM archive_private_owner WHERE iri = ?", iris);
+        if (!keyRows.isEmpty()) {
+            jdbc.batchUpdate(
+                "INSERT INTO archive_alignment_key(subject_type, key_iri, key_value, iri) VALUES (?,?,?,?)", keyRows);
+        }
+        if (!ownerRows.isEmpty()) {
+            jdbc.batchUpdate("INSERT INTO archive_private_owner(iri, owner_user_id) VALUES (?,?)", ownerRows);
+        }
+    }
+
     public void delete(String iri) {
         jdbc.update("DELETE FROM archive_alignment_key WHERE iri = ?", iri);
         jdbc.update("DELETE FROM archive_private_owner WHERE iri = ?", iri);

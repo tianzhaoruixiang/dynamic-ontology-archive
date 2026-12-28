@@ -399,9 +399,7 @@ public class ExportService {
             typed.put(String.valueOf(entry.getKey()), entry.getValue());
         }
         Map<String, List<String>> parsed = FacetFilters.normalize(typed);
-        if (!"Person".equals(type) && !parsed.isEmpty()) {
-            throw new IllegalArgumentException("facetFilters is only supported for Person");
-        }
+        FacetFilters.requireKeysFor(type, parsed);
         return parsed;
     }
 

@@ -52,6 +52,49 @@ public class RelationService {
         return iri;
     }
 
+    /** 批量写入尚不存在的关系，一次提交。 */
+    public void writeMissing(List<PersonRelation> relations) {
+        if (relations == null || relations.isEmpty()) {
+            return;
+        }
+        java.util.Set<String> endpoints = new java.util.LinkedHashSet<>();
+        for (PersonRelation relation : relations) {
+            if (!isExistingPerson(relation.fromIri()) || !isExistingPerson(relation.toIri())) {
+                throw new IllegalArgumentException("relation endpoints must be existing persons");
+            }
+            if (relation.type() == null || !ontology.analysisCatalog().hasRelationType(relation.type())) {
+                throw new IllegalArgumentException("unknown relation type");
+            }
+            endpoints.add(relation.fromIri());
+            endpoints.add(relation.toIri());
+        }
+        java.util.Set<String> known = new java.util.HashSet<>();
+        store.listByPersons(endpoints).values().forEach(list -> list.forEach(item -> known.add(key(item))));
+        List<PersonRelation> pending = new java.util.ArrayList<>();
+        for (PersonRelation relation : relations) {
+            if (known.contains(key(relation))) {
+                continue;
+            }
+            String iri = "https://archive.local/id/relation/" + UUID.randomUUID();
+            PersonRelation forward = new PersonRelation(
+                iri, relation.fromIri(), relation.toIri(), relation.type(), relation.layer(),
+                relation.ownerUserId(), relation.confidence(), relation.sourceBatchId(), false);
+            PersonRelation reverse = new PersonRelation(
+                iri + "#reverse", relation.toIri(), relation.fromIri(), relation.type(), relation.layer(),
+                relation.ownerUserId(), relation.confidence(), relation.sourceBatchId(), true);
+            known.add(key(forward));
+            known.add(key(reverse));
+            pending.add(forward);
+            pending.add(reverse);
+        }
+        store.addPairs(pending);
+    }
+
+    private static String key(PersonRelation relation) {
+        return relation.fromIri() + "\0" + relation.toIri() + "\0" + relation.type() + "\0"
+            + relation.layer() + "\0" + relation.ownerUserId();
+    }
+
     public void delete(String iri) {
         if (iri == null || iri.isBlank()) {
             return;

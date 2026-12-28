@@ -28,6 +28,21 @@ class ExtractControllerTest extends HybridSpringSupport {
     @Autowired ObjectMapper objectMapper;
 
     @Test
+    void sqlImportReturnsBatchId() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "people.sql", "application/sql",
+            "INSERT INTO tbl_basic_archive_person (chinese_name) VALUES ('甲');".getBytes(StandardCharsets.UTF_8));
+        mvc.perform(multipart("/api/extract/sql")
+                .file(file)
+                .param("layer", "private")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data.batchId").isNotEmpty());
+    }
+
+    @Test
     void structuredImportReturnsBatchId() throws Exception {
         MvcResult result = mvc.perform(post("/api/extract/structured")
                 .header("tgt", "mock-tgt-zhangsan")

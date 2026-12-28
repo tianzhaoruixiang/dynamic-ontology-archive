@@ -435,10 +435,28 @@ class SearchServiceTest {
     }
 
     @Test
-    void organizationSearchRejectsFacetFiltersAndReturnsNoFacets() {
+    void organizationSearchUsesOrganizationFacets() {
+        ArchiveService archives = hybrid.archives;
+        String typeIri = OntologyService.ARCHIVE_NS + "organizationType";
+        String gov = archives.create("Organization", Map.of(
+            "https://schema.org/name", "分面机构甲",
+            typeIri, "政府",
+            "https://schema.org/foundingDate", "1995-03-01"
+        ), zhangsan);
+        archives.create("Organization", Map.of(
+            "https://schema.org/name", "分面机构乙",
+            typeIri, "企业"
+        ), zhangsan);
         SearchService search = hybrid.search;
-        SearchPage orgs = search.search("Organization", null, null, null, Map.of(), Map.of(), 1, 20, zhangsan);
-        assertTrue(orgs.facets().isEmpty());
+        search.refreshAll();
+        SearchPage orgs = search.search("Organization", "分面机构", null, null, Map.of(),
+            Map.of(typeIri, List.of("政府")), 1, 20, zhangsan);
+        assertEquals(1, orgs.total());
+        assertEquals(gov, orgs.items().get(0).iri());
+        assertEquals(FacetFilters.ORG_KEYS, orgs.facets().stream().map(SearchFacet::key).toList());
+        SearchPage founded = search.search("Organization", "分面机构", null, null, Map.of(),
+            Map.of(FacetFilters.FOUNDING_YEAR, List.of("1990-1999")), 1, 20, zhangsan);
+        assertEquals(gov, founded.items().get(0).iri());
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
             search.search(
                 "Organization", null, null, null, Map.of(),

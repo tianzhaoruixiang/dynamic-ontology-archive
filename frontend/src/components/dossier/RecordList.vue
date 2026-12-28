@@ -9,12 +9,16 @@
       <a-input v-model:value="keyword" size="small" placeholder="请输入关键字" allow-clear style="width: 200px" />
     </div>
     <article v-for="(record, index) in visible" :key="index" :class="{ private: isPrivate }">
-      <span v-if="isPrivate" class="private-mark">私有补充</span>
+      <span v-if="isPrivate" class="private-mark">私有</span>
       <p v-for="field in filled(record)" :key="field.name">
         <span class="muted">{{ field.label }}：</span>
         <a v-if="field.valueType === 'file'" href="#" @click.prevent="open(String(record[field.name]))">查看附件</a>
         <span v-else>{{ display(field, record[field.name]) }}</span>
       </p>
+      <details v-if="property.iri === IRI.provenance && record.originalValues">
+        <summary class="muted">查看原始字段值</summary>
+        <pre class="review-json">{{ originalValues(record) }}</pre>
+      </details>
       <a-tag v-if="filterable && isNegative(record)" color="orange">负面记录</a-tag>
       <a-space v-if="editable" class="record-actions">
         <a-button size="small" type="link" :disabled="busy" @click="emit('edit', record)">编辑</a-button>
@@ -56,6 +60,15 @@ const visible = computed(() =>
   )
 )
 
+function originalValues(record: RecordValue) {
+  const raw = String(record.originalValues ?? '')
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2)
+  } catch {
+    return raw
+  }
+}
+
 function isNegative(record: RecordValue) {
   return String(record.negative ?? 'true') !== 'false'
 }
@@ -64,6 +77,7 @@ function filled(record: RecordValue): RecordField[] {
   return (props.property.recordFields ?? []).filter((field) => {
     const value = record[field.name]
     return value !== undefined && value !== null && value !== '' && !(filterable.value && field.name === 'negative')
+      && !(props.property.iri === IRI.provenance && field.name === 'originalValues')
   })
 }
 

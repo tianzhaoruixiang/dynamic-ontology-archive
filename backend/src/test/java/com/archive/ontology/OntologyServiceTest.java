@@ -451,7 +451,8 @@ class OntologyServiceTest {
         assertEquals("record", education.valueType());
         assertEquals("履历信息", education.group());
         assertEquals(
-            List.of("school", "degree", "major", "startDate", "endDate", "description"),
+            List.of("school", "degree", "major", "startDate", "endDate", "description",
+                "chinaArrivalDate", "foreignStudentType", "preChinaUnit"),
             education.recordFields().stream().map(RecordField::name).toList());
         assertTrue(education.recordFields().get(0).required());
         assertEquals("date", education.recordFields().get(3).valueType());

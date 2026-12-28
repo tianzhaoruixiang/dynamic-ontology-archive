@@ -31,6 +31,7 @@ final class FusekiDataset implements Dataset {
     private final Object monitor = new Object();
     private final ReentrantLock txnLock = new ReentrantLock();
     private final ThreadLocal<TxnState> localTxn = new ThreadLocal<>();
+    private final ThreadLocal<List<String>> scopedGraphs = new ThreadLocal<>();
     private boolean closed;
     private final List<Dataset> detachedSnapshots = new ArrayList<>();
 
@@ -111,6 +112,68 @@ final class FusekiDataset implements Dataset {
         } finally {
             txnLock.unlock();
         }
+    }
+
+    /** 只作用于少数具名图的读写，避免每次搬运整个数据集。 */
+    static void scoped(Dataset dataset, java.util.Collection<String> graphs, boolean write, Runnable action) {
+        if (dataset instanceof FusekiDataset fuseki && !graphs.isEmpty() && (!write || graphs.size() == 1)) {
+            fuseki.scopedGraphs.set(List.copyOf(graphs));
+            try {
+                if (write) {
+                    fuseki.executeWrite(action::run);
+                } else {
+                    fuseki.executeRead(action::run);
+                }
+            } finally {
+                fuseki.scopedGraphs.remove();
+            }
+            return;
+        }
+        if (write) {
+            dataset.executeWrite(action::run);
+        } else {
+            dataset.executeRead(action::run);
+        }
+    }
+
+    private Dataset fetchGraphs(List<String> graphs) {
+        Dataset snapshot = DatasetFactory.createTxnMem();
+        if (graphs.size() == 1) {
+            String name = graphs.get(0);
+            Model model;
+            try {
+                model = connection.fetch(name);
+            } catch (org.apache.jena.atlas.web.HttpException ex) {
+                if (ex.getStatusCode() != 404) {
+                    snapshot.close();
+                    throw ex;
+                }
+                model = ModelFactory.createDefaultModel();
+            }
+            Model copy = model;
+            snapshot.executeWrite(() -> snapshot.getNamedModel(name).add(copy));
+            return snapshot;
+        }
+        try {
+            for (int start = 0; start < graphs.size(); start += 200) {
+                StringBuilder values = new StringBuilder();
+                for (String graph : graphs.subList(start, Math.min(graphs.size(), start + 200))) {
+                    values.append('<').append(graph).append("> ");
+                }
+                String query = "CONSTRUCT { GRAPH ?g { ?s ?p ?o } } WHERE { VALUES ?g { " + values
+                    + "} GRAPH ?g { ?s ?p ?o } }";
+                try (org.apache.jena.query.QueryExecution execution = connection.newQuery().query(query).build()) {
+                    Dataset result = execution.execConstructDataset();
+                    snapshot.executeWrite(() -> result.asDatasetGraph().find()
+                        .forEachRemaining(snapshot.asDatasetGraph()::add));
+                    result.close();
+                }
+            }
+        } catch (RuntimeException ex) {
+            snapshot.close();
+            throw ex;
+        }
+        return snapshot;
     }
 
     private void pingDataset() {
@@ -326,7 +389,8 @@ final class FusekiDataset implements Dataset {
         try {
             synchronized (monitor) {
                 TxnState txn = new TxnState();
-                txn.working = fetchSnapshot();
+                txn.scope = scopedGraphs.get();
+                txn.working = txn.scope == null ? fetchSnapshot() : fetchGraphs(txn.scope);
                 txn.mode = readWrite;
                 txn.type = TxnType.convert(readWrite);
                 txn.working.begin(readWrite);
@@ -372,7 +436,14 @@ final class FusekiDataset implements Dataset {
         }
         synchronized (monitor) {
             ensureOpen();
-            if (txn.mode == ReadWrite.WRITE) {
+            if (txn.mode == ReadWrite.WRITE && txn.scope != null) {
+                String name = txn.scope.get(0);
+                if (txn.working.containsNamedModel(name) && !txn.working.getNamedModel(name).isEmpty()) {
+                    connection.put(name, txn.working.getNamedModel(name));
+                } else {
+                    connection.delete(name);
+                }
+            } else if (txn.mode == ReadWrite.WRITE) {
                 connection.putDataset(txn.working);
             }
             txn.working.commit();
@@ -462,6 +533,7 @@ final class FusekiDataset implements Dataset {
 
     private static final class TxnState {
         private Dataset working;
+        private List<String> scope;
         private ReadWrite mode;
         private TxnType type;
     }
