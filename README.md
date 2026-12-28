@@ -49,6 +49,8 @@
 docker compose -f docker-compose.yaml up -d --build
 ```
 
+本地导入前必须设置 `ARCHIVE_LLM_API_KEY`；未设置时文件导入失败，提示未配置大模型。
+
 启动后打开 http://127.0.0.1:5173/dynamicontologyarchive/ 。停止：
 
 ```bash
@@ -76,6 +78,8 @@ export PATH="$JAVA_HOME/bin:$PATH"
 5. 若 `18080` 未被占用，启动 `qianxun-mocks`。
 6. 启动后端 `8080` 与前端 `5173`。PostgreSQL 或 Fuseki 不可用时后端启动失败。
 
+本地导入前必须设置 `ARCHIVE_LLM_API_KEY`；未设置时文件导入失败，提示未配置大模型。
+
 ## 配置项
 
 后端配置见 `backend/src/main/resources/application.yml`。
@@ -102,11 +106,11 @@ export PATH="$JAVA_HOME/bin:$PATH"
 | `archive.qianxun.extract-profile` | `extract-expert` | 抽取专家标识；留空或专家不可用时，结构化抽取改走大模型 |
 | `archive.llm.base-url` | `https://api.deepseek.com` | 结构化抽取回退大模型地址 |
 | `archive.llm.model` | `deepseek-chat` | 结构化抽取回退模型 |
-| `archive.llm.api-key` | 空 | 通过环境变量 `ARCHIVE_LLM_API_KEY` 配置，不要写入仓库 |
+| `archive.llm.api-key` | 空 | 通过环境变量 `ARCHIVE_LLM_API_KEY` 配置，不要写入仓库。本地 `extract-expert` 与后端结构化回退共用该密钥 |
 | `archive.qianxun.tag-profile` | `tag-expert` | 标签专家标识 |
 | `archive.qianxun.ontology-profile` | `ontology-expert` | 本体建议专家标识 |
 | `archive.qianxun.review-profile` | `review-expert` | 审核辅助专家标识 |
-| `archive.qianxun.timeout-ms` | `30000` | 千寻调用超时 |
+| `archive.qianxun.timeout-ms` | `60000` | 千寻调用超时，需覆盖 DeepSeek 抽取耗时 |
 | `archive.qianxun.auto-ingest-threshold` | `0.90` | 自动入库置信度阈值 |
 | `archive.minio.enabled` | `true` | 是否把人物头像写入 MinIO；测试环境关闭后改用内存对象存储 |
 | `archive.minio.endpoint` | `http://127.0.0.1:9000` | MinIO 地址 |
@@ -136,18 +140,17 @@ curl -fsS 'http://127.0.0.1:3030/$/ping'
 后端测试依赖本机 `platform-mocks`（`11010`）和 Docker（Testcontainers 启动 PostgreSQL 16 与 `stain/jena-fuseki`）。`CoreFlowIT` 的结构化抽取还需要 `qianxun-mocks`（`18080`）。
 
 ```bash
-export JAVA_HOME=/Users/zhaotianxiang/Library/Java/JavaVirtualMachines/ms-21.0.8/Contents/Home
-export PATH="$JAVA_HOME/bin:$PATH"
+# CoreFlowIT 使用假 DeepSeek，不访问外网
+# 终端 1：
+cd qianxun-mocks && npm run fake-llm
 
-# 如 18080 空闲：
-# (cd qianxun-mocks && npm start)
+# 终端 2：
+cd qianxun-mocks
+# PowerShell:
+# $env:ARCHIVE_LLM_BASE_URL='http://127.0.0.1:18081'; $env:ARCHIVE_LLM_API_KEY='test-key'; npm start
 
 cd backend && mvn test
-cd ../frontend && npm test
-```
-
-核心流程集成测试：
-
-```bash
 cd backend && mvn -Dtest=CoreFlowIT test
 ```
+
+手工验收仍使用真实 `ARCHIVE_LLM_API_KEY`，不要把假服务用于导入测试简历。

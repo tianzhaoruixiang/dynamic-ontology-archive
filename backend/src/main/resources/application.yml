@@ -55,5 +55,5 @@ archive:
     tag-profile: tag-expert
     ontology-profile: ontology-expert
     review-profile: review-expert
-    timeout-ms: 30000
+    timeout-ms: ${ARCHIVE_QIANXUN_TIMEOUT_MS:60000}
     auto-ingest-threshold: 0.90

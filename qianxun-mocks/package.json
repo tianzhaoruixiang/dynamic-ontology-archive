@@ -5,7 +5,9 @@
   "description": "Local mock for Qianxun models, chat completions, and file upload",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test extract-expert.test.js",
+    "fake-llm": "node fake-deepseek.js"
   },
   "engines": {
     "node": ">=18"

@@ -55,6 +55,12 @@ public class ExtractService {
         SCHEMA_NS + "identifier", SCHEMA_NS + "email", SCHEMA_NS + "telephone");
     private static final List<String> ORG_KEYS = List.of(
         SCHEMA_NS + "leiCode", SCHEMA_NS + "taxID", SCHEMA_NS + "duns", SCHEMA_NS + "identifier");
+    private static final Set<String> ARCHIVE_PROPERTY_LOCAL_NAMES = Set.of(
+        "otherWorkLeverage", "remark", "wechatAccount", "highestEducation", "maritalStatus",
+        "religion", "sourceDocument", "educationExperience", "workExperience", "activityTrack",
+        "logisticsRecord", "eventRecord", "socialSpeech", "stainRecord", "researchReport",
+        "economicRecord", "interestRecord", "highlightRecord", "healthRecord", "biometricRecord",
+        "handwritingRecord", "otherRecord");
 
     private final OntologyService ontologyService;
     private final ArchiveService archiveService;
@@ -744,13 +750,17 @@ public class ExtractService {
                 continue;
             }
             try {
+                Long ownerUserId = "private".equals(layer) ? user.userId() : null;
+                if (existingPersonRelation(fromIri, toIri, relation.type, layer, ownerUserId) != null) {
+                    continue;
+                }
                 String iri = relationService.write(new PersonRelation(
                     null,
                     fromIri,
                     toIri,
                     relation.type,
                     layer,
-                    "private".equals(layer) ? user.userId() : null,
+                    ownerUserId,
                     relation.confidence,
                     batchId,
                     false));
@@ -807,6 +817,10 @@ public class ExtractService {
                 continue;
             }
             try {
+                Long ownerUserId = "private".equals(layer) ? user.userId() : null;
+                if (existingCommunication(subjectIri, peerIri, event.channel, occurredAt, direction, layer, ownerUserId) != null) {
+                    continue;
+                }
                 String id = event.id == null || event.id.isBlank()
                     ? UUID.randomUUID().toString()
                     : event.id;
@@ -820,7 +834,7 @@ public class ExtractService {
                     event.durationSeconds,
                     event.size,
                     layer,
-                    "private".equals(layer) ? user.userId() : null,
+                    ownerUserId,
                     event.confidence,
                     batchId));
                 writes.createdCommunicationIds.add(id);
@@ -1008,8 +1022,10 @@ public class ExtractService {
                 }
                 String recordIri = publishedRecordIri(type, property.iri, proposals);
                 if (recordIri != null) {
-                    enqueueManualEntryReview(batchId, layer, user, subjectIri, property.asMap(recordIri));
-                    pending++;
+                    if (!blankRecordValue(property.value)) {
+                        enqueueManualEntryReview(batchId, layer, user, subjectIri, property.asMap(recordIri));
+                        pending++;
+                    }
                     continue;
                 }
                 OntologyProposal accepted;
@@ -1097,7 +1113,7 @@ public class ExtractService {
             }
             String recordIri = proposedPropertyService.publishedRecordIri(
                 review.type, stringOrNull(property.get("iri")));
-            if (recordIri != null) {
+            if (recordIri != null && !blankRecordValue(property.get("value"))) {
                 Map<String, Object> value = stringifyKeys(property);
                 value.put("iri", recordIri);
                 value.put("itemId", review.candidate.get("itemId"));
@@ -1224,6 +1240,7 @@ public class ExtractService {
         Map<String, UiProperty> published = indexProperties(schema);
         Map<String, Object> accepted = new LinkedHashMap<>();
         List<Map<String, Object>> held = new ArrayList<>();
+        List<Map<String, Object>> recordValues = new ArrayList<>();
         boolean propertyIssue = false;
         for (PropertyValue property : entity.properties) {
             String iri = normalizeIri(property.iri);
@@ -1254,7 +1271,16 @@ public class ExtractService {
                         || materialImageHint(property.value))) {
                 continue;
             }
+            if ("record".equals(definition.valueType())) {
+                if (!blankRecordValue(property.value)) {
+                    recordValues.add(property.asMap(iri));
+                }
+                continue;
+            }
             if (!typeValid(definition, property.value)) {
+                if ("object".equals(definition.valueType())) {
+                    continue;
+                }
                 held.add(snapshot);
                 propertyIssue = true;
                 continue;
@@ -1293,6 +1319,10 @@ public class ExtractService {
             }
             if ("Person".equals(type)) {
                 storeImportedAvatar(iri, layer, user, importedAvatar);
+                for (Map<String, Object> recordValue : recordValues) {
+                    enqueueManualEntryReview(batchId, layer, user, iri, recordValue);
+                    counts.pending++;
+                }
             }
             iris.put(index, iri);
             counts.success++;
@@ -1380,16 +1410,21 @@ public class ExtractService {
             }
             double confidence = candidate.get("confidence") instanceof Number number
                 ? number.doubleValue() : threshold;
-            relationService.write(new PersonRelation(
-                null,
-                String.valueOf(fromIri),
-                String.valueOf(toIri),
-                String.valueOf(relationType),
-                layer,
-                "private".equals(layer) ? user.userId() : null,
-                confidence,
-                batchId,
-                false));
+            Long ownerUserId = "private".equals(layer) ? user.userId() : null;
+            if (existingPersonRelation(
+                    String.valueOf(fromIri), String.valueOf(toIri), String.valueOf(relationType), layer, ownerUserId)
+                    == null) {
+                relationService.write(new PersonRelation(
+                    null,
+                    String.valueOf(fromIri),
+                    String.valueOf(toIri),
+                    String.valueOf(relationType),
+                    layer,
+                    ownerUserId,
+                    confidence,
+                    batchId,
+                    false));
+            }
             candidate.put("fromIri", String.valueOf(fromIri));
             candidate.put("toIri", String.valueOf(toIri));
             return String.valueOf(fromIri);
@@ -1416,19 +1451,32 @@ public class ExtractService {
             }
             double confidence = candidate.get("confidence") instanceof Number number
                 ? number.doubleValue() : threshold;
-            communicationService.write(new CommunicationEvent(
-                eventId,
+            Long ownerUserId = "private".equals(layer) ? user.userId() : null;
+            String existingId = existingCommunication(
                 String.valueOf(subjectIri),
                 String.valueOf(peerIri),
                 stringOrNull(candidate.get("channel")),
                 occurredAt,
                 direction,
-                integerOrNull(candidate.get("durationSeconds")),
-                integerOrNull(candidate.get("size")),
                 layer,
-                "private".equals(layer) ? user.userId() : null,
-                confidence,
-                batchId));
+                ownerUserId);
+            if (existingId != null) {
+                eventId = existingId;
+            } else {
+                communicationService.write(new CommunicationEvent(
+                    eventId,
+                    String.valueOf(subjectIri),
+                    String.valueOf(peerIri),
+                    stringOrNull(candidate.get("channel")),
+                    occurredAt,
+                    direction,
+                    integerOrNull(candidate.get("durationSeconds")),
+                    integerOrNull(candidate.get("size")),
+                    layer,
+                    ownerUserId,
+                    confidence,
+                    batchId));
+            }
             candidate.put("id", eventId);
             candidate.put("subjectIri", String.valueOf(subjectIri));
             candidate.put("peerIri", String.valueOf(peerIri));
@@ -1580,6 +1628,68 @@ public class ExtractService {
             return Alignment.review("missing identity keys");
         }
         return Alignment.createNew();
+    }
+
+    private String existingPersonRelation(
+            String fromIri, String toIri, String type, String layer, Long ownerUserId) {
+        if (relationService == null || fromIri == null || toIri == null || type == null) {
+            return null;
+        }
+        boolean directed = ontologyService.analysisCatalog().relationTypes().stream()
+            .filter(term -> type.equals(term.code()))
+            .findFirst()
+            .map(term -> term.directed())
+            .orElse(true);
+        for (PersonRelation existing : relationService.listByPerson(fromIri)) {
+            if (!type.equals(existing.type()) || !layer.equals(existing.layer())) {
+                continue;
+            }
+            if (ownerUserId == null ? existing.ownerUserId() != null : !ownerUserId.equals(existing.ownerUserId())) {
+                continue;
+            }
+            String existingFrom = existing.reverse() ? existing.toIri() : existing.fromIri();
+            String existingTo = existing.reverse() ? existing.fromIri() : existing.toIri();
+            boolean sameDirection = fromIri.equals(existingFrom) && toIri.equals(existingTo);
+            boolean oppositeDirection = fromIri.equals(existingTo) && toIri.equals(existingFrom);
+            if (sameDirection || (!directed && oppositeDirection)) {
+                return existing.iri();
+            }
+        }
+        return null;
+    }
+
+    private String existingCommunication(
+            String subjectIri,
+            String peerIri,
+            String channel,
+            Instant occurredAt,
+            String direction,
+            String layer,
+            Long ownerUserId) {
+        if (communicationService == null || subjectIri == null || peerIri == null || occurredAt == null) {
+            return null;
+        }
+        for (CommunicationEvent existing : communicationService.listByPerson(subjectIri)) {
+            boolean sameEndpoints = subjectIri.equals(existing.subjectIri()) && peerIri.equals(existing.peerIri());
+            boolean swappedEndpoints = subjectIri.equals(existing.peerIri()) && peerIri.equals(existing.subjectIri());
+            if (!sameEndpoints && !swappedEndpoints) {
+                continue;
+            }
+            if (channel == null ? existing.channel() != null : !channel.equals(existing.channel())) {
+                continue;
+            }
+            if (!occurredAt.equals(existing.occurredAt()) || !layer.equals(existing.layer())) {
+                continue;
+            }
+            if (ownerUserId == null ? existing.ownerUserId() != null : !ownerUserId.equals(existing.ownerUserId())) {
+                continue;
+            }
+            if (sameEndpoints && (direction == null ? existing.direction() != null : !direction.equals(existing.direction()))) {
+                continue;
+            }
+            return existing.id();
+        }
+        return null;
     }
 
     private ParsedExtraction parseExpertJson(String raw) {
@@ -1944,7 +2054,7 @@ public class ExtractService {
         List<Map<String, Object>> properties = new ArrayList<>();
         for (String type : List.of("Person", "Organization")) {
             for (UiProperty property : ontologyService.uiSchema(type).properties()) {
-                if (property.deprecated() || "record".equals(property.valueType())) {
+                if (property.deprecated()) {
                     continue;
                 }
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -1953,6 +2063,18 @@ public class ExtractService {
                 item.put("name", property.name());
                 item.put("valueType", property.valueType());
                 item.put("multiValued", property.multiValued());
+                if ("record".equals(property.valueType()) && property.recordFields() != null) {
+                    List<Map<String, Object>> fields = new ArrayList<>();
+                    for (var field : property.recordFields()) {
+                        Map<String, Object> fieldItem = new LinkedHashMap<>();
+                        fieldItem.put("name", field.name());
+                        fieldItem.put("label", field.label());
+                        fieldItem.put("valueType", field.valueType());
+                        fieldItem.put("required", field.required());
+                        fields.add(fieldItem);
+                    }
+                    item.put("recordFields", fields);
+                }
                 properties.add(item);
             }
         }
@@ -2245,6 +2367,12 @@ public class ExtractService {
         if (iri.startsWith("http://schema.org/")) {
             return SCHEMA_NS + iri.substring("http://schema.org/".length());
         }
+        if (!iri.contains("://") && !iri.contains("/") && !iri.contains("#") && !iri.contains(":")) {
+            if (ARCHIVE_PROPERTY_LOCAL_NAMES.contains(iri)) {
+                return ARCHIVE_NS + iri;
+            }
+            return SCHEMA_NS + iri;
+        }
         return iri;
     }
 
@@ -2292,7 +2420,28 @@ public class ExtractService {
             }
             return values;
         }
+        if (node.isObject()) {
+            Map<String, Object> values = new LinkedHashMap<>();
+            node.fields().forEachRemaining(entry -> values.put(entry.getKey(), jsonValue(entry.getValue())));
+            return values;
+        }
         return node.asText();
+    }
+
+    private static boolean blankRecordValue(Object value) {
+        if (value == null) {
+            return true;
+        }
+        if (value instanceof String text) {
+            return text.isBlank();
+        }
+        if (value instanceof List<?> list) {
+            return list.isEmpty() || list.stream().allMatch(ExtractService::blankRecordValue);
+        }
+        if (value instanceof Map<?, ?> map) {
+            return map.isEmpty() || map.values().stream().allMatch(ExtractService::blankRecordValue);
+        }
+        return false;
     }
 
     private boolean materialImageHint(Object value) {

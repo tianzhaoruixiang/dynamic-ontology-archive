@@ -3,7 +3,9 @@
 const express = require('express')
 const cors = require('cors')
 const multer = require('multer')
-const zlib = require('zlib')
+const { fileText } = require('./lib/source-text')
+const { readLlmConfig } = require('./lib/llm-config')
+const { extractWithLlm } = require('./lib/extract-expert')
 
 const PORT = Number(process.env.PORT || 18080)
 const upload = multer({ storage: multer.memoryStorage() })
@@ -43,7 +45,7 @@ app.post('/QianXunService/data/files/upload', upload.single('file'), (req, res) 
   res.json({ code: 0, data: { fileId, id: fileId, filename: file.originalname }, message: 'success' })
 })
 
-app.post('/QianXunService/v1/chat/completions', (req, res) => {
+app.post('/QianXunService/v1/chat/completions', async (req, res) => {
   const userId = String(req.headers.userid || '')
   if (!userId) {
     return res.status(400).json({ error: 'missing userId' })
@@ -78,7 +80,16 @@ app.post('/QianXunService/v1/chat/completions', (req, res) => {
   if (model !== 'extract-expert') {
     return res.json(completion(model, JSON.stringify({ suggestion: 'noop' })))
   }
-  res.json(completion(model, JSON.stringify(extractFromPrompt(prompt))))
+  try {
+    const extracted = await extractWithLlm({
+      prompt,
+      files,
+      config: readLlmConfig(process.env)
+    })
+    return res.json(completion(model, extracted))
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ error: error.message || '抽取失败' })
+  }
 })
 
 function readPrompt(body) {
@@ -99,111 +110,6 @@ function completion(model, content) {
       }
     ]
   }
-}
-
-function readZipEntry(buffer, entryName) {
-  let offset = 0
-  while (offset + 30 <= buffer.length) {
-    if (buffer.readUInt32LE(offset) !== 0x04034b50) {
-      break
-    }
-    const flags = buffer.readUInt16LE(offset + 6)
-    const method = buffer.readUInt16LE(offset + 8)
-    let compSize = buffer.readUInt32LE(offset + 18)
-    const nameLen = buffer.readUInt16LE(offset + 26)
-    const extraLen = buffer.readUInt16LE(offset + 28)
-    const name = buffer.slice(offset + 30, offset + 30 + nameLen).toString('utf8')
-    const dataStart = offset + 30 + nameLen + extraLen
-    if ((flags & 0x8) !== 0 && compSize === 0) {
-      return null
-    }
-    const data = buffer.slice(dataStart, dataStart + compSize)
-    if (name === entryName) {
-      if (method === 0) {
-        return data
-      }
-      if (method === 8) {
-        return zlib.inflateRawSync(data)
-      }
-      return null
-    }
-    offset = dataStart + compSize
-  }
-  return null
-}
-
-function fileText(filename, buffer) {
-  if (/\.docx$/i.test(filename || '')) {
-    const xml = readZipEntry(buffer, 'word/document.xml')
-    if (xml) {
-      return xml.toString('utf8').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim()
-    }
-  }
-  return buffer.toString('utf8')
-}
-
-function extractSource(prompt) {
-  const fileMatch = prompt.match(/"fileId"\s*:\s*"([^"]+)"/)
-  if (fileMatch && files.has(fileMatch[1])) {
-    return files.get(fileMatch[1]).content
-  }
-  const texts = []
-  const textPattern = /"text"\s*:\s*"((?:\\.|[^"\\])*)"/g
-  let match
-  while ((match = textPattern.exec(prompt))) {
-    texts.push(match[1].replace(/\\n/g, '\n').replace(/\\"/g, '"'))
-  }
-  return texts.length ? texts.join('\n') : prompt
-}
-
-function personNameFrom(source) {
-  const stop = new Set(['简历', '人物', '档案', '机构', '任职', '验收', '显示', '附加', '基本', '信息', '联系', '方式', '抽取', '导入', '姓名', '性别', '电话', '邮箱', '职务', '个人', '简介', '工作', '经历', '教育', '专业', '技能', '出生', '日期'])
-  const matches = source.match(/[\u4e00-\u9fa5]{2,4}/g) || []
-  return matches.find((item) => !stop.has(item)) || null
-}
-
-function extractFromPrompt(prompt) {
-  const source = extractSource(prompt)
-  const emailMatch = source.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)
-  const phoneMatch = source.match(/(?<!\d)1\d{10}(?!\d)/)
-  const nameMatch = personNameFrom(source)
-  const orgMatch = source.match(/(?:任职于|就职于)([\u4e00-\u9fa5A-Za-z0-9]{2,16}(?:机构|公司|大学|研究所|集团))/)
-    || source.match(/([\u4e00-\u9fa5A-Za-z0-9]{2,16}(?:机构|公司|大学|研究所|集团))/)
-  const persons = []
-  const organizations = []
-  const relations = []
-  if (emailMatch || phoneMatch || nameMatch) {
-    const properties = []
-    if (nameMatch) {
-      properties.push(prop('https://schema.org/name', nameMatch, 0.95, nameMatch))
-    }
-    if (emailMatch) {
-      properties.push(prop('https://schema.org/email', emailMatch[0], 0.95, emailMatch[0]))
-    }
-    if (phoneMatch) {
-      properties.push(prop('https://schema.org/telephone', phoneMatch[0], 0.95, phoneMatch[0]))
-    }
-    persons.push({ properties })
-  }
-  if (orgMatch) {
-    const orgName = orgMatch[1] || orgMatch[0]
-    organizations.push({
-      properties: [prop('https://schema.org/name', orgName, 0.95, orgName)]
-    })
-    if (persons.length) {
-      relations.push({
-        personIndex: 0,
-        organizationIndex: 0,
-        property: 'https://schema.org/worksFor',
-        confidence: 0.95
-      })
-    }
-  }
-  return { persons, organizations, relations, personRelations: [], communications: [], unaligned: [] }
-}
-
-function prop(iri, value, confidence, evidence) {
-  return { iri, value, confidence, evidence }
 }
 
 function tagFromPrompt(prompt) {
