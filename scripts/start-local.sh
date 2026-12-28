@@ -174,7 +174,16 @@ start_qianxun_mocks() {
     (cd "$ROOT/qianxun-mocks" && npm install)
   fi
   set -m
-  (cd "$ROOT/qianxun-mocks" && exec npm start) >"$LOG_DIR/qianxun-mocks.log" 2>&1 &
+  (
+    cd "$ROOT/qianxun-mocks"
+    if [[ -f "$ROOT/.env.local" ]]; then
+      set -a
+      # shellcheck disable=SC1091
+      source "$ROOT/.env.local"
+      set +a
+    fi
+    exec npm start
+  ) >"$LOG_DIR/qianxun-mocks.log" 2>&1 &
   PIDS+=("$!")
   set +m
   wait_http "http://127.0.0.1:18080/QianXunService/v1/models" "qianxun-mocks"

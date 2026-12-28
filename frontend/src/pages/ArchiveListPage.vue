@@ -15,7 +15,7 @@
     </div>
     <GovernanceNav v-if="showGovernanceEntry && showGovernance" />
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
-    <div class="tag-filter">
+    <div v-if="tags.length" class="tag-filter">
       <span class="tag-filter-label">标签</span>
       <button
         type="button"
@@ -31,7 +31,6 @@
         :class="{ active: selectedTags.includes(item.id) }"
         @click="selectTag(item.id)"
       >{{ item.name }}</button>
-      <span v-if="!tags.length" class="muted">当前没有可见标签</span>
     </div>
     <div v-if="isSearch" class="search-switch">
       <a-segmented
@@ -66,7 +65,7 @@
             v-model:value="filters[prop.iri]"
             allow-clear
             show-search
-            :options="(options[prop.iri] || []).map((item) => ({ value: item.value, label: item.label }))"
+            :options="visibleFacetOptions(options[prop.iri] || [])"
             style="width: 180px"
           />
           <a-input v-else v-model:value="filters[prop.iri]" allow-clear style="width: 160px" />
@@ -125,7 +124,7 @@
         :schema="schema"
         :values="draft"
         :readonly="false"
-        :options="options"
+        :options="formOptions"
         @update:values="draft = $event"
       />
     </a-modal>
@@ -156,6 +155,7 @@ import {
 } from '../api/archive'
 import { writableValues } from '../api/writePayload'
 import { personCardFields, schemaCardFields, type CardField } from '../archive/cardFields'
+import { visibleFacetOptions } from '../archive/personList'
 
 const props = defineProps<{ type: 'Person' | 'Organization' }>()
 const route = useRoute()
@@ -193,9 +193,15 @@ const searchableProperties = computed(() =>
     .sort((a, b) => a.order - b.order)
 )
 
-const relatedOptions = computed(() =>
-  relatedChoices.value.map((item) => ({ value: item.value, label: item.label }))
-)
+const relatedOptions = computed(() => visibleFacetOptions(relatedChoices.value))
+
+const formOptions = computed(() => {
+  const next: Record<string, SchemaOption[]> = {}
+  for (const [iri, items] of Object.entries(options.value)) {
+    next[iri] = visibleFacetOptions(items)
+  }
+  return next
+})
 
 const columns = computed(() => {
   const cols = listProperties.value.map((prop) => ({
@@ -230,14 +236,30 @@ const pageLead = computed(() =>
 )
 
 function cardFields(record: ArchiveListItem): CardField[] {
-  if (props.type === 'Person') {
-    return personCardFields(record, schema.value, options.value)
-  }
-  return schemaCardFields(record, schema.value, options.value)
+  const fields = props.type === 'Person'
+    ? personCardFields(record, schema.value, options.value)
+    : schemaCardFields(record, schema.value, options.value)
+  return fields.filter((field) => {
+    const value = field.value.trim()
+    return Boolean(value) && value !== '未知' && value !== '__unknown__'
+  })
+}
+
+function isUnknownText(value: string) {
+  const text = value.trim()
+  return !text || text === '未知' || text === '__unknown__'
 }
 
 function cardTitle(record: ArchiveListItem) {
-  return formatCell(record, 'https://schema.org/name') || record.displayName || '未命名档案'
+  const name = formatCell(record, 'https://schema.org/name')
+  if (!isUnknownText(name)) {
+    return name
+  }
+  const displayName = record.displayName || ''
+  if (!isUnknownText(displayName)) {
+    return displayName
+  }
+  return '未命名档案'
 }
 
 function cardInitial(record: ArchiveListItem) {
@@ -306,10 +328,10 @@ function activeFilters() {
 async function loadRelatedChoices() {
   const relatedType = props.type === 'Person' ? 'Organization' : 'Person'
   const relatedPage = await searchArchives({ type: relatedType, page: 1, size: 100 })
-  relatedChoices.value = relatedPage.items.map((item) => ({
+  relatedChoices.value = visibleFacetOptions(relatedPage.items.map((item) => ({
     value: item.iri,
-    label: formatCell(item, 'https://schema.org/name') || item.displayName || item.iri
-  }))
+    label: cardTitle(item)
+  })))
 }
 
 async function load() {

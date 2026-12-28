@@ -109,7 +109,15 @@ DeepSeek 不能按千寻 `fileId` 读文件。mock 必须先把文件转成正�
 6. 模型若返回 Markdown 代码块，mock 先去掉围栏再解析 JSON。
 7. 返回内容必须能被解析为 JSON 对象；否则本次抽取失败。对象缺少上述数组字段时，mock 补成空数组后再返回。`persons` 或 `organizations` 若不是实体数组，也按抽取失败处理。
 
-提示词必须带上本次请求中的属性清单、关系类型和通联渠道，并要求模型只输出 JSON。
+提示词必须带上本次请求中的属性清单、关系类型和通联渠道，并要求模型只输出 JSON。当前 DeepSeek 模型默认开启 thinking，抽取请求必须发送 `thinking: { "type": "disabled" }`。
+
+真实模型输出与现有入库规则不完全一致，后端保留以下必要适配，且不降低自动入库阈值：
+
+- 对象属性值非法时跳过该属性，不把整个人物送审。现有测试：`organizationNameInObjectPropertyDoesNotBlockPersonIngest`。
+- 裸本地属性名映射到 `https://schema.org/` 或档案本体 IRI。现有测试：`extractedValueForRecordPropertyAutoIngests`、`schemaOrgPrefixedRecordIriAutoIngests`、`organizationNameInObjectPropertyDoesNotBlockPersonIngest`。
+- 记录属性的字符串值会被收成记录对象。现有测试：`extractedValueForRecordPropertyAutoIngests`。
+- 第二次导入合并多值属性，而不是整段替换。现有测试：`secondImportKeepsExistingMultiValuedJobTitle`。
+- 记录属性仍受 `0.90` 置信度门槛约束；低于阈值必须进入审核，不得自动入库。
 
 ## 7. 配置
 
@@ -118,7 +126,7 @@ DeepSeek 不能按千寻 `fileId` 读文件。mock 必须先把文件转成正�
 | 变量 | 默认值 | 含义 |
 |---|---|---|
 | `ARCHIVE_LLM_BASE_URL` | `https://api.deepseek.com` | DeepSeek 兼容地址 |
-| `ARCHIVE_LLM_MODEL` | `deepseek-chat` | 模型名 |
+| `ARCHIVE_LLM_MODEL` | `deepseek-flash` | 模型名；`deepseek-chat` 已于 2026-07-24 退役，可用环境变量覆盖 |
 | `ARCHIVE_LLM_API_KEY` | 空 | 密钥；为空则抽取失败 |
 | `ARCHIVE_LLM_TIMEOUT_MS` | `60000` | 调用 DeepSeek 的超时 |
 
@@ -126,7 +134,7 @@ DeepSeek 不能按千寻 `fileId` 读文件。mock 必须先把文件转成正�
 
 | 变量 | 新默认值 | 含义 |
 |---|---|---|
-| `archive.qianxun.timeout-ms` | `60000` | 调用千寻专家的超时，覆盖大模型抽取耗时 |
+| `archive.qianxun.timeout-ms` | `90000` | 调用千寻专家的超时，必须高于 `ARCHIVE_LLM_TIMEOUT_MS`（默认 `60000`） |
 
 Compose 把 `ARCHIVE_LLM_BASE_URL`、`ARCHIVE_LLM_MODEL`、`ARCHIVE_LLM_API_KEY`、`ARCHIVE_LLM_TIMEOUT_MS` 传给 `qianxun-mocks`。后端原有 `ARCHIVE_LLM_*` 保留，供结构化回退路径继续使用；本地默认仍启用 `extract-expert`，因此正常导入走 mock 中的 DeepSeek 抽取。
 
@@ -144,7 +152,7 @@ Compose 把 `ARCHIVE_LLM_BASE_URL`、`ARCHIVE_LLM_MODEL`、`ARCHIVE_LLM_API_KEY`
 | 打标 / 本体建议 / 审核辅助 | 不受本次改动影响 |
 | 正则抽取 | 运行时不再使用 |
 
-失败信息通过现有千寻调用错误传到导入批次，不自动改写入库。
+失败信息通过现有千寻调用错误传到导入批次，不自动改写入库。后端读取 mock 错误体，批次进度和导入任务列表在失败数大于 0 时展示失败原因，包括「未配置大模型」。
 
 ## 9. 测试
 

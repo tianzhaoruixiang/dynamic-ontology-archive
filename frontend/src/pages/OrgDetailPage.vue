@@ -1,16 +1,10 @@
 <template>
-  <div>
-    <div class="page-hero">
-      <div>
-        <h1>{{ title }}</h1>
-        <p class="page-lead">机构卷宗 · 公开事实与私有补充按层展示</p>
-      </div>
-      <a-button @click="router.push('/orgs')">返回列表</a-button>
-    </div>
+  <div class="org-detail">
     <a-alert v-if="error" type="error" :message="error" show-icon style="margin-bottom: 16px" />
     <a-spin :spinning="loading">
-      <div v-if="archive" class="dossier">
+      <div v-if="archive" class="org-dossier">
         <aside class="dossier-side">
+          <a-button size="small" @click="router.push('/orgs')">返回列表</a-button>
           <AvatarImage :src="avatarSrc" :fallback="title.slice(0, 1)" :alt="title" size="dossier" />
           <h2>{{ title }}</h2>
           <p class="muted">组织机构</p>
@@ -20,11 +14,7 @@
               <strong>{{ fact.value }}</strong>
             </div>
           </div>
-          <a-space wrap>
-            <a-tag v-for="tag in archiveTags" :key="`${tag.id}-${tag.layer || 'public'}`">
-              {{ tag.name }}<span v-if="tag.auto">（自动）</span>
-            </a-tag>
-          </a-space>
+          <TagPanel compact :iri="archive.iri" :archive-tags="archiveTags" :available-tags="availableTags" :current-user="currentUser" @changed="load" @error="error = $event" />
         </aside>
         <div class="dossier-main">
           <section v-if="schema" class="layer-card">
@@ -36,12 +26,31 @@
               </a-space>
             </div>
             <SchemaForm
+              v-if="editingPublic && schema"
               :schema="schema"
-              :values="editingPublic ? publicDraft : (archive.publicValues || {})"
-              :readonly="!editingPublic"
+              :values="publicDraft"
+              :readonly="false"
               :options="options"
               @update:values="publicDraft = $event"
             />
+            <template v-else-if="publicEntries.length">
+              <div v-for="group in publicGroups" :key="group.name || 'default'">
+                <h3 v-if="group.name" class="schema-group">{{ group.name }}</h3>
+                <dl class="dossier-fields">
+                  <div v-for="entry in group.entries" :key="entry.iri">
+                    <dt>{{ entry.label }}</dt>
+                    <dd>
+                      <template v-for="(part, index) in entry.parts" :key="index">
+                        <a v-if="part.href" :href="part.href">{{ part.text }}</a>
+                        <span v-else>{{ part.text }}</span>
+                        <span v-if="index < entry.parts.length - 1">、</span>
+                      </template>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </template>
+            <p v-else-if="!editingPublic" class="muted">公开层暂无已填写字段。</p>
             <a-space v-if="editingPublic">
               <a-button type="primary" :loading="savingPublic" @click="savePublic">保存公开层</a-button>
               <a-button @click="cancelPublicEdit">取消</a-button>
@@ -56,26 +65,57 @@
               </a-space>
             </div>
             <SchemaForm
+              v-if="editingPrivate && schema"
               :schema="schema"
-              :values="editingPrivate ? privateDraft : (archive.privateValues || {})"
-              :readonly="!editingPrivate"
+              :values="privateDraft"
+              :readonly="false"
               :options="options"
               @update:values="privateDraft = $event"
             />
+            <template v-else-if="privateEntries.length">
+              <div v-for="group in privateGroups" :key="group.name || 'default'">
+                <h3 v-if="group.name" class="schema-group">{{ group.name }}</h3>
+                <dl class="dossier-fields">
+                  <div v-for="entry in group.entries" :key="entry.iri">
+                    <dt>{{ entry.label }}</dt>
+                    <dd>
+                      <template v-for="(part, index) in entry.parts" :key="index">
+                        <a v-if="part.href" :href="part.href">{{ part.text }}</a>
+                        <span v-else>{{ part.text }}</span>
+                        <span v-if="index < entry.parts.length - 1">、</span>
+                      </template>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </template>
             <a-space v-if="editingPrivate">
               <a-button type="primary" :loading="savingPrivate" @click="savePrivate">保存私有补充</a-button>
               <a-button @click="cancelPrivateEdit">取消</a-button>
             </a-space>
-            <p v-if="!editingPrivate && !hasPrivateValues" class="muted">当前没有私有补充。编辑后可写入仅本人可见的属性。</p>
+            <p v-if="!editingPrivate && !privateEntries.length" class="muted">当前没有私有补充。需要时可写入仅本人可见的属性。</p>
           </section>
-          <section v-if="schema && adminEntries.length" class="layer-card">
+          <section v-if="schema && adminEntries.length" class="layer-card private">
             <h3>管理员可见的他人私有层</h3>
             <div v-for="entry in adminEntries" :key="entry.userId" class="admin-private">
               <h4>用户 {{ entry.userId }}</h4>
-              <SchemaForm :schema="schema" :values="entry.values" :readonly="true" :options="options" />
+              <div v-for="group in groupedEntries(filledEntries(entry.values))" :key="group.name || 'default'">
+                <h3 v-if="group.name" class="schema-group">{{ group.name }}</h3>
+                <dl class="dossier-fields">
+                  <div v-for="item in group.entries" :key="item.iri">
+                    <dt>{{ item.label }}</dt>
+                    <dd>
+                      <template v-for="(part, index) in item.parts" :key="index">
+                        <a v-if="part.href" :href="part.href">{{ part.text }}</a>
+                        <span v-else>{{ part.text }}</span>
+                        <span v-if="index < item.parts.length - 1">、</span>
+                      </template>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
             </div>
           </section>
-          <TagPanel :iri="archive.iri" :archive-tags="archiveTags" :available-tags="availableTags" :current-user="currentUser" @changed="load" @error="error = $event" />
         </div>
       </div>
     </a-spin>
@@ -89,7 +129,8 @@ import AvatarImage from '../components/AvatarImage.vue'
 import TagPanel from '../components/TagPanel.vue'
 import { useArchiveDetail } from '../archive/useArchiveDetail'
 import { writableValues } from '../api/writePayload'
-import { putPrivate, putPublic } from '../api/archive'
+import { encodeArchiveIri, putPrivate, putPublic, type UiProperty } from '../api/archive'
+import { appHref } from '../api/paths'
 
 const props = defineProps<{ iri: string }>()
 const route = useRoute()
@@ -157,26 +198,75 @@ const sideFacts = computed(() => {
   }
   const values = { ...(archive.value.publicValues || {}), ...(archive.value.privateValues || {}) }
   return [...schema.value.properties]
-    .filter((prop) => prop.showInDetail && !prop.deprecated && prop.iri !== 'https://schema.org/name' && prop.iri !== IMAGE_IRI)
+    .filter((prop) => prop.showInDetail && !prop.deprecated && prop.valueType !== 'object' && prop.valueType !== 'record' && prop.iri !== 'https://schema.org/name' && prop.iri !== IMAGE_IRI)
     .sort((a, b) => a.order - b.order)
     .map((prop) => {
-      const raw = values[prop.iri]
-      if (raw === undefined || raw === null || raw === '') {
-        return null
-      }
-      const value = Array.isArray(raw) ? raw.map((item) => String(item)).join('、') : String(raw)
-      if (!value) {
-        return null
-      }
-      return { label: prop.label, value }
+      const parts = displayParts(prop, values[prop.iri])
+      const value = parts.map((part) => part.text).join('、')
+      return value ? { label: prop.label, value } : null
     })
     .filter((item): item is { label: string; value: string } => Boolean(item))
     .slice(0, 4)
 })
 
-const hasPrivateValues = computed(() =>
-  Object.values(archive.value?.privateValues || {}).some((value) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0))
-)
+const publicEntries = computed(() => filledEntries(archive.value?.publicValues))
+const privateEntries = computed(() => filledEntries(archive.value?.privateValues))
+const publicGroups = computed(() => groupedEntries(publicEntries.value))
+const privateGroups = computed(() => groupedEntries(privateEntries.value))
+
+type FieldEntry = { iri: string; label: string; group: string; parts: { text: string; href?: string }[] }
+
+function filledEntries(values: Record<string, unknown> | undefined) {
+  return [...(schema.value?.properties ?? [])]
+    .filter((prop) => prop.showInDetail && prop.valueType !== 'record' && prop.iri !== 'https://schema.org/name' && prop.iri !== IMAGE_IRI)
+    .sort((a, b) => a.order - b.order)
+    .map((prop) => {
+      const parts = displayParts(prop, values?.[prop.iri])
+      return parts.length ? { iri: prop.iri, label: prop.label, group: prop.group, parts } : null
+    })
+    .filter((item): item is FieldEntry => Boolean(item))
+}
+
+function groupedEntries(entries: FieldEntry[]) {
+  const groups: { name: string; entries: FieldEntry[] }[] = []
+  const byGroup = new Map<string, FieldEntry[]>()
+  for (const entry of entries) {
+    const name = entry.group || ''
+    if (!byGroup.has(name)) {
+      byGroup.set(name, [])
+      groups.push({ name, entries: byGroup.get(name)! })
+    }
+    byGroup.get(name)!.push(entry)
+  }
+  return groups
+}
+
+function displayParts(prop: UiProperty, raw: unknown) {
+  const items = Array.isArray(raw) ? raw : raw === undefined || raw === null || raw === '' ? [] : [raw]
+  return items
+    .map((item) => {
+      const value = String(item ?? '').trim()
+      if (!value) {
+        return null
+      }
+      if (prop.valueType === 'boolean') {
+        return { text: item === true || item === 'true' ? '是' : '否' }
+      }
+      const label = options.value[prop.iri]?.find((option) => option.value === value)?.label
+      if (label) {
+        return isArchiveIri(value) ? { text: label, href: appHref(`/archives/${encodeArchiveIri(value)}`) } : { text: label }
+      }
+      if (isArchiveIri(value)) {
+        return { text: '查看档案', href: appHref(`/archives/${encodeArchiveIri(value)}`) }
+      }
+      return { text: value }
+    })
+    .filter((item): item is { text: string; href?: string } => Boolean(item))
+}
+
+function isArchiveIri(value: string) {
+  return value.startsWith('https://archive.local/id/')
+}
 
 function firstText(value: unknown) {
   if (Array.isArray(value)) {

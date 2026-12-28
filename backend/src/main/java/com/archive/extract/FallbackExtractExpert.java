@@ -90,6 +90,7 @@ public class FallbackExtractExpert implements ExtractExpert {
                 personRelations 每项包含 fromPersonIndex、toPersonIndex、fromIdentity、toIdentity、type、confidence、evidence。type 必须来自 relationTypes。身份对象可含 identifier、email、telephone。
                 communications 每项包含 subjectPersonIndex、peerPersonIndex、subjectIdentity、peerIdentity、channel、occurredAt、direction、durationSeconds、size、confidence、evidence。channel 必须来自 communicationChannels。
                 valueType 为 record 的属性是结构化记录。value 必须是对象或对象数组，字段名使用该属性 recordFields 中的 name，不要把整段履历写成字符串。
+                教育经历写入 educationExperience，字段用 school、degree、major、startDate、endDate。工作单位和职务写入 workExperience，字段用 organization、title、startDate、endDate。同时把机构写入 organizations，并用 worksFor 或 alumniOf 关联。
                 只输出有值的属性。已经对齐的字段不要再放进 unaligned。
                 示例：{"persons":[{"properties":[{"iri":"https://schema.org/name","value":"张三","confidence":0.96,"evidence":"姓名"}]}],"organizations":[],"relations":[],"personRelations":[],"communications":[],"unaligned":[]}
                 """);
@@ -97,6 +98,7 @@ public class FallbackExtractExpert implements ExtractExpert {
             payload.put("model", llmProperties.getModel());
             payload.put("stream", false);
             payload.put("max_tokens", 16384);
+            payload.put("thinking", Map.of("type", "disabled"));
             payload.put("response_format", Map.of("type", "json_object"));
             payload.put("messages", List.of(
                 Map.of("role", "system", "content", "你是档案结构化抽取模型。根据输入记录抽取人物和机构，只输出符合约定结构的 JSON。"),

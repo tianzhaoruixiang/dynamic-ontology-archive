@@ -17,17 +17,17 @@
       <a-button type="link" @click="collapsed = !collapsed">{{ collapsed ? '展开' : '收起' }}</a-button>
     </div>
     <div v-show="!collapsed">
-      <div v-for="facet in PERSON_FACETS" :key="facet.key" class="person-facet">
+      <div v-for="facet in visibleFacetRows" :key="facet.key" class="person-facet">
         <span>{{ facet.label }}</span>
         <button
-          v-for="option in optionsOf(facet.key)"
+          v-for="option in facet.options"
           :key="option.value"
           type="button"
           :class="{ active: isFacetSelected(facet.key, option.value) }"
           @click="toggleFacet(facet.key, option.value)"
         >{{ option.label }} ({{ option.count }})</button>
       </div>
-      <div class="person-facet">
+      <div v-if="tags.length" class="person-facet">
         <span>人员类别</span>
         <button
           v-for="tag in tags"
@@ -58,13 +58,26 @@
         <article
           v-for="record in rows"
           :key="record.iri"
-          class="person-result-card"
+          class="person-result-card person-id-card"
           @click="router.push(`/archives/${encodeArchiveIri(record.iri)}`)"
         >
-          <AvatarImage :src="personCardAvatar(record)" :fallback="personCardTitle(record).slice(0, 1)" :alt="personCardTitle(record)" />
-          <h3>{{ personCardTitle(record) }}</h3>
-          <div v-for="field in personListFields(record, tab, orgNames)" :key="field.key">
-            {{ field.label }}：{{ field.value }}
+          <div class="person-id-photo">
+            <AvatarImage :src="personCardAvatar(record)" :fallback="personCardTitle(record).slice(0, 1)" :alt="personCardTitle(record)" />
+          </div>
+          <div class="person-result-body">
+            <div class="person-id-name">
+              <span>姓名</span>
+              <h3>{{ personCardTitle(record) }}</h3>
+            </div>
+            <div
+              v-for="field in personListFields(record, tab, orgNames)"
+              :key="field.key"
+              class="person-result-field"
+              :class="{ 'person-id-number': field.key === 'identifier' }"
+            >
+              <span>{{ field.label }}</span>
+              <strong>{{ field.value }}</strong>
+            </div>
           </div>
         </article>
       </div>
@@ -113,6 +126,7 @@ import {
   personCardAvatar,
   personCardTitle,
   personListFields,
+  visibleFacetOptions,
   type PersonListTab
 } from '../archive/personList'
 
@@ -142,11 +156,20 @@ const exporting = ref(false)
 const showGovernance = ref(false)
 let searchSeq = 0
 
+const visibleFacetRows = computed(() =>
+  PERSON_FACETS
+    .map((facet) => ({ ...facet, options: visibleFacetOptions(optionsOf(facet.key)) }))
+    .filter((facet) => facet.options.length > 0)
+)
+
 const selectedChips = computed(() => {
   const chips: Array<{ id: string; label: string; remove: () => void }> = []
   for (const facet of PERSON_FACETS) {
     for (const value of selectedFacets.value[facet.key] ?? []) {
-      const option = optionsOf(facet.key).find((item) => item.value === value)
+      const option = visibleFacetOptions(optionsOf(facet.key)).find((item) => item.value === value)
+      if (!option && (value === '__unknown__' || value === '未知')) {
+        continue
+      }
       chips.push({
         id: `${facet.key}:${value}`,
         label: `${facet.label}：${option?.label ?? value}`,

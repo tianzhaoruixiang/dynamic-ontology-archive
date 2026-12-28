@@ -82,6 +82,7 @@ function buildUserPrompt(request, source) {
       'relations.property 使用完整 IRI，例如 https://schema.org/worksFor。不要输出 sourceDocument。',
       '同一通联只从材料主体视角写一条。同名不同人不得仅凭姓名建立关系，必须依据证件号、邮箱或电话对齐。',
       'valueType 为 record 的属性是结构化记录。value 必须是对象或对象数组，字段名使用该属性 recordFields 中的 name，不要把整段履历写成字符串。',
+      '教育经历写入 educationExperience，字段用 school、degree、major、startDate、endDate。工作单位和职务写入 workExperience，字段用 organization、title、startDate、endDate。同时把机构写入 organizations，并用 worksFor 或 alumniOf 关联。',
       '只抽取原文出现的事实，不编造。已经对齐的字段不要再放进 unaligned。'
     ].join('')
   })
@@ -106,6 +107,7 @@ async function extractWithLlm({ prompt, files, config, fetchImpl }) {
         model: config.model,
         stream: false,
         max_tokens: config.maxTokens || 16384,
+        thinking: { type: 'disabled' },
         response_format: { type: 'json_object' },
         messages: [
           {

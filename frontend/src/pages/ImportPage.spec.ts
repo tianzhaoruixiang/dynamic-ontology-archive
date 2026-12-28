@@ -16,52 +16,65 @@ function stubRouter() {
   })
 }
 
-test('import page keeps polling until the batch reaches a terminal state', async () => {
-  vi.useFakeTimers()
+function meResponse() {
+  return new Response(JSON.stringify({
+    code: 0,
+    data: {
+      userId: 2,
+      loginName: 'zhangsan',
+      trueName: '张三',
+      departmentId: 10001,
+      roles: ['DEV'],
+      permissions: ['archive:import']
+    },
+    message: 'success'
+  }), { status: 200 })
+}
+
+function batchPayload(batchId: string, status: string, success = 0, failed = 0) {
+  return {
+    batchId,
+    status,
+    total: 1,
+    success,
+    failed,
+    pendingReview: 0,
+    layer: 'private',
+    kind: 'structured',
+    filename: 'people.csv'
+  }
+}
+
+function fileSubmitButton(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '').includes('提交文件导入'))
+}
+
+function tabularSubmitButton(wrapper: ReturnType<typeof mount>) {
+  return wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '').includes('提交表格文件'))
+}
+
+async function selectCsv(wrapper: ReturnType<typeof mount>, name = 'people.csv') {
+  const input = wrapper.get('input[accept*=".csv"]')
+  const selected = new File(['姓名,邮箱\n林档案,lin@example.com\n'], name, { type: 'text/csv' })
+  Object.defineProperty(input.element, 'files', { value: [selected] })
+  await input.trigger('change')
+  await flushPromises()
+  return selected
+}
+
+test('structured import only accepts csv or excel upload', async () => {
   localStorage.setItem('archive.session', JSON.stringify({
     userId: '2',
     loginName: 'zhangsan',
     tgt: 'mock-tgt-zhangsan'
   }))
-  let polls = 0
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
     const url = String(input)
     if (url.includes('/api/me')) {
-      return new Response(JSON.stringify({
-        code: 0,
-        data: {
-          userId: 2,
-          loginName: 'zhangsan',
-          trueName: '张三',
-          departmentId: 10001,
-          roles: ['DEV'],
-          permissions: ['archive:import']
-        },
-        message: 'success'
-      }), { status: 200 })
+      return meResponse()
     }
-    if (url.includes('/api/extract/structured') && init?.method === 'POST') {
-      return new Response(JSON.stringify({
-        code: 0,
-        data: { batchId: 'batch-1' },
-        message: 'success'
-      }), { status: 200 })
-    }
-    if (url.includes('/api/extract/batches/batch-1')) {
-      polls += 1
-      const done = polls > 50
-      return new Response(JSON.stringify({
-        code: 0,
-        data: {
-          batchId: 'batch-1',
-          status: done ? 'completed' : 'running',
-          total: 1,
-          success: done ? 1 : 0,
-          failed: 0,
-          pendingReview: 0
-        },
-        message: 'success'
-      }), { status: 200 })
+    if (url.endsWith('/api/extract/batches')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
     return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
   }))
@@ -71,18 +84,77 @@ test('import page keeps polling until the batch reaches a terminal state', async
   await router.isReady()
   const wrapper = mount(ImportPage, { global: { plugins: [router] } })
   await flushPromises()
-  await structuredSubmitButton(wrapper)!.trigger('click')
+  expect(wrapper.find('textarea').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('粘贴文本')
+  expect(wrapper.text()).not.toContain('提交结构化导入')
+  expect(wrapper.text()).toContain('提交表格文件')
+  expect(wrapper.text()).toContain('导入任务列表')
+})
+
+test('tabular import succeeds immediately and later shows task outcome', async () => {
+  vi.useFakeTimers()
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '2',
+    loginName: 'zhangsan',
+    tgt: 'mock-tgt-zhangsan'
+  }))
+  let polls = 0
+  let submitted = false
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/api/me')) {
+      return meResponse()
+    }
+    if (url.includes('/api/extract/tabular') && init?.method === 'POST') {
+      submitted = true
+      return new Response(JSON.stringify({
+        code: 0,
+        data: { batchId: 'batch-csv' },
+        message: 'success'
+      }), { status: 200 })
+    }
+    if (url.endsWith('/api/extract/batches')) {
+      if (!submitted) {
+        return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
+      }
+      polls += 1
+      const done = polls > 1
+      return new Response(JSON.stringify({
+        code: 0,
+        data: [batchPayload('batch-csv', done ? 'completed' : 'running', done ? 1 : 0)],
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+
+  const router = stubRouter()
+  await router.push('/import')
+  await router.isReady()
+  const wrapper = mount(ImportPage, { global: { plugins: [router] } })
   await flushPromises()
-  for (let i = 0; i < 60; i++) {
-    await vi.advanceTimersByTimeAsync(300)
-    await flushPromises()
-  }
+  const selected = await selectCsv(wrapper)
+  const submit = tabularSubmitButton(wrapper)
+  expect(submit).toBeTruthy()
+  await submit!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('导入已提交')
+  expect(wrapper.text()).toContain('batch-csv')
+  expect(wrapper.text()).toContain('running')
+  expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/extract/tabular'))).toBe(true)
+  expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/extract/structured'))).toBe(false)
+  const uploadCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/extract/tabular'))
+  expect(uploadCall?.[1]?.method).toBe('POST')
+  expect(uploadCall?.[1]?.body).toBeInstanceOf(FormData)
+  expect((uploadCall?.[1]?.body as FormData).get('file')).toBe(selected)
+  await vi.advanceTimersByTimeAsync(1000)
+  await flushPromises()
   expect(wrapper.text()).toContain('completed')
-  expect(polls).toBeGreaterThan(40)
   vi.useRealTimers()
 })
 
-test('import page can retry a failed batch', async () => {
+test('import page can retry a failed batch from the task list', async () => {
   localStorage.setItem('archive.session', JSON.stringify({
     userId: '2',
     loginName: 'zhangsan',
@@ -91,20 +163,9 @@ test('import page can retry a failed batch', async () => {
   const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/me')) {
-      return new Response(JSON.stringify({
-        code: 0,
-        data: {
-          userId: 2,
-          loginName: 'zhangsan',
-          trueName: '张三',
-          departmentId: 10001,
-          roles: ['DEV'],
-          permissions: ['archive:import']
-        },
-        message: 'success'
-      }), { status: 200 })
+      return meResponse()
     }
-    if (url.includes('/api/extract/structured') && init?.method === 'POST') {
+    if (url.includes('/api/extract/tabular') && init?.method === 'POST') {
       return new Response(JSON.stringify({
         code: 0,
         data: { batchId: 'batch-fail' },
@@ -118,17 +179,13 @@ test('import page can retry a failed batch', async () => {
         message: 'success'
       }), { status: 200 })
     }
-    if (url.includes('/api/extract/batches/batch-fail')) {
+    if (url.endsWith('/api/extract/batches')) {
       return new Response(JSON.stringify({
         code: 0,
-        data: {
-          batchId: 'batch-fail',
-          status: 'failed',
-          total: 1,
-          success: 0,
-          failed: 1,
-          pendingReview: 0
-        },
+        data: [{
+          ...batchPayload('batch-fail', 'failed', 0, 1),
+          filename: 'people.csv'
+        }],
         message: 'success'
       }), { status: 200 })
     }
@@ -141,8 +198,10 @@ test('import page can retry a failed batch', async () => {
   await router.isReady()
   const wrapper = mount(ImportPage, { global: { plugins: [router] } })
   await flushPromises()
-  await structuredSubmitButton(wrapper)!.trigger('click')
+  await selectCsv(wrapper)
+  await tabularSubmitButton(wrapper)!.trigger('click')
   await flushPromises()
+  expect(wrapper.text()).toContain('导入已提交')
   expect(wrapper.text()).toContain('failed')
   const retry = wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '').includes('重试'))
   expect(retry).toBeTruthy()
@@ -151,13 +210,40 @@ test('import page can retry a failed batch', async () => {
   expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/retry'))).toBe(true)
 })
 
-function structuredSubmitButton(wrapper: ReturnType<typeof mount>) {
-  return wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '').includes('提交结构化导入'))
-}
+test('failed import task shows missing model reason', async () => {
+  localStorage.setItem('archive.session', JSON.stringify({
+    userId: '2',
+    loginName: 'zhangsan',
+    tgt: 'mock-tgt-zhangsan'
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+    const url = String(input)
+    if (url.includes('/api/me')) {
+      return meResponse()
+    }
+    if (url.endsWith('/api/extract/batches')) {
+      return new Response(JSON.stringify({
+        code: 0,
+        data: [{
+          ...batchPayload('batch-nokey', 'failed', 0, 1),
+          filename: 'resume.txt',
+          kind: 'unstructured',
+          error: '未配置大模型'
+        }],
+        message: 'success'
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
+  }))
 
-function fileSubmitButton(wrapper: ReturnType<typeof mount>) {
-  return wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '').includes('提交文件导入'))
-}
+  const router = stubRouter()
+  await router.push('/import')
+  await router.isReady()
+  const wrapper = mount(ImportPage, { global: { plugins: [router] } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('失败 1')
+  expect(wrapper.text()).toContain('未配置大模型')
+})
 
 test('clicking file import without a selected file asks the user to choose one', async () => {
   localStorage.setItem('archive.session', JSON.stringify({
@@ -168,18 +254,10 @@ test('clicking file import without a selected file asks the user to choose one',
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
     const url = String(input)
     if (url.includes('/api/me')) {
-      return new Response(JSON.stringify({
-        code: 0,
-        data: {
-          userId: 2,
-          loginName: 'zhangsan',
-          trueName: '张三',
-          departmentId: 10001,
-          roles: ['DEV'],
-          permissions: ['archive:import']
-        },
-        message: 'success'
-      }), { status: 200 })
+      return meResponse()
+    }
+    if (url.endsWith('/api/extract/batches')) {
+      return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
     return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
   }))
@@ -196,7 +274,7 @@ test('clicking file import without a selected file asks the user to choose one',
   expect(wrapper.text()).toContain('请先选择要抽取的文件')
 })
 
-test('selected unstructured file is posted to the extract expert API', async () => {
+test('selected unstructured file is posted and listed as an import task', async () => {
   localStorage.setItem('archive.session', JSON.stringify({
     userId: '2',
     loginName: 'zhangsan',
@@ -205,18 +283,7 @@ test('selected unstructured file is posted to the extract expert API', async () 
   const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/me')) {
-      return new Response(JSON.stringify({
-        code: 0,
-        data: {
-          userId: 2,
-          loginName: 'zhangsan',
-          trueName: '张三',
-          departmentId: 10001,
-          roles: ['DEV'],
-          permissions: ['archive:import']
-        },
-        message: 'success'
-      }), { status: 200 })
+      return meResponse()
     }
     if (url.includes('/api/extract/files') && init?.method === 'POST') {
       return new Response(JSON.stringify({
@@ -225,17 +292,20 @@ test('selected unstructured file is posted to the extract expert API', async () 
         message: 'success'
       }), { status: 200 })
     }
-    if (url.includes('/api/extract/batches/batch-file')) {
+    if (url.endsWith('/api/extract/batches')) {
       return new Response(JSON.stringify({
         code: 0,
-        data: {
+        data: [{
           batchId: 'batch-file',
-          status: 'completed',
+          status: 'running',
           total: 1,
-          success: 1,
+          success: 0,
           failed: 0,
-          pendingReview: 0
-        },
+          pendingReview: 0,
+          layer: 'private',
+          kind: 'unstructured',
+          filename: 'resume.txt'
+        }],
         message: 'success'
       }), { status: 200 })
     }
@@ -264,75 +334,6 @@ test('selected unstructured file is posted to the extract expert API', async () 
   expect(uploadCall?.[1]?.method).toBe('POST')
   expect(uploadCall?.[1]?.body).toBeInstanceOf(FormData)
   expect((uploadCall?.[1]?.body as FormData).get('file')).toBe(selected)
+  expect(wrapper.text()).toContain('导入已提交')
   expect(wrapper.text()).toContain('batch-file')
-})
-
-test('selected csv file is posted to the structured tabular extract API', async () => {
-  localStorage.setItem('archive.session', JSON.stringify({
-    userId: '2',
-    loginName: 'zhangsan',
-    tgt: 'mock-tgt-zhangsan'
-  }))
-  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
-    const url = String(input)
-    if (url.includes('/api/me')) {
-      return new Response(JSON.stringify({
-        code: 0,
-        data: {
-          userId: 2,
-          loginName: 'zhangsan',
-          trueName: '张三',
-          departmentId: 10001,
-          roles: ['DEV'],
-          permissions: ['archive:import']
-        },
-        message: 'success'
-      }), { status: 200 })
-    }
-    if (url.includes('/api/extract/tabular') && init?.method === 'POST') {
-      return new Response(JSON.stringify({
-        code: 0,
-        data: { batchId: 'batch-csv' },
-        message: 'success'
-      }), { status: 200 })
-    }
-    if (url.includes('/api/extract/batches/batch-csv')) {
-      return new Response(JSON.stringify({
-        code: 0,
-        data: {
-          batchId: 'batch-csv',
-          status: 'completed',
-          total: 1,
-          success: 1,
-          failed: 0,
-          pendingReview: 0
-        },
-        message: 'success'
-      }), { status: 200 })
-    }
-    return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
-  })
-  vi.stubGlobal('fetch', fetchMock)
-
-  const router = stubRouter()
-  await router.push('/import')
-  await router.isReady()
-  const wrapper = mount(ImportPage, { global: { plugins: [router] } })
-  await flushPromises()
-  const input = wrapper.get('input[accept*=".csv"]')
-  const selected = new File(['姓名,邮箱\n林档案,lin@example.com\n'], 'people.csv', { type: 'text/csv' })
-  Object.defineProperty(input.element, 'files', { value: [selected] })
-  await input.trigger('change')
-  await flushPromises()
-  expect(wrapper.text()).toContain('people.csv')
-  const submit = wrapper.findAll('button').find((button) => button.text().replace(/\s/g, '').includes('提交表格文件'))
-  expect(submit).toBeTruthy()
-  await submit!.trigger('click')
-  await flushPromises()
-  const uploadCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/extract/tabular'))
-  expect(uploadCall).toBeTruthy()
-  expect(uploadCall?.[1]?.method).toBe('POST')
-  expect(uploadCall?.[1]?.body).toBeInstanceOf(FormData)
-  expect((uploadCall?.[1]?.body as FormData).get('file')).toBe(selected)
-  expect(wrapper.text()).toContain('batch-csv')
 })

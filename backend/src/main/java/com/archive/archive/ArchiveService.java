@@ -598,7 +598,8 @@ public class ArchiveService {
                 subject.iri(),
                 subject.type(),
                 view.publicValues(),
-                visibleDisplayName(view, user)
+                visibleDisplayName(view, user),
+                visibleListValues(view, user)
             ));
         }
         views.sort((left, right) -> left.iri().compareTo(right.iri()));
@@ -1003,6 +1004,30 @@ public class ArchiveService {
             return items;
         }
         return List.of(value);
+    }
+
+    private static Map<String, Object> visibleListValues(ArchiveView view, CurrentUser user) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        mergeVisibleValues(values, view.publicValues());
+        mergeVisibleValues(values, view.privateValues());
+        if (user != null && user.isAdmin() && view.adminPrivateByUser() != null) {
+            for (Map<String, Object> extra : view.adminPrivateByUser().values()) {
+                mergeVisibleValues(values, extra);
+            }
+        }
+        return values;
+    }
+
+    private static void mergeVisibleValues(Map<String, Object> target, Map<String, Object> source) {
+        if (source == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> entry : source.entrySet()) {
+            if (entry.getValue() == null || target.containsKey(entry.getKey())) {
+                continue;
+            }
+            target.put(entry.getKey(), entry.getValue());
+        }
     }
 
     private static String visibleDisplayName(ArchiveView view, CurrentUser user) {

@@ -124,11 +124,11 @@ function onNodeClick(node: GraphNode) {
   margin: 0 auto;
 }
 .relation-edge {
-  stroke: #8a7344;
+  stroke: #8a8f98;
   stroke-width: 1.5;
 }
 .relation-edge-label {
-  fill: #6b5428;
+  fill: #f7f8f8;
 }
 /* 连线会穿过文字，用卡片底色描边隔开 */
 .relation-edge-label,
@@ -140,16 +140,20 @@ function onNodeClick(node: GraphNode) {
   paint-order: stroke;
 }
 .relation-node circle {
-  fill: #1f1a14;
-  stroke: #c4a46a;
+  fill: #1a1b1e;
+  stroke: #8a8f98;
   stroke-width: 2;
 }
 .relation-node.center circle {
-  fill: #3a2f1d;
+  fill: #f7f8f8;
 }
 .relation-node text {
-  fill: #1f1a14;
+  fill: #f7f8f8;
   pointer-events: none;
+}
+.relation-node.center text {
+  fill: #08090a;
+  stroke: #f7f8f8;
 }
 .relation-node.selectable {
   cursor: pointer;

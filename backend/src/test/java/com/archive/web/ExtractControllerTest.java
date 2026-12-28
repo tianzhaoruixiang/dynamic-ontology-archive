@@ -124,4 +124,40 @@ class ExtractControllerTest extends HybridSpringSupport {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.total").value(1));
     }
+
+    @Test
+    void listBatchesShowsSubmittedTasksToImporter() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+            "file",
+            "people.csv",
+            "text/csv",
+            "姓名,邮箱\n任务列表,list@example.com\n".getBytes(StandardCharsets.UTF_8)
+        );
+        MvcResult result = mvc.perform(multipart("/api/extract/tabular")
+                .file(file)
+                .param("layer", "private")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.batchId").isNotEmpty())
+            .andReturn();
+        String batchId = objectMapper.readTree(result.getResponse().getContentAsString())
+            .path("data").path("batchId").asText();
+        mvc.perform(get("/api/extract/batches")
+                .header("tgt", "mock-tgt-zhangsan")
+                .header("userId", "2")
+                .header("loginName", "zhangsan"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data[?(@.batchId=='" + batchId + "')].status").isNotEmpty())
+            .andExpect(jsonPath("$.data[?(@.batchId=='" + batchId + "')].filename").value("people.csv"))
+            .andExpect(jsonPath("$.data[?(@.batchId=='" + batchId + "')].kind").value("structured"));
+        mvc.perform(get("/api/extract/batches")
+                .header("tgt", "mock-tgt-lisi")
+                .header("userId", "3")
+                .header("loginName", "lisi"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.batchId=='" + batchId + "')]").isEmpty());
+    }
 }

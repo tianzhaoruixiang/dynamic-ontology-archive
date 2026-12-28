@@ -1,10 +1,13 @@
 <template>
-  <section class="layer-card">
+  <section class="layer-card" :class="{ compact: compact }">
     <div class="layer-head">
       <h3>标签</h3>
-      <span class="layer-badge">按授权可见</span>
+      <span v-if="!compact" class="layer-badge">按授权可见</span>
+      <a-button v-if="compact" data-test="manage-tags" size="small" @click="managing = !managing">
+        {{ managing ? '收起标签' : '管理标签' }}
+      </a-button>
     </div>
-    <a-space wrap style="margin-bottom: 12px">
+    <a-space v-if="archiveTags.length" wrap style="margin-bottom: 12px">
       <a-tag
         v-for="tag in archiveTags"
         :key="`${tag.id}-${tag.layer || 'public'}-${tag.assignmentOwnerUserId ?? ''}`"
@@ -13,29 +16,31 @@
       >
         {{ tag.name }}<span v-if="tag.auto">（自动）</span>
       </a-tag>
-      <span v-if="!archiveTags.length">当前没有可见标签</span>
     </a-space>
-    <a-space wrap style="margin-bottom: 12px">
-      <a-select
-        v-model:value="selectedTagId"
-        :options="tagOptions"
-        placeholder="选择可见标签"
-        style="width: 220px"
-        allow-clear
-      />
-      <a-select v-model:value="tagLayer" :options="layerOptions" style="width: 140px" />
-      <a-button type="primary" :loading="tagging" @click="applyTag">打标</a-button>
-    </a-space>
-    <a-space wrap style="margin-bottom: 12px">
-      <a-input v-model:value="newTagName" placeholder="新建标签" style="width: 220px" />
-      <a-button :loading="creatingTag" @click="createAndMaybeApply">创建标签</a-button>
-    </a-space>
-    <div v-for="tag in grantableTags" :key="tag.id" class="tag-grant">
-      <span>{{ tag.name }} 授权：</span>
-      <a-select :value="grantType[tag.id] || 'user'" :options="subjectTypeOptions" style="width: 120px" @update:value="grantType[tag.id] = $event" />
-      <a-input v-model:value="grantSubjectId[tag.id]" placeholder="对象 ID" style="width: 140px" />
-      <a-button size="small" :loading="grantingId === tag.id" @click="grant(tag)">授权</a-button>
-    </div>
+    <span v-else-if="!compact">当前没有可见标签</span>
+    <template v-if="showEditor">
+      <a-space wrap style="margin-bottom: 12px">
+        <a-select
+          v-model:value="selectedTagId"
+          :options="tagOptions"
+          placeholder="选择可见标签"
+          style="width: 220px"
+          allow-clear
+        />
+        <a-select v-model:value="tagLayer" :options="layerOptions" style="width: 140px" />
+        <a-button type="primary" :loading="tagging" @click="applyTag">打标</a-button>
+      </a-space>
+      <a-space wrap style="margin-bottom: 12px">
+        <a-input v-model:value="newTagName" placeholder="新建标签" style="width: 220px" />
+        <a-button :loading="creatingTag" @click="createAndMaybeApply">创建标签</a-button>
+      </a-space>
+      <div v-for="tag in grantableTags" :key="tag.id" class="tag-grant">
+        <span>{{ tag.name }} 授权：</span>
+        <a-select :value="grantType[tag.id] || 'user'" :options="subjectTypeOptions" style="width: 120px" @update:value="grantType[tag.id] = $event" />
+        <a-input v-model:value="grantSubjectId[tag.id]" placeholder="对象 ID" style="width: 140px" />
+        <a-button size="small" :loading="grantingId === tag.id" @click="grant(tag)">授权</a-button>
+      </div>
+    </template>
   </section>
 </template>
 <script setup lang="ts">
@@ -51,9 +56,12 @@ const props = defineProps<{
   archiveTags: ArchiveTag[]
   availableTags: ArchiveTag[]
   currentUser: CurrentUser | null
+  compact?: boolean
 }>()
 const emit = defineEmits<{ changed: []; error: [message: string] }>()
 
+const managing = ref(false)
+const showEditor = computed(() => !props.compact || managing.value)
 const selectedTagId = ref<string | undefined>()
 const tagLayer = ref<Layer>('public')
 const newTagName = ref('')

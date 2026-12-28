@@ -12,8 +12,22 @@
     <template v-if="canExtract">
     <section class="home-panel" style="margin-bottom: 16px">
     <h2>抽取审核</h2>
-    <p>未达到自动入库条件的抽取结果在此确认。通过后写入对应层，驳回需填写原因。审核辅助只给出建议，不会代替人工审核。</p>
-    <a-table :columns="columns" :data-source="reviews" :loading="loading" :pagination="false" row-key="id" size="small">
+    <p>未达到自动入库条件的抽取结果在此确认。通过后写入对应层，驳回原因可以不填。审核辅助只给出建议，不会代替人工审核。</p>
+    <div class="review-batch">
+      <a-button :disabled="!selectedExtractIds.length" :loading="batching" @click="approveSelectedExtract">通过所选</a-button>
+      <a-input v-model:value="extractRejectReason" placeholder="批量驳回原因（可选）" style="width: 200px" />
+      <a-button danger :disabled="!selectedExtractIds.length" :loading="batching" @click="rejectSelectedExtract">驳回所选</a-button>
+      <a-button type="primary" :disabled="!approvableExtract.length" :loading="batching" @click="approveAllExtract">一键通过全部</a-button>
+    </div>
+    <a-table
+      :columns="columns"
+      :data-source="reviews"
+      :loading="loading"
+      :pagination="false"
+      :row-selection="extractRowSelection"
+      row-key="id"
+      size="small"
+    >
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'type'">
           {{ reviewTypeLabel(record.type) }}
@@ -59,7 +73,7 @@
             </a-space>
             <a-space>
               <a-button size="small" type="primary" :loading="actingId === record.id" @click="approve(record)">通过</a-button>
-              <a-input v-model:value="rejectReason[record.id]" placeholder="驳回原因" style="width: 160px" />
+              <a-input v-model:value="rejectReason[record.id]" placeholder="驳回原因（可选）" style="width: 160px" />
               <a-button size="small" danger :loading="actingId === record.id" @click="reject(record.id)">驳回</a-button>
             </a-space>
           </a-space>
@@ -78,10 +92,21 @@
     <section class="home-panel">
     <h2>打标审核</h2>
     <p>未达到自动打标阈值的结果在此确认。审核辅助同样只返回建议。</p>
-    <a-space v-if="canRun" style="margin-bottom: 12px">
-      <a-button :loading="runningTagging" @click="runTagging">立即打标</a-button>
-    </a-space>
-    <a-table :columns="tagColumns" :data-source="tagReviews" :loading="loading" :pagination="false" row-key="id" size="small">
+    <div class="review-batch">
+      <a-button v-if="canRun" :loading="runningTagging" @click="runTagging">立即打标</a-button>
+      <a-button :disabled="!selectedTagIds.length" :loading="batching" @click="approveSelectedTags">通过所选</a-button>
+      <a-button danger :disabled="!selectedTagIds.length" :loading="batching" @click="rejectSelectedTags">驳回所选</a-button>
+      <a-button type="primary" :disabled="!tagReviews.length" :loading="batching" @click="approveAllTags">一键通过全部</a-button>
+    </div>
+    <a-table
+      :columns="tagColumns"
+      :data-source="tagReviews"
+      :loading="loading"
+      :pagination="false"
+      :row-selection="tagRowSelection"
+      row-key="id"
+      size="small"
+    >
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'assist'">
           <div v-if="assistById[record.id]" class="assist-box">
@@ -102,7 +127,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import GovernanceNav from '../components/GovernanceNav.vue'
 import {
@@ -135,8 +160,12 @@ const loading = ref(false)
 const actingId = ref('')
 const assistingId = ref('')
 const runningTagging = ref(false)
+const batching = ref(false)
 const error = ref('')
 const success = ref('')
+const extractRejectReason = ref('')
+const selectedExtractIds = ref<string[]>([])
+const selectedTagIds = ref<string[]>([])
 const rejectReason = reactive<Record<string, string>>({})
 const confirmedIris = reactive<Record<string, Record<string, string>>>({})
 const assistById = reactive<Record<string, ReviewAssistSuggestion>>({})
@@ -167,8 +196,42 @@ const tagColumns = [
   { title: '操作', key: 'actions' }
 ]
 
+const extractRowSelection = computed(() => ({
+  selectedRowKeys: selectedExtractIds.value,
+  onChange: (keys: (string | number)[]) => {
+    selectedExtractIds.value = keys.map(String)
+  }
+}))
+
+const tagRowSelection = computed(() => ({
+  selectedRowKeys: selectedTagIds.value,
+  onChange: (keys: (string | number)[]) => {
+    selectedTagIds.value = keys.map(String)
+  }
+}))
+
+const approvableExtract = computed(() => orderedExtract(reviews.value.filter((item) => !isManualEntry(item))))
+
 function formatCandidate(record: ExtractReview) {
   return JSON.stringify(record.candidate ?? {}, null, 2)
+}
+
+function isManualEntry(record: ExtractReview) {
+  return record.candidate?.manualEntry === true
+}
+
+function extractPriority(record: ExtractReview) {
+  if (record.type === 'PersonRelation') {
+    return 1
+  }
+  if (record.type === 'Communication') {
+    return 2
+  }
+  return 0
+}
+
+function orderedExtract(items: ExtractReview[]) {
+  return [...items].sort((left, right) => extractPriority(left) - extractPriority(right))
 }
 
 function reviewTypeLabel(type: string) {
@@ -246,6 +309,81 @@ function confirmedBody(record: ExtractReview): Record<string, string> | undefine
   return undefined
 }
 
+function approveSelectedExtract() {
+  const selected = new Set(selectedExtractIds.value)
+  return approveExtractMany(approvableExtract.value.filter((item) => selected.has(item.id)))
+}
+
+function approveAllExtract() {
+  return approveExtractMany(approvableExtract.value)
+}
+
+async function approveExtractMany(items: ExtractReview[]) {
+  if (!items.length) {
+    error.value = '没有可批量通过的抽取审核'
+    return
+  }
+  batching.value = true
+  error.value = ''
+  success.value = ''
+  const failures: string[] = []
+  let passed = 0
+  try {
+    for (const record of items) {
+      try {
+        await approveExtractReview(record.id, confirmedBody(record))
+        passed += 1
+      } catch (ex) {
+        failures.push(ex instanceof Error ? ex.message : '通过失败')
+      }
+    }
+    const skipped = reviews.value.filter((item) => isManualEntry(item)).length
+    success.value = skipped > 0
+      ? `已通过 ${passed} 项，跳过需手工录入 ${skipped} 项`
+      : `已通过 ${passed} 项`
+    if (failures.length) {
+      error.value = `未通过 ${failures.length} 项：${failures.slice(0, 3).join('；')}`
+    }
+    selectedExtractIds.value = []
+    await load()
+  } finally {
+    batching.value = false
+  }
+}
+
+async function rejectSelectedExtract() {
+  const reason = extractRejectReason.value.trim()
+  const selected = reviews.value.filter((item) => selectedExtractIds.value.includes(item.id))
+  if (!selected.length) {
+    error.value = '请先选择要驳回的抽取审核'
+    return
+  }
+  batching.value = true
+  error.value = ''
+  success.value = ''
+  const failures: string[] = []
+  let rejected = 0
+  try {
+    for (const record of selected) {
+      try {
+        await rejectExtractReview(record.id, reason)
+        rejected += 1
+      } catch (ex) {
+        failures.push(ex instanceof Error ? ex.message : '驳回失败')
+      }
+    }
+    success.value = `已驳回 ${rejected} 项`
+    if (failures.length) {
+      error.value = `未驳回 ${failures.length} 项：${failures.slice(0, 3).join('；')}`
+    }
+    extractRejectReason.value = ''
+    selectedExtractIds.value = []
+    await load()
+  } finally {
+    batching.value = false
+  }
+}
+
 async function approve(record: ExtractReview) {
   actingId.value = record.id
   error.value = ''
@@ -263,10 +401,6 @@ async function approve(record: ExtractReview) {
 
 async function reject(id: string) {
   const reason = (rejectReason[id] || '').trim()
-  if (!reason) {
-    error.value = '驳回必须填写原因'
-    return
-  }
   actingId.value = id
   error.value = ''
   success.value = ''
@@ -278,6 +412,75 @@ async function reject(id: string) {
     handleError(ex)
   } finally {
     actingId.value = ''
+  }
+}
+
+function approveSelectedTags() {
+  return approveTagMany(tagReviews.value.filter((item) => selectedTagIds.value.includes(item.id)))
+}
+
+function approveAllTags() {
+  return approveTagMany(tagReviews.value)
+}
+
+async function approveTagMany(items: TagReview[]) {
+  if (!items.length) {
+    error.value = '没有可批量通过的打标审核'
+    return
+  }
+  batching.value = true
+  error.value = ''
+  success.value = ''
+  const failures: string[] = []
+  let passed = 0
+  try {
+    for (const record of items) {
+      try {
+        await approveTagReview(record.id)
+        passed += 1
+      } catch (ex) {
+        failures.push(ex instanceof Error ? ex.message : '通过失败')
+      }
+    }
+    success.value = `已通过打标 ${passed} 项`
+    if (failures.length) {
+      error.value = `未通过 ${failures.length} 项：${failures.slice(0, 3).join('；')}`
+    }
+    selectedTagIds.value = []
+    await load()
+  } finally {
+    batching.value = false
+  }
+}
+
+async function rejectSelectedTags() {
+  const selected = tagReviews.value.filter((item) => selectedTagIds.value.includes(item.id))
+  if (!selected.length) {
+    error.value = '请先选择要驳回的打标审核'
+    return
+  }
+  batching.value = true
+  error.value = ''
+  success.value = ''
+  const failures: string[] = []
+  let rejected = 0
+  try {
+    for (const record of selected) {
+      try {
+        await rejectTagReview(record.id)
+        rejected += 1
+      } catch (ex) {
+        failures.push(ex instanceof Error ? ex.message : '驳回失败')
+      }
+    }
+    success.value = `已驳回打标 ${rejected} 项`
+    if (failures.length) {
+      error.value = `未驳回 ${failures.length} 项：${failures.slice(0, 3).join('；')}`
+    }
+    selectedTagIds.value = []
+    await load()
+  } finally {
+    batching.value = false
   }
 }
 
@@ -346,5 +549,12 @@ onMounted(load)
 .assist-box {
   margin-bottom: 8px;
   font-size: 12px;
+}
+.review-batch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
 }
 </style>

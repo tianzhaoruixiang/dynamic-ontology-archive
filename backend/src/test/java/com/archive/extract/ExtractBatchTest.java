@@ -56,6 +56,24 @@ class ExtractBatchTest {
         assertEquals(2, progress.total());
         assertEquals(1, progress.failed());
         assertTrue(progress.success() + progress.pendingReview() >= 1);
+        assertTrue(progress.error() != null && progress.error().contains("bad item"), String.valueOf(progress.error()));
+        assertTrue(extract.listBatches(zhangsan).get(0).error().contains("bad item"));
+    }
+
+    @Test
+    void failedBatchProgressIncludesMissingModelError() {
+        ExtractService extract = ExtractService.open(hybrid.ontology, hybrid.archives, request -> {
+            throw new ExtractExpertException("未配置大模型");
+        }, hybrid.store);
+        String batchId = extract.submitBatch(List.of(item("resume")), "private", zhangsan);
+        extract.await(batchId);
+        BatchProgress progress = extract.progress(batchId);
+        assertEquals(1, progress.failed());
+        assertTrue(progress.error() != null && progress.error().contains("未配置大模型"), String.valueOf(progress.error()));
+        assertTrue(extract.listBatches(zhangsan).stream()
+            .anyMatch(task -> batchId.equals(task.batchId())
+                && task.error() != null
+                && task.error().contains("未配置大模型")));
     }
 
     @Test

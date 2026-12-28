@@ -59,6 +59,21 @@ public class PlatformClient {
         );
     }
 
+    public Map<?, ?> getAllDepartmentsAndUsers(String userId, String loginName) {
+        Map<?, ?> body = postForMap(
+            "/CloudUserManagement/rest/UserManageRestService/getAllDepartmentsAndUsers",
+            userId,
+            loginName,
+            Map.of(),
+            false
+        );
+        int code = readCode(body, false);
+        if (code != 0) {
+            throw new IllegalStateException("getAllDepartmentsAndUsers failed");
+        }
+        return readDataMap(body, false);
+    }
+
     public boolean hasPermission(CurrentUser user, String permission) {
         if (user == null || permission == null) {
             return false;

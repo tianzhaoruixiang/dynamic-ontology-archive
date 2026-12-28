@@ -28,19 +28,19 @@ export function personCardFields(
 ): CardField[] {
   const fields: CardField[] = []
   const gender = formatRecordValue(record, PERSON_GENDER_IRI, schema, options)
-  if (gender) {
+  if (isDisplayable(gender)) {
     fields.push({ key: PERSON_GENDER_IRI, label: '性别', value: gender })
   }
   const age = ageFromBirthDate(record.publicValues?.[PERSON_BIRTH_DATE_IRI], today)
-  if (age) {
+  if (isDisplayable(age)) {
     fields.push({ key: 'age', label: '年龄', value: age })
   }
   const nationality = formatRecordValue(record, PERSON_NATIONALITY_IRI, schema, options)
-  if (nationality) {
+  if (isDisplayable(nationality)) {
     fields.push({ key: PERSON_NATIONALITY_IRI, label: '国籍', value: nationality })
   }
   const identifier = formatRecordValue(record, PERSON_IDENTIFIER_IRI, schema, options)
-  if (identifier) {
+  if (isDisplayable(identifier)) {
     fields.push({ key: PERSON_IDENTIFIER_IRI, label: '证件号码', value: identifier })
   }
 
@@ -52,7 +52,7 @@ export function personCardFields(
 
   for (const prop of extras) {
     const value = formatRecordValue(record, prop.iri, schema, options)
-    if (value) {
+    if (isDisplayable(value)) {
       fields.push({ key: prop.iri, label: prop.label, value })
     }
   }
@@ -111,7 +111,12 @@ function toField(
   options: Record<string, SchemaOption[]>
 ): CardField | null {
   const value = formatRecordValue(record, prop.iri, schema, options)
-  return value ? { key: prop.iri, label: prop.label, value } : null
+  return isDisplayable(value) ? { key: prop.iri, label: prop.label, value } : null
+}
+
+function isDisplayable(value: string) {
+  const text = value.trim()
+  return Boolean(text) && text !== '未知' && text !== '__unknown__'
 }
 
 function formatRecordValue(

@@ -9,7 +9,7 @@ public class QianxunProperties {
     private String tagProfile = "tag-expert";
     private String ontologyProfile = "ontology-expert";
     private String reviewProfile = "review-expert";
-    private int timeoutMs = 60000;
+    private int timeoutMs = 90000;
     private double autoIngestThreshold = 0.90;
 
     public String getBaseUrl() {

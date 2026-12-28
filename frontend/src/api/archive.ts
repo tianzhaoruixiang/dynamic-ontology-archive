@@ -46,6 +46,7 @@ export type ArchiveListItem = {
   iri: string
   type: string
   publicValues: Record<string, unknown>
+  visibleValues?: Record<string, unknown>
   displayName?: string
 }
 
@@ -472,6 +473,14 @@ export type BatchProgress = {
   success: number
   failed: number
   pendingReview: number
+  error?: string | null
+}
+
+export type BatchTask = BatchProgress & {
+  layer?: string
+  kind?: string
+  filename?: string | null
+  createdAt?: string | null
 }
 
 export type ExtractReview = {
@@ -562,6 +571,10 @@ async function submitExtractUpload(
 
 export function fetchExtractBatch(batchId: string): Promise<BatchProgress> {
   return request<BatchProgress>(`/api/extract/batches/${encodeURIComponent(batchId)}`)
+}
+
+export function listExtractBatches(): Promise<BatchTask[]> {
+  return request<BatchTask[]>('/api/extract/batches')
 }
 
 export function retryExtractBatch(batchId: string): Promise<{ batchId: string }> {

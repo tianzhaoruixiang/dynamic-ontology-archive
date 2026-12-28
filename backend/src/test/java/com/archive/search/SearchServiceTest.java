@@ -106,6 +106,8 @@ class SearchServiceTest {
         assertEquals(1, adminPage.total());
         assertEquals("王五", adminPage.items().get(0).displayName());
         assertFalse(adminPage.items().get(0).publicValues().containsKey("https://schema.org/email"));
+        assertEquals("wangwu-extract@example.com", owner.items().get(0).visibleValues().get("https://schema.org/email"));
+        assertEquals("wangwu-extract@example.com", adminPage.items().get(0).visibleValues().get("https://schema.org/email"));
     }
 
     @Test
@@ -122,6 +124,12 @@ class SearchServiceTest {
         assertEquals(iri, owner.items().get(0).iri());
         assertFalse(owner.items().get(0).publicValues().containsKey("https://schema.org/telephone"));
         assertEquals("张三档案", owner.items().get(0).publicValues().get("https://schema.org/name"));
+        assertEquals("13800000009", owner.items().get(0).visibleValues().get("https://schema.org/telephone"));
+        assertEquals("张三档案", owner.items().get(0).visibleValues().get("https://schema.org/name"));
+
+        SearchPage stranger = search.search("Person", "张三档案", null, 1, 20, lisiUser);
+        assertEquals(1, stranger.total());
+        assertFalse(stranger.items().get(0).visibleValues().containsKey("https://schema.org/telephone"));
     }
 
     @Test

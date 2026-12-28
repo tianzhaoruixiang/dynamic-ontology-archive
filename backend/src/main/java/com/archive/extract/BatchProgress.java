@@ -6,6 +6,7 @@ public record BatchProgress(
     int total,
     int success,
     int failed,
-    int pendingReview
+    int pendingReview,
+    String error
 ) {
 }

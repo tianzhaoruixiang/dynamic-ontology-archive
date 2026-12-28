@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class LlmProperties {
     private String baseUrl = "https://api.deepseek.com";
     private String apiKey = "";
-    private String model = "deepseek-chat";
+    private String model = "deepseek-flash";
     private int timeoutMs = 60000;
 
     public boolean configured() {

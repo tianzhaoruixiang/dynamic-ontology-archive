@@ -47,7 +47,7 @@ archive:
   llm:
     base-url: ${ARCHIVE_LLM_BASE_URL:https://api.deepseek.com}
     api-key: ${ARCHIVE_LLM_API_KEY:}
-    model: ${ARCHIVE_LLM_MODEL:deepseek-chat}
+    model: ${ARCHIVE_LLM_MODEL:deepseek-flash}
     timeout-ms: ${ARCHIVE_LLM_TIMEOUT_MS:60000}
   qianxun:
     base-url: ${ARCHIVE_QIANXUN_BASE_URL:http://127.0.0.1:18080}
@@ -55,5 +55,5 @@ archive:
     tag-profile: tag-expert
     ontology-profile: ontology-expert
     review-profile: review-expert
-    timeout-ms: ${ARCHIVE_QIANXUN_TIMEOUT_MS:60000}
+    timeout-ms: ${ARCHIVE_QIANXUN_TIMEOUT_MS:90000}
     auto-ingest-threshold: 0.90

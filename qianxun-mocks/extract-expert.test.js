@@ -7,7 +7,7 @@ const { readLlmConfig } = require('./lib/llm-config')
 test('readLlmConfig uses DeepSeek defaults and treats blank key as unconfigured', () => {
   const config = readLlmConfig({})
   assert.equal(config.baseUrl, 'https://api.deepseek.com')
-  assert.equal(config.model, 'deepseek-chat')
+  assert.equal(config.model, 'deepseek-flash')
   assert.equal(config.apiKey, '')
   assert.equal(config.timeoutMs, 60000)
   assert.equal(config.maxTokens, 16384)
@@ -17,7 +17,7 @@ test('readLlmConfig uses DeepSeek defaults and treats blank key as unconfigured'
 test('readLlmConfig reads ARCHIVE_LLM overrides', () => {
   const config = readLlmConfig({
     ARCHIVE_LLM_BASE_URL: 'http://127.0.0.1:18081/',
-    ARCHIVE_LLM_MODEL: 'deepseek-chat',
+    ARCHIVE_LLM_MODEL: 'deepseek-flash',
     ARCHIVE_LLM_API_KEY: 'test-key',
     ARCHIVE_LLM_TIMEOUT_MS: '15000'
   })
@@ -136,7 +136,7 @@ test('extractWithLlm fails when api key is missing', async () => {
     () => extractWithLlm({
       prompt: JSON.stringify({ records: [{ text: '林启年' }] }),
       files: new Map(),
-      config: { configured: false, apiKey: '', model: 'deepseek-chat', baseUrl: 'http://127.0.0.1:9', timeoutMs: 1000 }
+      config: { configured: false, apiKey: '', model: 'deepseek-flash', baseUrl: 'http://127.0.0.1:9', timeoutMs: 1000 }
     }),
     /未配置大模型/
   )
@@ -201,7 +201,7 @@ test('extractWithLlm sends ontology lists and source text to DeepSeek', async ()
       config: {
         configured: true,
         apiKey: 'test-key',
-        model: 'deepseek-chat',
+        model: 'deepseek-flash',
         baseUrl: fake.url,
         timeoutMs: 5000
       }
@@ -210,7 +210,9 @@ test('extractWithLlm sends ontology lists and source text to DeepSeek', async ()
     assert.equal(parsed.persons[0].properties[0].value, '林启年')
     assert.equal(parsed.personRelations[0].type, 'family')
     assert.equal(parsed.communications[0].channel, 'call')
-    assert.match(received, /deepseek-chat/)
+    assert.match(received, /deepseek-flash/)
+    const sent = JSON.parse(received)
+    assert.deepEqual(sent.thinking, { type: 'disabled' })
     assert.match(received, /林启年/)
     assert.match(received, /https:\/\/schema.org\/name/)
     assert.match(received, /family/)
@@ -222,6 +224,8 @@ test('extractWithLlm sends ontology lists and source text to DeepSeek', async ()
     assert.match(received, /同名不同人/)
     assert.match(received, /结构化记录/)
     assert.match(received, /recordFields/)
+    assert.match(received, /workExperience/)
+    assert.match(received, /educationExperience/)
     assert.match(received, /"max_tokens":16384/)
     assert.match(received, /紧凑 JSON/)
     assert.doesNotMatch(JSON.stringify(parsed.persons), /个人简历/)
@@ -243,7 +247,7 @@ test('extractWithLlm fails when model returns non-json', async () => {
         config: {
           configured: true,
           apiKey: 'test-key',
-          model: 'deepseek-chat',
+          model: 'deepseek-flash',
           baseUrl: fake.url,
           timeoutMs: 5000
         }
@@ -320,4 +324,113 @@ test('runtime server no longer contains regex extract helpers', () => {
   assert.equal(source.includes('personNameFrom'), false)
   assert.equal(source.includes('extractFromPrompt'), false)
   assert.equal(source.includes('extractWithLlm'), true)
+})
+
+test('extractWithLlm fails when model times out', async () => {
+  const fake = await startFakeLlm((_req, _body, res) => {
+    setTimeout(() => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(completion('{"persons":[],"organizations":[]}'))
+    }, 400)
+  })
+  try {
+    await assert.rejects(
+      () => extractWithLlm({
+        prompt: JSON.stringify({ records: [{ text: '林启年 lin@example.com' }] }),
+        files: new Map(),
+        config: {
+          configured: true,
+          apiKey: 'test-key',
+          model: 'deepseek-flash',
+          baseUrl: fake.url,
+          timeoutMs: 50
+        }
+      }),
+      /大模型抽取超时/
+    )
+  } finally {
+    await fake.close()
+  }
+})
+
+test('extractWithLlm fails when model returns empty content', async () => {
+  const fake = await startFakeLlm((_req, _body, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(completion(''))
+  })
+  try {
+    await assert.rejects(
+      () => extractWithLlm({
+        prompt: JSON.stringify({ records: [{ text: '林启年 lin@example.com' }] }),
+        files: new Map(),
+        config: {
+          configured: true,
+          apiKey: 'test-key',
+          model: 'deepseek-flash',
+          baseUrl: fake.url,
+          timeoutMs: 5000
+        }
+      }),
+      /大模型返回空内容/
+    )
+  } finally {
+    await fake.close()
+  }
+})
+
+test('extractWithLlm fails when fake LLM returns HTTP error', async () => {
+  const fake = await startFakeLlm((_req, _body, res) => {
+    res.writeHead(503, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: 'upstream unavailable' }))
+  })
+  try {
+    await assert.rejects(
+      () => extractWithLlm({
+        prompt: JSON.stringify({ records: [{ text: '林启年 lin@example.com' }] }),
+        files: new Map(),
+        config: {
+          configured: true,
+          apiKey: 'test-key',
+          model: 'deepseek-flash',
+          baseUrl: fake.url,
+          timeoutMs: 5000
+        }
+      }),
+      /大模型抽取失败: HTTP 503/
+    )
+  } finally {
+    await fake.close()
+  }
+})
+
+test('extract-expert HTTP path without api key returns 未配置大模型', async () => {
+  const previousKey = process.env.ARCHIVE_LLM_API_KEY
+  delete process.env.ARCHIVE_LLM_API_KEY
+  const { createApp } = require('./server')
+  const app = createApp()
+  const server = await new Promise((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening))
+  })
+  try {
+    const { port } = server.address()
+    const response = await fetch(`http://127.0.0.1:${port}/QianXunService/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', userId: '2' },
+      body: JSON.stringify({
+        model: 'extract-expert',
+        stream: false,
+        messages: [{ role: 'user', content: JSON.stringify({ records: [{ text: '林启年' }] }) }]
+      })
+    })
+    const body = await response.json()
+    assert.equal(response.ok, false)
+    assert.match(String(body.error || ''), /未配置大模型/)
+  } finally {
+    await new Promise((done) => server.close(done))
+    if (previousKey == null) {
+      delete process.env.ARCHIVE_LLM_API_KEY
+    } else {
+      process.env.ARCHIVE_LLM_API_KEY = previousKey
+    }
+  }
 })

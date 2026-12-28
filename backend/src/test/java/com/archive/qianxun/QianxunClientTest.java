@@ -10,8 +10,11 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.archive.extract.ExtractExpertException;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class QianxunClientTest {
@@ -85,5 +88,28 @@ class QianxunClientTest {
         assertEquals("file-1", fileId);
         assertEquals("2", lastUserId.get());
         assertEquals("/QianXunService/data/files/upload", lastPath.get());
+    }
+
+    @Test
+    void chatSurfacesMockMissingApiKeyError() throws IOException {
+        server.stop(0);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/QianXunService/v1/chat/completions", exchange -> {
+            byte[] body = "{\"error\":\"未配置大模型\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
+            exchange.sendResponseHeaders(500, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+
+        QianxunProperties properties = new QianxunProperties();
+        properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        QianxunClient client = new QianxunClient(properties);
+        ExtractExpertException error = assertThrows(
+            ExtractExpertException.class,
+            () -> client.chat(2, "extract-expert", "extract")
+        );
+        assertTrue(error.getMessage().contains("未配置大模型"), error.getMessage());
     }
 }

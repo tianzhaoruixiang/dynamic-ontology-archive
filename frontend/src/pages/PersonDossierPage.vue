@@ -25,12 +25,12 @@
           <div class="dossier-facts">
             <div v-for="fact in sideFacts" :key="fact.label" :class="{ private: fact.isPrivate }">
               <span>{{ fact.label }}</span>
-              <strong>{{ fact.value || '-' }}<em v-if="fact.isPrivate" class="private-mark">私有补充</em></strong>
+              <strong>{{ fact.value }}<em v-if="fact.isPrivate" class="private-mark">私有补充</em></strong>
             </div>
           </div>
           <a-button v-if="hasEditable(sideProperties(schema))" size="small" :disabled="writing" @click="editing = { kind: 'fields', key: 'side', title: '编辑身份信息', properties: sideProperties(schema) }">编辑身份信息</a-button>
           <FieldEditor v-if="editing?.kind === 'fields' && editing.key === 'side'" :title="editing.title" :properties="editing.properties" :archive="archive" :options="options" :can-write-public="canWrite" :disabled="removing" @busy="editorBusy = $event" @saved="onSaved" @close="editing = null" />
-          <TagPanel :iri="archive.iri" :archive-tags="archiveTags" :available-tags="availableTags" :current-user="currentUser" @changed="load" @error="error = $event" />
+          <TagPanel compact :iri="archive.iri" :archive-tags="archiveTags" :available-tags="availableTags" :current-user="currentUser" @changed="load" @error="error = $event" />
         </aside>
         <main class="dossier-main">
           <DossierSection v-for="section in shownSections" :key="section.key" :section-key="section.key" :title="section.title" :empty="isEmpty(section)">
@@ -145,6 +145,7 @@ const sideFacts = computed(() => {
     .map(([label, iris]) => ({ label, iris: iris.filter((iri) => shown.has(iri)) }))
     .filter((row) => row.iris.length > 0)
     .map((row) => fact(row.label, row.iris))
+    .filter((row) => row.value)
 })
 
 function first(iri: string) {
