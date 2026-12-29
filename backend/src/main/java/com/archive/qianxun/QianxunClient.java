@@ -21,12 +21,23 @@ import java.util.Map;
 
 public class QianxunClient {
     private final RestClient rest;
+    private final LocalQianxunService local;
     private final ObjectMapper mapper;
     private final QianxunProperties properties;
 
     public QianxunClient(QianxunProperties properties) {
+        this(properties, new LlmProperties());
+    }
+
+    public QianxunClient(QianxunProperties properties, LlmProperties llmProperties) {
         this.properties = properties;
         this.mapper = new ObjectMapper();
+        if (properties.localMode()) {
+            this.local = new LocalQianxunService(llmProperties);
+            this.rest = null;
+            return;
+        }
+        this.local = null;
         Duration timeout = Duration.ofMillis(Math.max(properties.getTimeoutMs(), 1));
         HttpClient httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
@@ -38,6 +49,9 @@ public class QianxunClient {
     }
 
     public List<String> listModels(long userId) {
+        if (local != null) {
+            return local.listModels();
+        }
         try {
             String body = rest.get()
                 .uri("/QianXunService/v1/models")
@@ -65,6 +79,9 @@ public class QianxunClient {
     }
 
     public String upload(long userId, String filename, byte[] content) {
+        if (local != null) {
+            return local.upload(userId, filename, content);
+        }
         try {
             MultiValueMap<String, Object> parts = new LinkedMultiValueMap<>();
             ByteArrayResource resource = new ByteArrayResource(content == null ? new byte[0] : content) {
@@ -101,6 +118,9 @@ public class QianxunClient {
     public String chat(long userId, String model, String prompt) {
         if (model == null || model.isBlank()) {
             throw new ExtractExpertException("Qianxun expert profile is not configured");
+        }
+        if (local != null) {
+            return local.chat(userId, model, prompt);
         }
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
@@ -165,7 +185,7 @@ public class QianxunClient {
 
     private static String trimSlash(String baseUrl) {
         if (baseUrl == null || baseUrl.isBlank()) {
-            return "http://127.0.0.1:18080";
+            throw new ExtractExpertException("Qianxun base url is not configured");
         }
         return baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     }

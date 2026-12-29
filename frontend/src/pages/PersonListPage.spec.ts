@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { binaryEnvelope, parseRequest, requestJsonArg } from '../test-helpers'
 import PersonListPage from './PersonListPage.vue'
 
 function stubRouter() {
@@ -93,7 +94,7 @@ test('person list filters by facet, switches card tabs, and keeps create export 
     if (url.includes('/api/tags')) {
       return json([{ id: 'tag-1', name: '人员类别', ownerUserId: 1 }])
     }
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
@@ -155,8 +156,11 @@ test('person list filters by facet, switches card tabs, and keeps create export 
   expect(gender).toBeTruthy()
   await gender!.trigger('click')
   await flushPromises()
-  const searchCalls = fetchMock.mock.calls.map((call) => String(call[0])).filter((url) => url.includes('/api/search') && url.includes('type=Person'))
-  expect(searchCalls.some((url) => url.includes('facetFilters') && decodeURIComponent(url).includes('"https://schema.org/gender":["男"]'))).toBe(true)
+  const searchCalls = fetchMock.mock.calls
+    .filter((call) => String(call[0]).includes('/api/search') && requestJsonArg(call[1]).type === 'Person')
+  expect(searchCalls.some((call) => (
+    requestJsonArg(call[1]).facetFilters?.['https://schema.org/gender']?.includes('男')
+  ))).toBe(true)
 
   const beforeTab = fetchMock.mock.calls.length
   const comms = wrapper.findAll('button').find((button) => button.text().includes('通信码址'))
@@ -168,7 +172,7 @@ test('person list filters by facet, switches card tabs, and keeps create export 
 })
 
 test('person list loads tags and organizations, and does not offer image search', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/tags')) {
       return json([{ id: 'tag-1', name: '重点关注', ownerUserId: 1 }])
@@ -180,7 +184,7 @@ test('person list loads tags and organizations, and does not offer image search'
         ]
       })
     }
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({
         items: [{
           iri: 'https://archive.local/id/org/1',
@@ -219,12 +223,12 @@ test('person list loads tags and organizations, and does not offer image search'
 })
 
 test('person list collapse keeps selected filters, and clear resets facets and tags', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/tags')) {
       return json([{ id: 'tag-1', name: '重点关注', ownerUserId: 1 }])
     }
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
@@ -255,22 +259,21 @@ test('person list collapse keeps selected filters, and clear resets facets and t
   await flushPromises()
 
   const lastPersonSearch = fetchMock.mock.calls
-    .map((call) => String(call[0]))
-    .filter((url) => url.includes('/api/search') && url.includes('type=Person'))
+    .filter((call) => String(call[0]).includes('/api/search') && requestJsonArg(call[1]).type === 'Person')
     .at(-1)
   expect(lastPersonSearch).toBeTruthy()
-  expect(lastPersonSearch).not.toContain('facetFilters')
-  expect(lastPersonSearch).not.toContain('tag=')
+  expect(requestJsonArg(lastPersonSearch![1]).facetFilters ?? {}).toEqual({})
+  expect(requestJsonArg(lastPersonSearch![1]).tag).toEqual([])
 })
 
 test('person list paginates from the result pager', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
-      const page = url.includes('page=2') ? 2 : 1
+      const page = requestJsonArg(init).page === 2 ? 2 : 1
       return json(personSearch({ total: 25, page, size: 20 }))
     }
     return json(url.includes('/api/tags') ? [] : {})
@@ -283,15 +286,14 @@ test('person list paginates from the result pager', async () => {
   await flushPromises()
 
   const searchCalls = fetchMock.mock.calls
-    .map((call) => String(call[0]))
-    .filter((url) => url.includes('/api/search') && url.includes('type=Person'))
-  expect(searchCalls.some((url) => url.includes('page=2'))).toBe(true)
+    .filter((call) => String(call[0]).includes('/api/search') && requestJsonArg(call[1]).type === 'Person')
+  expect(searchCalls.some((call) => requestJsonArg(call[1]).page === 2)).toBe(true)
 })
 
 test('person list redirects to login on 401', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes('/api/search') && url.includes('type=Person')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Person') {
       return new Response(JSON.stringify({ code: 401, message: '未登录或登录已失效' }), { status: 401 })
     }
     if (url.includes('/api/search')) {
@@ -305,9 +307,9 @@ test('person list redirects to login on 401', async () => {
 
 test('person list keeps the last successful result when a later search fails', async () => {
   let personSearches = 0
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
@@ -337,9 +339,9 @@ test('person list ignores a slower earlier search response', async () => {
   const slowSearch = new Promise<Response>((resolve) => {
     releaseSlow = resolve
   })
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
@@ -396,7 +398,7 @@ test('person list ignores a slower earlier search response', async () => {
 })
 
 test('person list resolves organization names from person ontology options', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/options')) {
       return json({
@@ -408,7 +410,7 @@ test('person list resolves organization names from person ontology options', asy
         ]
       })
     }
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
@@ -430,12 +432,12 @@ test('person list resolves organization names from person ontology options', asy
 })
 
 test('person list reveals governance navigation', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/me')) {
       return json({ userId: 1, loginName: 'admin', trueName: '管理员', roles: ['ADMIN'], permissions: ['*'] })
     }
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
@@ -456,7 +458,7 @@ test('person list reveals governance navigation', async () => {
 test('person list polls export job and downloads csv', async () => {
   const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
@@ -469,10 +471,7 @@ test('person list polls export job and downloads csv', async () => {
       return json({ jobId: 'job-1', status: 'completed', total: 0 })
     }
     if (url.includes('/api/exports/job-1/file')) {
-      return new Response('IRI,显示名\n', {
-        status: 200,
-        headers: { 'Content-Type': 'text/csv;charset=UTF-8' }
-      })
+      return binaryEnvelope('persons.csv', 'text/csv;charset=UTF-8', 'IRI,显示名\n')
     }
     return json(url.includes('/api/tags') ? [] : {})
   })
@@ -495,7 +494,9 @@ test('person list polls export job and downloads csv', async () => {
 
   const exportPost = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/exports') && call[1]?.method === 'POST')
   expect(exportPost).toBeTruthy()
-  expect(String(exportPost?.[1]?.body || '')).toContain('facetFilters')
+  expect(requestJsonArg(exportPost![1]).facetFilters).toEqual({ 'https://schema.org/gender': ['男'] })
+  const downloadCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/exports/job-1/file'))
+  expect(downloadCall?.[1]?.method).toBe('POST')
   expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/exports/job-1/file'))).toBe(true)
 })
 
@@ -525,13 +526,13 @@ test('person list creates a person from the schema form', async () => {
     if (url.includes('/api/ontology/options')) {
       return json({})
     }
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
       return json(personSearch({ items: [], total: 0 }))
     }
-    if (url.endsWith('/api/persons') && init?.method === 'POST') {
+    if (url.endsWith('/api/persons/create') && init?.method === 'POST') {
       return json({ iri: 'https://archive.local/id/person/new' })
     }
     return json(url.includes('/api/tags') ? [] : {})
@@ -559,15 +560,21 @@ test('person list creates a person from the schema form', async () => {
   ok!.click()
   await flushPromises()
 
-  expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/persons') && call[1]?.method === 'POST')).toBe(true)
+  const createCall = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/persons/create'))
+  expect(createCall?.[1]?.method).toBe('POST')
+  expect(parseRequest(createCall![1]).generalArgument).toEqual({
+    userId: 1,
+    loginName: 'admin',
+    userIp: '127.0.0.1'
+  })
   expect(router.currentRoute.value.path).toContain('/archives/')
   wrapper.unmount()
 })
 
 test('person list cards show visible private identity fields', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {
@@ -597,12 +604,12 @@ test('person list cards show visible private identity fields', async () => {
 })
 
 test('person list hides unknown facets and empty tag rows', async () => {
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/tags')) {
       return json([])
     }
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return json({ items: [], total: 0, page: 1, size: 100, facets: [] })
     }
     if (url.includes('/api/search')) {

@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -33,22 +32,25 @@ public class ExportController {
         return envelope(job);
     }
 
-    @GetMapping("/api/exports/sync")
+    @PostMapping("/api/exports/sync")
     @RequirePermission("archive:read")
     public Map<String, Object> syncRejected() {
         throw new IllegalArgumentException("同步导出已拒绝，请提交异步导出任务");
     }
 
-    @GetMapping("/api/exports/{jobId}")
+    @PostMapping("/api/exports/{jobId}")
     @RequirePermission("archive:read")
     public Map<String, Object> status(@PathVariable String jobId, HttpServletRequest request) {
         return envelope(exportService.get(jobId, currentUser(request)));
     }
 
-    @GetMapping("/api/exports/{jobId}/file")
+    @PostMapping("/api/exports/{jobId}/file")
     @RequirePermission("archive:read")
-    public ResponseEntity<byte[]> file(@PathVariable String jobId, HttpServletRequest request) {
+    public Object file(@PathVariable String jobId, HttpServletRequest request) {
         byte[] csv = exportService.file(jobId, currentUser(request));
+        if (ApiFilePayload.jsonRequest(request)) {
+            return ApiFilePayload.fileEnvelope(csv, "text/csv; charset=UTF-8", "archives.csv");
+        }
         return ResponseEntity.ok()
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"archives.csv\"")
             .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))

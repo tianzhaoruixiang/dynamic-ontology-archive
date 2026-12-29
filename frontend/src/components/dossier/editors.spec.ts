@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { DatePicker } from 'ant-design-vue'
 import type { UiProperty } from '../../api/archive'
+import { base64Of, parseRequest, settleFileRead } from '../../test-helpers'
 import SchemaForm from '../SchemaForm.vue'
 import FieldEditor from './FieldEditor.vue'
 import RecordEditor from './RecordEditor.vue'
@@ -32,11 +33,25 @@ const properties: UiProperty[] = [
 ]
 const archive = { iri: 'p1', type: 'Person', publicValues: { phone: '1' }, privateValues: {} }
 
-function stubWrites(data: unknown = archive, reply: (init?: RequestInit) => Response | Promise<Response> | undefined = () => undefined) {
-  const writes: { url: string; body: unknown }[] = []
+function isArchiveWrite(url: string): boolean {
+  return /\/api\/archives\/[^/]+\/(update|private)$/.test(url)
+}
+
+function isAttachmentUpload(url: string): boolean {
+  return /\/api\/archives\/[^/]+\/attachments$/.test(url)
+}
+
+function stubWrites(
+  data: unknown = archive,
+  reply: (init?: RequestInit, url?: string) => Response | Promise<Response> | undefined = () => undefined
+) {
+  const writes: { url: string; method?: string; body: unknown }[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
-    if (init?.method === 'PUT') writes.push({ url: String(input), body: JSON.parse(String(init.body)) })
-    return (await reply(init)) ?? new Response(JSON.stringify({ code: 0, data }), { status: 200 })
+    const url = String(input)
+    if (init?.method === 'POST' && isArchiveWrite(url)) {
+      writes.push({ url, method: init.method, body: parseRequest(init).jsonArg })
+    }
+    return (await reply(init, url)) ?? new Response(JSON.stringify({ code: 0, data }), { status: 200 })
   }))
   return writes
 }
@@ -57,7 +72,8 @@ test('record editor requires mandatory fields and writes the chosen layer', asyn
   await wrapper.find('[data-field="name"]').setValue('围棋')
   await wrapper.find('[data-test="save"]').trigger('click')
   await flushPromises()
-  expect(writes[0].url).toContain('/private')
+  expect(writes[0].method).toBe('POST')
+  expect(writes[0].url).toMatch(/\/api\/archives\/p1\/private$/)
   expect(writes[0].body).toEqual({ interest: [{ name: '围棋' }] })
   expect(wrapper.emitted('saved')).toHaveLength(1)
 })
@@ -90,7 +106,7 @@ test('editing a record keeps its layer and replaces only that record', async () 
 })
 
 test('failed record save keeps the editor and the entered values', async () => {
-  stubWrites(archive, (init) => (init?.method === 'PUT' ? failed('保存被拒绝') : undefined))
+  stubWrites(archive, (_init, url) => (url && isArchiveWrite(url) ? failed('保存被拒绝') : undefined))
   const wrapper = mount(RecordEditor, { props: { iri: 'p1', property: interest, canWritePublic: true } })
   await wrapper.find('[data-field="name"]').setValue('围棋')
   await wrapper.find('[data-test="save"]').trigger('click')
@@ -102,17 +118,30 @@ test('failed record save keeps the editor and the entered values', async () => {
 })
 
 test('uploaded attachment address is written into the record', async () => {
-  const writes = stubWrites(archive, (init) =>
-    init?.method === 'POST' ? new Response(JSON.stringify({ code: 0, data: { url: '/api/files/1' } })) : undefined)
+  let uploadBody: Record<string, unknown> | undefined
+  const writes = stubWrites(archive, (init, url) => {
+    if (url && isAttachmentUpload(url)) {
+      uploadBody = parseRequest(init).jsonArg
+      return new Response(JSON.stringify({ code: 0, data: { url: '/api/files/1' } }))
+    }
+    return undefined
+  })
   const wrapper = mount(RecordEditor, { props: { iri: 'p1', property: report, canWritePublic: true } })
   const input = wrapper.find('[data-item="fileUrl"] input[type="file"]')
   Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] })
   await input.trigger('change')
+  await settleFileRead()
   await flushPromises()
+  expect(uploadBody).toEqual({
+    fileName: 'a.pdf',
+    contentType: 'application/pdf',
+    contentBase64: base64Of('x')
+  })
   expect(wrapper.text()).toContain('附件已上传')
   await wrapper.find('[data-field="title"]').setValue('报告')
   await wrapper.find('[data-test="save"]').trigger('click')
   await flushPromises()
+  expect(writes[0].url).toMatch(/\/api\/archives\/p1\/update$/)
   expect(writes[0].body).toEqual({ report: [{ title: '报告', fileUrl: '/api/files/1' }] })
 })
 
@@ -232,7 +261,7 @@ function pending() {
 
 test('record editor is locked and reports busy while saving', async () => {
   const save = pending()
-  stubWrites(archive, (init) => (init?.method === 'PUT' ? save.response : undefined))
+  stubWrites(archive, (_init, url) => (url && isArchiveWrite(url) ? save.response : undefined))
   const wrapper = mount(RecordEditor, { props: { iri: 'p1', property: interest, canWritePublic: true } })
   const controls = () => [
     ...wrapper.findAll('input, textarea'),
@@ -273,7 +302,7 @@ test('field editor is locked and reports busy while saving', async () => {
 })
 
 test('unmounting either editor while saving ends the busy state', async () => {
-  stubWrites(archive, (init) => (init?.method === 'PUT' ? pending().response : undefined))
+  stubWrites(archive, (_init, url) => (url && isArchiveWrite(url) ? pending().response : undefined))
   // 卸载后 wrapper.emitted() 会被清空，所以用回调记录
   const recordBusy: boolean[] = []
   const fieldsBusy: boolean[] = []
@@ -299,12 +328,13 @@ test('unmounting either editor while saving ends the busy state', async () => {
 
 test('uploading an attachment also reports busy', async () => {
   const uploading = pending()
-  stubWrites(archive, (init) => (init?.method === 'POST' ? uploading.response : undefined))
+  stubWrites(archive, (_init, url) => (url && isAttachmentUpload(url) ? uploading.response : undefined))
   const wrapper = mount(RecordEditor, { props: { iri: 'p1', property: report, canWritePublic: true } })
   const input = wrapper.find('[data-item="fileUrl"] input[type="file"]')
   Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] })
   await input.trigger('change')
   expect(wrapper.emitted('busy')).toEqual([[true]])
+  await settleFileRead()
   uploading.finish(failed('上传失败'))
   await flushPromises()
   expect(wrapper.emitted('busy')).toEqual([[true], [false]])

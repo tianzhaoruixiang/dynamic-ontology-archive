@@ -6,7 +6,7 @@ import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
 import com.archive.platform.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -21,7 +21,7 @@ public class PersonAnalysisController {
         this.personAnalysisService = personAnalysisService;
     }
 
-    @GetMapping("/api/person-analysis")
+    @PostMapping("/api/person-analysis")
     @RequirePermission("archive:read")
     public Map<String, Object> analysis(@RequestParam String iri,
             @RequestParam(defaultValue = "1") int page,

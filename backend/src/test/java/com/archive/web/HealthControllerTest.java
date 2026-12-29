@@ -21,6 +21,6 @@ class HealthControllerTest extends HybridSpringSupport {
     void healthIsUp() throws Exception {
         mvc.perform(get("/api/health"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("up"));
+            .andExpect(jsonPath("$.data.status").value("up"));
     }
 }

@@ -9,9 +9,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -41,10 +41,30 @@ public class AttachmentController {
         return body;
     }
 
-    @GetMapping("/api/attachments/{objectId}")
+    @PostMapping(value = "/api/archives/**", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PathSuffix("/attachments")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> uploadJson(
+            @RequestBody(required = false) Map<String, Object> body, HttpServletRequest request) {
+        String iri = ArchiveController.extractIri(request, "/attachments");
+        byte[] bytes = ApiFilePayload.bytes(body);
+        String fileName = ApiFilePayload.text(body, "fileName", "upload.bin");
+        String contentType = ApiFilePayload.text(body, "contentType", null);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("code", 0);
+        result.put("data", attachments.upload(
+            iri, bytes, contentType, fileName, currentUser(request)));
+        result.put("message", "success");
+        return result;
+    }
+
+    @PostMapping("/api/attachments/{objectId}")
     @RequirePermission("archive:read")
-    public ResponseEntity<byte[]> read(@PathVariable String objectId, HttpServletRequest request) {
+    public Object read(@PathVariable String objectId, HttpServletRequest request) {
         AvatarContent content = attachments.read(objectId, currentUser(request));
+        if (ApiFilePayload.jsonRequest(request)) {
+            return ApiFilePayload.fileEnvelope(content.bytes(), content.contentType(), objectId);
+        }
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(content.contentType()))
             .header("X-Content-Type-Options", "nosniff")

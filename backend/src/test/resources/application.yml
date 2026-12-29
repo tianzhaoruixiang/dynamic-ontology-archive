@@ -40,7 +40,7 @@ archive:
     secret-key: archive-secret
     bucket: archive-avatars
   qianxun:
-    base-url: http://127.0.0.1:18080
+    base-url: local
     extract-profile: extract-expert
     tag-profile: tag-expert
     ontology-profile: ontology-expert

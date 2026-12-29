@@ -1,4 +1,5 @@
 import { fetchAttachment, loadSession, saveSession, uploadAttachment } from './archive'
+import { base64Of, binaryEnvelope, parseRequest, readBlobText } from '../test-helpers'
 
 const SESSION = { userId: '2', loginName: 'zhangsan', tgt: 'tgt-1' }
 
@@ -18,11 +19,11 @@ function stubFetch(response: Response) {
   return calls
 }
 
-function expectSessionHeaders(init?: RequestInit) {
+function expectSession(init?: RequestInit) {
   const headers = new Headers(init?.headers)
-  expect(headers.get('userId')).toBe(SESSION.userId)
-  expect(headers.get('loginName')).toBe(SESSION.loginName)
   expect(headers.get('tgt')).toBe(SESSION.tgt)
+  const { generalArgument } = parseRequest(init)
+  expect(generalArgument).toEqual({ userId: 2, loginName: SESSION.loginName, userIp: '127.0.0.1' })
 }
 
 function unauthorized() {
@@ -37,8 +38,12 @@ test('uploadAttachment posts the file with session headers and clears the sessio
     '/DynamicOntologyArchiveService/rest/api/archives/https%3A%2F%2Farchive.local%2Fid%2Fperson%2F1/attachments'
   )
   expect(calls[0].init?.method).toBe('POST')
-  expect((calls[0].init?.body as FormData).get('file')).toBeInstanceOf(File)
-  expectSessionHeaders(calls[0].init)
+  expect(parseRequest(calls[0].init).jsonArg).toEqual({
+    fileName: 'a.pdf',
+    contentType: 'application/pdf',
+    contentBase64: base64Of('x')
+  })
+  expectSession(calls[0].init)
 
   stubFetch(unauthorized())
   await expect(uploadAttachment('p1', file)).rejects.toMatchObject({ status: 401, code: 401, message: '登录已过期' })
@@ -46,10 +51,14 @@ test('uploadAttachment posts the file with session headers and clears the sessio
 })
 
 test('fetchAttachment reads the file with session headers and clears the session on 401', async () => {
-  const calls = stubFetch(new Response('内容'))
-  expect(await (await fetchAttachment('/api/attachments/1')).text()).toBe('内容')
+  const calls = stubFetch(binaryEnvelope('att-1.txt', 'text/plain', '内容'))
+  const blob = await fetchAttachment('/api/attachments/1')
+  expect(blob.type).toBe('text/plain')
+  expect(await readBlobText(blob)).toBe('内容')
   expect(calls[0].url).toBe('/DynamicOntologyArchiveService/rest/api/attachments/1')
-  expectSessionHeaders(calls[0].init)
+  expect(calls[0].init?.method).toBe('POST')
+  expect(parseRequest(calls[0].init).jsonArg).toEqual({})
+  expectSession(calls[0].init)
 
   stubFetch(unauthorized())
   await expect(fetchAttachment('/api/attachments/1')).rejects.toMatchObject({

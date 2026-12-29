@@ -4,7 +4,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "archive.qianxun")
 public class QianxunProperties {
-    private String baseUrl = "http://127.0.0.1:18080";
+    public static final String LOCAL_BASE_URL = "local";
+
+    private String baseUrl = LOCAL_BASE_URL;
     private String extractProfile = "extract-expert";
     private String tagProfile = "tag-expert";
     private String ontologyProfile = "ontology-expert";
@@ -18,6 +20,12 @@ public class QianxunProperties {
 
     public void setBaseUrl(String baseUrl) {
         this.baseUrl = baseUrl;
+    }
+
+    public boolean localMode() {
+        return baseUrl == null || baseUrl.isBlank()
+            || LOCAL_BASE_URL.equalsIgnoreCase(baseUrl.trim())
+            || "inprocess".equalsIgnoreCase(baseUrl.trim());
     }
 
     public String getExtractProfile() {

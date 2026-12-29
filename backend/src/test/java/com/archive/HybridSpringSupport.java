@@ -9,6 +9,7 @@ import com.archive.search.SearchService;
 import com.archive.store.HybridStore;
 import com.archive.store.HybridStoreFixture;
 import com.archive.tag.TagService;
+import com.archive.qianxun.FakeDeepSeekServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
@@ -22,6 +23,7 @@ import java.nio.file.Path;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public abstract class HybridSpringSupport {
     private static final Path DATA_DIR = createDataDir();
+    private static final FakeDeepSeekServer FAKE_LLM = FakeDeepSeekServer.start();
 
     @Autowired HybridStore hybridStore;
     @Autowired OntologyService ontologyService;
@@ -43,6 +45,12 @@ public abstract class HybridSpringSupport {
         registry.add("archive.data-dir", () -> DATA_DIR.toString());
         registry.add("archive.fuseki.url", HybridStoreFixture::fusekiUrl);
         registry.add("archive.tdb2.path", () -> DATA_DIR.resolve("legacy-tdb2").toString());
+        registry.add("archive.qianxun.base-url", () -> "local");
+        registry.add("archive.llm.base-url", FAKE_LLM::baseUrl);
+        registry.add("archive.llm.api-key", () -> "test-key");
+        registry.add("archive.llm.model", () -> "deepseek-flash");
+        registry.add("archive.llm.timeout-ms", () -> "5000");
+        registry.add("archive.llm.max-tokens", () -> "16384");
     }
 
     @BeforeEach

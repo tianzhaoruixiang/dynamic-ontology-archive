@@ -6,8 +6,6 @@ import com.archive.platform.RequirePermission;
 import com.archive.tag.Tag;
 import com.archive.tag.TagService;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,7 +27,7 @@ public class TagController {
         this.tagService = tagService;
     }
 
-    @GetMapping("/api/tags")
+    @PostMapping("/api/tags")
     @RequirePermission("archive:read")
     public Map<String, Object> listTags(
             @RequestParam(value = "scope", required = false) String scope,
@@ -41,7 +39,7 @@ public class TagController {
         return envelope(tagService.listVisible(user));
     }
 
-    @PostMapping("/api/tags")
+    @PostMapping("/api/tags/create")
     @RequirePermission("archive:read")
     public Map<String, Object> createTag(
             @RequestBody(required = false) Map<String, Object> body,
@@ -51,7 +49,7 @@ public class TagController {
         return envelope(tag);
     }
 
-    @PostMapping("/api/tags/{id}/grants")
+    @PostMapping("/api/tags/{id}/grants/create")
     @RequirePermission("archive:read")
     public Map<String, Object> grant(
             @PathVariable("id") String id,
@@ -68,21 +66,22 @@ public class TagController {
         return envelope(Map.of("tagId", id));
     }
 
-    @GetMapping("/api/tags/{id}/grants")
+    @PostMapping("/api/tags/{id}/grants")
     @RequirePermission("archive:read")
     public Map<String, Object> listGrants(@PathVariable("id") String id, HttpServletRequest request) {
         return envelope(tagService.grants(id, currentUser(request)));
     }
 
-    @GetMapping("/api/archives/**")
+    @PostMapping("/api/archives/**")
     @PathSuffix("/tags")
     @RequirePermission("archive:read")
     public Map<String, Object> archiveTags(HttpServletRequest request) {
-        return envelope(tagService.visibleArchiveTags(extractArchiveIri(request), currentUser(request)));
+        return envelope(tagService.visibleArchiveTags(
+            extractArchiveIri(request, "/tags"), currentUser(request)));
     }
 
     @PostMapping("/api/archives/**")
-    @PathSuffix("/tags")
+    @PathSuffix("/tags/add")
     @RequirePermission("archive:read")
     public Map<String, Object> tagArchive(
             @RequestBody(required = false) Map<String, Object> body,
@@ -91,15 +90,15 @@ public class TagController {
         Object tagId = payload.get("tagId");
         Object layer = payload.get("layer");
         tagService.tagArchive(
-            extractArchiveIri(request),
+            extractArchiveIri(request, "/tags/add"),
             tagId == null ? null : String.valueOf(tagId),
             layer == null ? "public" : String.valueOf(layer),
             currentUser(request));
         return envelope(Map.of("tagged", true));
     }
 
-    @DeleteMapping("/api/archives/**")
-    @PathSuffix("/tags")
+    @PostMapping("/api/archives/**")
+    @PathSuffix("/tags/remove")
     @RequirePermission("archive:read")
     public Map<String, Object> untagArchive(
             @RequestBody(required = false) Map<String, Object> body,
@@ -108,7 +107,7 @@ public class TagController {
         Object tagId = payload.get("tagId");
         Object layer = payload.get("layer");
         tagService.untagArchive(
-            extractArchiveIri(request),
+            extractArchiveIri(request, "/tags/remove"),
             tagId == null ? null : String.valueOf(tagId),
             layer == null ? "public" : String.valueOf(layer),
             longValue(payload.get("assignmentOwnerUserId")),
@@ -116,12 +115,12 @@ public class TagController {
         return envelope(Map.of("untagged", true));
     }
 
-    static String extractArchiveIri(HttpServletRequest request) {
+    static String extractArchiveIri(HttpServletRequest request, String suffix) {
         String uri = requestUri(request);
-        if (!uri.startsWith(ARCHIVES_PREFIX) || !uri.endsWith("/tags")) {
+        if (!uri.startsWith(ARCHIVES_PREFIX) || !uri.endsWith(suffix)) {
             throw new IllegalArgumentException("invalid archive tag path");
         }
-        String remainder = uri.substring(ARCHIVES_PREFIX.length(), uri.length() - "/tags".length());
+        String remainder = uri.substring(ARCHIVES_PREFIX.length(), uri.length() - suffix.length());
         String decoded = URLDecoder.decode(remainder, StandardCharsets.UTF_8);
         return ArchiveController.restoreIri(decoded);
     }

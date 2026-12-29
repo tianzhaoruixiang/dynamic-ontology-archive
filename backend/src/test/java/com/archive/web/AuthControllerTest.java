@@ -58,7 +58,7 @@ class AuthControllerTest extends HybridSpringSupport {
     void healthRemainsUnauthenticated() throws Exception {
         mvc.perform(get("/api/health"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("up"))
-            .andExpect(jsonPath("$.code").doesNotExist());
+            .andExpect(jsonPath("$.code").value(0))
+            .andExpect(jsonPath("$.data.status").value("up"));
     }
 }

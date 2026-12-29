@@ -29,9 +29,11 @@ public class AuthInterceptor implements HandlerInterceptor {
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
             return true;
         }
-        String tgt = request.getHeader("tgt");
-        String userId = request.getHeader("userId");
-        String loginName = request.getHeader("loginName");
+        Map<?, ?> generalArgument = request.getAttribute(ApiEnvelopeFilter.GENERAL_ARGUMENT_ATTR)
+            instanceof Map<?, ?> values ? values : Map.of();
+        String tgt = firstText(request.getHeader("tgt"), generalArgument.get("tgt"));
+        String userId = firstText(generalArgument.get("userId"), request.getHeader("userId"));
+        String loginName = firstText(generalArgument.get("loginName"), request.getHeader("loginName"));
         if (isBlank(tgt) || isBlank(userId) || isBlank(loginName)) {
             writeEnvelope(response, HttpServletResponse.SC_UNAUTHORIZED, 401, "missing credentials");
             return false;
@@ -92,6 +94,19 @@ public class AuthInterceptor implements HandlerInterceptor {
             annotation = method.getBeanType().getAnnotation(RequirePermission.class);
         }
         return annotation;
+    }
+
+    private static String firstText(Object primary, Object fallback) {
+        String value = text(primary);
+        return value == null || value.isBlank() ? text(fallback) : value;
+    }
+
+    private static String text(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
     }
 
     private static boolean isBlank(String value) {

@@ -1,3 +1,5 @@
+# 旧版本地开发用 Compose 栈。当前部署方式见 k8s/README.md：
+# PostgreSQL 复用 Kubernetes 中 6s-postgres 命名空间的 postgres-0，Fuseki 等应用服务由 k8s/local 部署。
 services:
   platform-mocks:
     build: ./platform-mocks
@@ -10,29 +12,6 @@ services:
           "node",
           "-e",
           "fetch('http://127.0.0.1:11010/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 5s
-
-  qianxun-mocks:
-    build: ./qianxun-mocks
-    environment:
-      ARCHIVE_LLM_BASE_URL: ${ARCHIVE_LLM_BASE_URL:-https://api.deepseek.com}
-      ARCHIVE_LLM_API_KEY: ${ARCHIVE_LLM_API_KEY:-}
-      ARCHIVE_LLM_MODEL: ${ARCHIVE_LLM_MODEL:-deepseek-flash}
-      ARCHIVE_LLM_TIMEOUT_MS: ${ARCHIVE_LLM_TIMEOUT_MS:-60000}
-      ARCHIVE_LLM_MAX_TOKENS: ${ARCHIVE_LLM_MAX_TOKENS:-16384}
-    ports:
-      - "${QIANXUN_PORT:-18080}:18080"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:18080/QianXunService/v1/models').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
         ]
       interval: 5s
       timeout: 5s
@@ -97,7 +76,7 @@ services:
       ARCHIVE_TDB2_PATH: /data/tdb2
       ARCHIVE_PLATFORM_BASE_URL: http://platform-mocks:11010
       ARCHIVE_PLATFORM_DEV_GRANT_ALL: "true"
-      ARCHIVE_QIANXUN_BASE_URL: http://qianxun-mocks:18080
+      ARCHIVE_QIANXUN_BASE_URL: local
       ARCHIVE_QIANXUN_EXTRACT_PROFILE: ${ARCHIVE_QIANXUN_EXTRACT_PROFILE:-extract-expert}
       ARCHIVE_QIANXUN_TIMEOUT_MS: ${ARCHIVE_QIANXUN_TIMEOUT_MS:-90000}
       ARCHIVE_LLM_BASE_URL: ${ARCHIVE_LLM_BASE_URL:-https://api.deepseek.com}
@@ -119,12 +98,10 @@ services:
         condition: service_healthy
       platform-mocks:
         condition: service_healthy
-      qianxun-mocks:
-        condition: service_healthy
       minio:
         condition: service_started
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/DynamicOntologyArchiveService/rest/api/health"]
+      test: ["CMD", "curl", "-fsS", "-X", "POST", "http://127.0.0.1:8080/DynamicOntologyArchiveService/rest/api/health"]
       interval: 5s
       timeout: 5s
       retries: 24

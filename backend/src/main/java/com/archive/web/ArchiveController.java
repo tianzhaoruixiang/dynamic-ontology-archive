@@ -9,9 +9,7 @@ import com.archive.platform.PlatformClient;
 import com.archive.platform.RequirePermission;
 import com.archive.search.SearchService;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,7 +34,7 @@ public class ArchiveController {
         this.platformClient = platformClient;
     }
 
-    @GetMapping("/api/persons")
+    @PostMapping("/api/persons")
     @RequirePermission("archive:read")
     public Map<String, Object> listPersons(
             @RequestParam(defaultValue = "1") int page,
@@ -45,16 +43,7 @@ public class ArchiveController {
         return envelope(searchService.search("Person", null, null, page, size, currentUser(request)));
     }
 
-    @GetMapping("/api/orgs")
-    @RequirePermission("archive:read")
-    public Map<String, Object> listOrgs(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size,
-            HttpServletRequest request) {
-        return envelope(searchService.search("Organization", null, null, page, size, currentUser(request)));
-    }
-
-    @PostMapping("/api/persons")
+    @PostMapping("/api/persons/create")
     @RequirePermission("archive:write")
     public Map<String, Object> createPerson(
             @RequestBody(required = false) Map<String, Object> publicValues,
@@ -64,6 +53,15 @@ public class ArchiveController {
     }
 
     @PostMapping("/api/orgs")
+    @RequirePermission("archive:read")
+    public Map<String, Object> listOrgs(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            HttpServletRequest request) {
+        return envelope(searchService.search("Organization", null, null, page, size, currentUser(request)));
+    }
+
+    @PostMapping("/api/orgs/create")
     @RequirePermission("archive:write")
     public Map<String, Object> createOrg(
             @RequestBody(required = false) Map<String, Object> publicValues,
@@ -72,8 +70,11 @@ public class ArchiveController {
         return envelope(Map.of("iri", iri));
     }
 
-    @GetMapping("/api/archives/**")
-    @PathSuffix(value = "/tags", negate = true)
+    @PostMapping("/api/archives/**")
+    @PathSuffix(value = "", exclude = {
+        "/tags", "/tags/add", "/tags/remove", "/attachments", "/avatar",
+        "/relations", "/communications", "/private", "/update"
+    })
     @RequirePermission("archive:read")
     public Map<String, Object> getArchive(HttpServletRequest request) {
         String iri = extractIri(request, false);
@@ -81,23 +82,29 @@ public class ArchiveController {
         return envelope(view);
     }
 
-    @PutMapping("/api/archives/**")
-    @PathSuffix(value = "/tags", negate = true)
+    @PostMapping("/api/archives/**")
+    @PathSuffix("/update")
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
-    public Map<String, Object> putArchive(
+    public Map<String, Object> updateArchive(
             @RequestBody(required = false) Map<String, Object> values,
             HttpServletRequest request) {
-        boolean privateWrite = isPrivateWrite(request);
-        String iri = extractIri(request, privateWrite);
+        String iri = extractIri(request, "/update");
         CurrentUser user = currentUser(request);
-        if (privateWrite) {
-            archiveService.putPrivate(iri, valuesOrEmpty(values), user);
-        } else {
-            if (!platformClient.hasPermission(user, "archive:write")) {
-                throw new ArchiveForbiddenException("permission denied");
-            }
-            archiveService.putPublic(iri, valuesOrEmpty(values), user);
+        if (!platformClient.hasPermission(user, "archive:write")) {
+            throw new ArchiveForbiddenException("permission denied");
         }
+        archiveService.putPublic(iri, valuesOrEmpty(values), user);
+        return envelope(Map.of("iri", iri));
+    }
+
+    @PostMapping("/api/archives/**")
+    @PathSuffix("/private")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> updatePrivateArchive(
+            @RequestBody(required = false) Map<String, Object> values,
+            HttpServletRequest request) {
+        String iri = extractIri(request, true);
+        archiveService.putPrivate(iri, valuesOrEmpty(values), currentUser(request));
         return envelope(Map.of("iri", iri));
     }
 

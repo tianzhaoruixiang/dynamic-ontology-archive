@@ -119,11 +119,18 @@ public class PlatformClient {
             Map<String, String> payload,
             boolean loginCall) {
         try {
+            Map<String, Object> generalArgument = new java.util.LinkedHashMap<>();
+            generalArgument.put("userId", userId);
+            generalArgument.put("loginName", loginName);
+            generalArgument.put("userIp", "127.0.0.1");
+            Map<String, Object> request = new java.util.LinkedHashMap<>();
+            request.put("jsonArg", payload == null ? Map.of() : payload);
+            request.put("generalArgument", generalArgument);
             Map<?, ?> body = rest.post()
                 .uri(uri)
                 .header("userId", userId)
                 .header("loginName", loginName)
-                .body(payload)
+                .body(request)
                 .retrieve()
                 .body(Map.class);
             if (body == null) {

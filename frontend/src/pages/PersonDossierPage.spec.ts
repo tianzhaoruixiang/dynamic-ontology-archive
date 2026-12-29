@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import SchemaForm from '../components/SchemaForm.vue'
 import TagPanel from '../components/TagPanel.vue'
 import RecordList from '../components/dossier/RecordList.vue'
+import { base64Of, parseRequest, requestJsonArg, settleFileRead } from '../test-helpers'
 import ArchiveDetailPage from './ArchiveDetailPage.vue'
 
 export const PERSON = 'https://archive.local/id/person/1'
@@ -200,15 +201,28 @@ test('avatar is uploaded to the archive on screen', async () => {
   const input = wrapper.find('.avatar-upload input')
   Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'a.png', { type: 'image/png' })] })
   await input.trigger('change')
+  await settleFileRead()
   await flushPromises()
   const upload = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/avatar'))
   expect(String(upload?.[0])).toContain(encodeURIComponent(shown))
+  expect(upload?.[1]?.method).toBe('POST')
+  expect(requestJsonArg(upload?.[1])).toEqual({
+    fileName: 'a.png',
+    contentType: 'image/png',
+    contentBase64: base64Of('x'),
+    layer: 'public'
+  })
+  expect(parseRequest(upload?.[1]).generalArgument).toEqual({
+    userId: 1,
+    loginName: 'admin',
+    userIp: '127.0.0.1'
+  })
 })
 
 test('page failure is reported only in the communication section', async () => {
-  const { wrapper } = await mountPerson({}, ['ADMIN'], properties, (url) => {
+  const { wrapper } = await mountPerson({}, ['ADMIN'], properties, (url, init) => {
     if (!url.includes('/api/person-analysis')) return undefined
-    return url.includes('page=2') ? failed('page failed') : analysisWith({ occurredAt: '2026-12-01T10:00:00Z' }, 21)
+    return requestJsonArg(init).page === 2 ? failed('page failed') : analysisWith({ occurredAt: '2026-12-01T10:00:00Z' }, 21)
   })
   await wrapper.find('.ant-pagination-next').trigger('click')
   await flushPromises()
@@ -273,8 +287,8 @@ async function confirmPopup() {
 test('removing the private avatar shows the public one again', async () => {
   const values = { [IMAGE]: 'https://example.com/public.png' }
   let privateValues: Record<string, unknown> = { [IMAGE]: 'https://example.com/private.png' }
-  const { wrapper, fetchMock } = await mountPerson({}, MEMBER, properties, (url, init) => {
-    if (init?.method === 'PUT') privateValues = {}
+  const { wrapper, fetchMock } = await mountPerson({}, MEMBER, properties, (url) => {
+    if (url.endsWith('/private')) privateValues = {}
     return url.endsWith(`/api/archives/${encodeURIComponent(PERSON)}`)
       ? { iri: PERSON, type: 'Person', publicValues: values, privateValues }
       : undefined
@@ -288,7 +302,7 @@ test('removing the private avatar shows the public one again', async () => {
   await confirmPopup()
   await flushPromises()
   expect(puts(fetchMock)).toEqual([
-    { url: expect.stringMatching(/\/private$/), body: { [IMAGE]: [] } }
+    { url: expect.stringMatching(/\/private$/), method: 'POST', body: { [IMAGE]: [] } }
   ])
   expect(avatar()).toBe('https://example.com/public.png')
   expect(wrapper.find(REMOVE_PRIVATE).exists()).toBe(false)
@@ -316,7 +330,7 @@ test('removing an avatar sends one request, blocks other writes and shows the re
   let finish: (response: Response) => void = () => undefined
   const { wrapper, fetchMock } = await mountPerson(
     { publicValues: { [IMAGE]: 'https://example.com/public.png' } }, ['ADMIN'], properties,
-    (_url, init) => init?.method === 'PUT' ? new Promise<Response>((resolve) => { finish = resolve }) : undefined
+    (url) => isArchiveWrite(url) ? new Promise<Response>((resolve) => { finish = resolve }) : undefined
   )
   const disabled = (selector: string) => wrapper.find(selector).attributes('disabled') !== undefined
   const confirm = wrapper.findAllComponents(Popconfirm).find((item) => item.props('title') === '确定移除公开头像？所有人都将看不到它。')!
@@ -347,15 +361,19 @@ test('adding a public record warns when own private records hide it', async () =
 const STAIN = `${A}stainRecord`
 const MEMBER = ['USER']
 
+function isArchiveWrite(url: string): boolean {
+  return /\/(update|private)$/.test(url)
+}
+
 function puts(fetchMock: { mock: { calls: [RequestInfo, RequestInit?][] } }) {
   return fetchMock.mock.calls
-    .filter(([, init]) => init?.method === 'PUT')
-    .map(([url, init]) => ({ url: String(url), body: JSON.parse(String(init?.body)) }))
+    .filter(([url, init]) => init?.method === 'POST' && isArchiveWrite(String(url)))
+    .map(([url, init]) => ({ url: String(url), method: init?.method, body: requestJsonArg(init) }))
 }
 
 function archiveLoads(fetchMock: { mock: { calls: [RequestInfo, RequestInit?][] } }) {
   return fetchMock.mock.calls.filter(([url, init]) =>
-    !init?.method && String(url).endsWith(`/api/archives/${encodeURIComponent(PERSON)}`)).length
+    init?.method === 'POST' && String(url).endsWith(`/api/archives/${encodeURIComponent(PERSON)}`)).length
 }
 
 function buttonIn(area: DOMWrapper<Element>, text: string) {
@@ -368,6 +386,8 @@ test('adding a record closes the editor and reloads the page', async () => {
   await wrapper.find('[data-field="summary"]').setValue('新记录')
   await wrapper.find('[data-test="save"]').trigger('click')
   await flushPromises()
+  expect(puts(fetchMock).map((item) => item.method)).toEqual(['POST'])
+  expect(puts(fetchMock)[0].url).toMatch(/\/api\/archives\/.*\/update$/)
   expect(puts(fetchMock).map((item) => item.body)).toEqual([
     { [STAIN]: [{ summary: '旧记录' }, { summary: '新记录', negative: true }] }
   ])
@@ -489,8 +509,8 @@ async function mountWithPendingPut() {
   let putCalls = 0
   const mounted = await mountPerson(
     { publicValues: { [STAIN]: [{ summary: '记录一' }, { summary: '记录二' }] } }, ['ADMIN'], properties,
-    (_url, init) => {
-      if (init?.method !== 'PUT') return undefined
+    (url) => {
+      if (!isArchiveWrite(url)) return undefined
       putCalls += 1
       return putCalls === 1 ? response : undefined
     }
@@ -581,9 +601,10 @@ test('adding a relation closes the editor and requests the analysis again', asyn
   wrapper.find('.dossier-editor [data-item="peer"]').findComponent(Select).vm.$emit('update:value', peer)
   await wrapper.find('.dossier-editor [data-test="save"]').trigger('click')
   await flushPromises()
-  const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
+  const post = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/relations'))
+  expect(post?.[1]?.method).toBe('POST')
   expect(String(post?.[0])).toContain(`/api/archives/${encodeURIComponent(PERSON)}/relations`)
-  expect(JSON.parse(String(post?.[1]?.body))).toEqual({ peerIri: peer, type: 'colleague', layer: 'public' })
+  expect(requestJsonArg(post?.[1])).toEqual({ peerIri: peer, type: 'colleague', layer: 'public' })
   expect(analysisLoads()).toBe(2)
   expect(wrapper.find('.dossier-editor').exists()).toBe(false)
   expect(relations.text()).toContain('同事')

@@ -4,7 +4,6 @@ import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
 import com.archive.platform.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -33,7 +32,7 @@ public class AgentController {
         return envelope(run);
     }
 
-    @GetMapping("/api/agents/tag-reviews")
+    @PostMapping("/api/agents/tag-reviews")
     @RequirePermission("tag:review")
     public Map<String, Object> listTagReviews(HttpServletRequest request) {
         return envelope(taggingJob.listReviews(currentUser(request)));

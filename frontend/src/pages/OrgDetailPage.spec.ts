@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import type { UiProperty } from '../api/archive'
 import { ORG_IRI } from '../archive/orgStructure'
 import { resolveOrgSections } from '../dossier/orgSections'
+import { requestJsonArg } from '../test-helpers'
 import ArchiveDetailPage from './ArchiveDetailPage.vue'
 
 enableAutoUnmount(afterEach)
@@ -33,7 +34,7 @@ const properties = [
 
 async function mountOrg() {
   localStorage.setItem('archive.session', JSON.stringify({ userId: '1', loginName: 'admin', tgt: 't' }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     let data: unknown = []
     if (url.includes('/api/ontology/schema')) {
@@ -42,7 +43,7 @@ async function mountOrg() {
       data = url.includes('tags') ? [] : { [ORG_IRI.parent]: [{ value: SECOND, label: '机构二' }] }
     } else if (url.includes('/api/me')) {
       data = { userId: 1, loginName: 'admin', trueName: '', departmentId: 1, roles: ['ADMIN'], permissions: ['*'] }
-    } else if (url.includes('/api/search') && url.includes('type=Organization')) {
+    } else if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       data = {
         items: [
           { iri: FIRST, type: 'Organization', displayName: '机构一', publicValues: { [NAME]: '机构一' } },

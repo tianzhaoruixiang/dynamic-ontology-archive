@@ -12,9 +12,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -57,15 +57,40 @@ public class AvatarController {
         return envelope(data);
     }
 
-    @GetMapping("/api/avatars/{objectId}")
+    @PostMapping(value = "/api/archives/**", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PathSuffix("/avatar")
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> uploadAvatarJson(
+            @RequestBody(required = false) Map<String, Object> body, HttpServletRequest request) {
+        String layer = ApiFilePayload.text(body, "layer", "private");
+        CurrentUser user = currentUser(request);
+        if ("public".equals(layer) && !platformClient.hasPermission(user, "archive:write")) {
+            throw new ArchiveForbiddenException("permission denied");
+        }
+        String iri = ArchiveController.extractIri(stripAvatarSuffix(request), false);
+        AvatarUpload uploaded = avatarService.upload(
+            iri, layer, ApiFilePayload.bytes(body),
+            ApiFilePayload.text(body, "contentType", null),
+            ApiFilePayload.text(body, "fileName", "avatar"), user);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("objectId", uploaded.objectId());
+        data.put("url", uploaded.url());
+        data.put("layer", uploaded.layer());
+        return envelope(data);
+    }
+
+    @PostMapping("/api/avatars/{objectId}")
     @RequirePermission("archive:read")
-    public ResponseEntity<byte[]> readAvatar(@PathVariable String objectId, HttpServletRequest request) {
+    public Object readAvatar(@PathVariable String objectId, HttpServletRequest request) {
         AvatarContent content = avatarService.read(objectId, currentUser(request));
         MediaType mediaType;
         try {
             mediaType = MediaType.parseMediaType(content.contentType());
         } catch (RuntimeException ex) {
             mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        if (ApiFilePayload.jsonRequest(request)) {
+            return ApiFilePayload.fileEnvelope(content.bytes(), mediaType.toString(), objectId);
         }
         return ResponseEntity.ok()
             .contentType(mediaType)

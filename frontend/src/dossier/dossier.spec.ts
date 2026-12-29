@@ -1,4 +1,5 @@
 import type { ArchiveView, UiProperty, UiSchema } from '../api/archive'
+import { parseRequest } from '../test-helpers'
 import { overlay } from './overlay'
 import { deleteRecord, saveRecord } from './recordOps'
 import { IRI, resolveSections, sideProperties } from './sections'
@@ -112,10 +113,11 @@ test('private value replaces public value', () => {
 })
 
 function stubArchive(archive: ArchiveView) {
-  const writes: { url: string; body: unknown }[] = []
+  const writes: { url: string; method?: string; body: unknown }[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
-    if (init?.method === 'PUT') {
-      writes.push({ url: String(input), body: JSON.parse(String(init.body)) })
+    const url = String(input)
+    if (init?.method === 'POST' && (url.endsWith('/update') || url.endsWith('/private'))) {
+      writes.push({ url, method: init.method, body: parseRequest(init).jsonArg })
     }
     return new Response(JSON.stringify({ code: 0, data: archive }), { status: 200 })
   }))
@@ -126,6 +128,8 @@ test('saveRecord appends to the latest records of the chosen layer', async () =>
   const writes = stubArchive(view({ publicValues: { [STAIN]: { summary: '旧' } } }))
   await saveRecord('p1', STAIN, 'public', { summary: '新' })
   await saveRecord('p1', STAIN, 'private', { summary: '私' })
+  expect(writes[0].method).toBe('POST')
+  expect(writes[0].url).toMatch(/\/api\/archives\/p1\/update$/)
   expect(writes[0].body).toEqual({ [STAIN]: [{ summary: '旧' }, { summary: '新' }] })
   expect(writes[1].url).toContain('/private')
   expect(writes[1].body).toEqual({ [STAIN]: [{ summary: '私' }] })

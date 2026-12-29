@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { binaryEnvelope, parseRequest, requestJsonArg } from '../test-helpers'
 import ArchiveListPage from './ArchiveListPage.vue'
 
 function stubRouter() {
@@ -53,10 +54,7 @@ test('list page can submit async export for current search', async () => {
       }), { status: 200 })
     }
     if (url.includes('/api/exports/job-1/file')) {
-      return new Response('IRI,显示名\n', {
-        status: 200,
-        headers: { 'Content-Type': 'text/csv;charset=UTF-8' }
-      })
+      return binaryEnvelope('persons.csv', 'text/csv;charset=UTF-8', 'IRI,显示名\n')
     }
     return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
   })
@@ -79,8 +77,18 @@ test('list page can submit async export for current search', async () => {
   expect(exportButton).toBeTruthy()
   await exportButton!.trigger('click')
   await flushPromises()
+  await new Promise((resolve) => setTimeout(resolve, 200))
   await flushPromises()
 
-  const exportCalls = fetchMock.mock.calls.map((call) => String(call[0]))
-  expect(exportCalls.some((url) => url.endsWith('/api/exports'))).toBe(true)
+  const exportPost = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/exports'))
+  expect(exportPost).toBeTruthy()
+  expect(exportPost![1]?.method).toBe('POST')
+  expect(requestJsonArg(exportPost![1])).toMatchObject({ type: 'Person' })
+  expect(parseRequest(exportPost![1]).generalArgument).toEqual({
+    userId: 1,
+    loginName: 'admin',
+    userIp: '127.0.0.1'
+  })
+  const fileCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/exports/job-1/file'))
+  expect(fileCall?.[1]?.method).toBe('POST')
 })

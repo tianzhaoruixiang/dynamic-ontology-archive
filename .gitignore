@@ -3,7 +3,6 @@
 backend/target/
 frontend/node_modules/
 frontend/dist/
-qianxun-mocks/node_modules/
 *.class
 .idea/
 *.iml
@@ -12,3 +11,5 @@ backend/data/
 backend/application-local.yml
 .env
 .env.local
+.vite/
+k8s/local/llm-secret.yaml

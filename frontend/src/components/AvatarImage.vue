@@ -6,8 +6,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { loadSession } from '../api/archive'
-import { apiUrl } from '../api/paths'
+import { fetchBlob } from '../api/archive'
 
 const props = withDefaults(defineProps<{
   src?: string
@@ -42,19 +41,8 @@ watch(
     if (!src || /^https?:\/\//.test(src) || !(src.startsWith('/api/') || src.startsWith('/DynamicOntologyArchiveService/rest/api/'))) {
       return
     }
-    const session = loadSession()
-    const headers = new Headers()
-    if (session) {
-      headers.set('userId', session.userId)
-      headers.set('loginName', session.loginName)
-      headers.set('tgt', session.tgt)
-    }
     try {
-      const response = await fetch(apiUrl(src), { headers })
-      if (!response.ok) {
-        return
-      }
-      const blob = await response.blob()
+      const blob = await fetchBlob(src)
       blobUrl.value = URL.createObjectURL(blob)
     } catch {
       blobUrl.value = ''

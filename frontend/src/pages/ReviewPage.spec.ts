@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { requestJsonArg } from '../test-helpers'
 import ReviewPage from './ReviewPage.vue'
 
 function stubRouter() {
@@ -41,7 +42,7 @@ test('review page can request assist suggestions without approving', async () =>
     if (url.includes('/api/ontology/pending-facts')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
-    if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
+    if (url.includes('/api/extract/reviews') && !url.includes('/approve') && !url.includes('/reject')) {
       return new Response(JSON.stringify({
         code: 0,
         data: [{
@@ -269,7 +270,7 @@ test('review page sends confirmed person IRIs when approving a relation', async 
     if (url.includes('/api/ontology/pending-facts')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
-    if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
+    if (url.includes('/api/extract/reviews') && !url.includes('/approve') && !url.includes('/reject')) {
       return new Response(JSON.stringify({
         code: 0,
         data: [{
@@ -314,7 +315,8 @@ test('review page sends confirmed person IRIs when approving a relation', async 
   await flushPromises()
   const approveCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/extract/reviews/rev-rel/approve'))
   expect(approveCall).toBeTruthy()
-  const body = JSON.parse(String((approveCall![1] as RequestInit).body))
+  expect(approveCall![1]?.method).toBe('POST')
+  const body = requestJsonArg(approveCall![1] as RequestInit)
   expect(body.fromIri).toBe('https://archive.local/id/person/jia')
   expect(body.toIri).toBe('https://archive.local/id/person/yi')
 })
@@ -348,7 +350,7 @@ test('review page can reject extract review without a reason', async () => {
     if (url.includes('/api/ontology/pending-facts')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
-    if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
+    if (url.includes('/api/extract/reviews') && !url.includes('/approve') && !url.includes('/reject')) {
       return new Response(JSON.stringify({
         code: 0,
         data: [{
@@ -404,7 +406,7 @@ test('review page can approve selected extract reviews in batch', async () => {
     if (url.includes('/api/ontology/pending-facts')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
-    if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
+    if (url.includes('/api/extract/reviews') && !url.includes('/approve') && !url.includes('/reject')) {
       return new Response(JSON.stringify({
         code: 0,
         data: [
@@ -458,7 +460,7 @@ test('review page can approve all extract reviews in one click', async () => {
     if (url.includes('/api/ontology/pending-facts')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
-    if (url.includes('/api/extract/reviews') && (!init || init.method === undefined || init.method === 'GET')) {
+    if (url.includes('/api/extract/reviews') && !url.includes('/approve') && !url.includes('/reject')) {
       return new Response(JSON.stringify({
         code: 0,
         data: [
@@ -519,7 +521,7 @@ test('review page can approve all tag reviews in one click', async () => {
     if (url.includes('/api/extract/reviews')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
-    if (url.includes('/api/agents/tag-reviews') && (!init || init.method === undefined || init.method === 'GET')) {
+    if (url.includes('/api/agents/tag-reviews') && !url.includes('/approve') && !url.includes('/reject')) {
       return new Response(JSON.stringify({
         code: 0,
         data: [

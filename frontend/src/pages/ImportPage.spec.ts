@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { base64Of, parseRequest, settleFileRead } from '../test-helpers'
 import ImportPage from './ImportPage.vue'
+
+const CSV_CONTENT = '姓名,邮箱\n林档案,lin@example.com\n'
 
 function stubRouter() {
   return createRouter({
@@ -55,7 +58,7 @@ function tabularSubmitButton(wrapper: ReturnType<typeof mount>) {
 
 async function selectCsv(wrapper: ReturnType<typeof mount>, name = 'people.csv') {
   const input = wrapper.get('input[accept*=".csv"]')
-  const selected = new File(['姓名,邮箱\n林档案,lin@example.com\n'], name, { type: 'text/csv' })
+  const selected = new File([CSV_CONTENT], name, { type: 'text/csv' })
   Object.defineProperty(input.element, 'files', { value: [selected] })
   await input.trigger('change')
   await flushPromises()
@@ -92,7 +95,6 @@ test('structured import only accepts csv or excel upload', async () => {
 })
 
 test('tabular import succeeds immediately and later shows task outcome', async () => {
-  vi.useFakeTimers()
   localStorage.setItem('archive.session', JSON.stringify({
     userId: '2',
     loginName: 'zhangsan',
@@ -138,6 +140,7 @@ test('tabular import succeeds immediately and later shows task outcome', async (
   const submit = tabularSubmitButton(wrapper)
   expect(submit).toBeTruthy()
   await submit!.trigger('click')
+  await settleFileRead()
   await flushPromises()
   expect(wrapper.text()).toContain('导入已提交')
   expect(wrapper.text()).toContain('batch-csv')
@@ -146,12 +149,20 @@ test('tabular import succeeds immediately and later shows task outcome', async (
   expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/extract/structured'))).toBe(false)
   const uploadCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/extract/tabular'))
   expect(uploadCall?.[1]?.method).toBe('POST')
-  expect(uploadCall?.[1]?.body).toBeInstanceOf(FormData)
-  expect((uploadCall?.[1]?.body as FormData).get('file')).toBe(selected)
-  await vi.advanceTimersByTimeAsync(1000)
+  expect(parseRequest(uploadCall?.[1]).jsonArg).toEqual({
+    fileName: selected.name,
+    contentType: selected.type,
+    contentBase64: base64Of(CSV_CONTENT),
+    layer: 'private'
+  })
+  expect(parseRequest(uploadCall?.[1]).generalArgument).toEqual({
+    userId: 2,
+    loginName: 'zhangsan',
+    userIp: '127.0.0.1'
+  })
+  await new Promise((resolve) => setTimeout(resolve, 1100))
   await flushPromises()
   expect(wrapper.text()).toContain('completed')
-  vi.useRealTimers()
 })
 
 test('import page can retry a failed batch from the task list', async () => {
@@ -200,6 +211,7 @@ test('import page can retry a failed batch from the task list', async () => {
   await flushPromises()
   await selectCsv(wrapper)
   await tabularSubmitButton(wrapper)!.trigger('click')
+  await settleFileRead()
   await flushPromises()
   expect(wrapper.text()).toContain('导入已提交')
   expect(wrapper.text()).toContain('failed')
@@ -328,12 +340,17 @@ test('selected unstructured file is posted and listed as an import task', async 
   const submit = fileSubmitButton(wrapper)
   expect(submit).toBeTruthy()
   await submit!.trigger('click')
+  await settleFileRead()
   await flushPromises()
   const uploadCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/extract/files'))
   expect(uploadCall).toBeTruthy()
   expect(uploadCall?.[1]?.method).toBe('POST')
-  expect(uploadCall?.[1]?.body).toBeInstanceOf(FormData)
-  expect((uploadCall?.[1]?.body as FormData).get('file')).toBe(selected)
+  expect(parseRequest(uploadCall?.[1]).jsonArg).toEqual({
+    fileName: 'resume.txt',
+    contentType: 'text/plain',
+    contentBase64: base64Of('赵六 zhao@example.com'),
+    layer: 'private'
+  })
   expect(wrapper.text()).toContain('导入已提交')
   expect(wrapper.text()).toContain('batch-file')
 })
@@ -382,11 +399,16 @@ test('selected sql file is posted to the sql import endpoint', async () => {
   Object.defineProperty(input.element, 'files', { value: [selected] })
   await input.trigger('change')
   await submit!.trigger('click')
+  await settleFileRead()
   await flushPromises()
   const uploadCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/extract/sql'))
-  const body = uploadCall?.[1]?.body as FormData
-  expect(body.get('file')).toBe(selected)
-  expect(body.get('layer')).toBe('private')
+  expect(uploadCall?.[1]?.method).toBe('POST')
+  expect(parseRequest(uploadCall?.[1]).jsonArg).toEqual({
+    fileName: 'people.sql',
+    contentType: 'application/sql',
+    contentBase64: base64Of("INSERT INTO t (chinese_name) VALUES ('甲');"),
+    layer: 'private'
+  })
   expect(wrapper.text()).toContain('batch-sql')
   expect(wrapper.find('.task-list').text()).toContain('people.sql')
 })

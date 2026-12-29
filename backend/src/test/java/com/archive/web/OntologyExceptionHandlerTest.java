@@ -10,7 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -38,7 +38,7 @@ class OntologyExceptionHandlerTest extends HybridSpringSupport {
     static class ProbeConfig {
         @RestController
         static class IllegalArgumentProbeController {
-            @GetMapping("/api/iae-probe")
+            @PostMapping("/api/iae-probe")
             public String probe() {
                 throw new IllegalArgumentException("not an ontology error");
             }

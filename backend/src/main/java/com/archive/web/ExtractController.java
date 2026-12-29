@@ -10,7 +10,6 @@ import com.archive.platform.CurrentUser;
 import com.archive.platform.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -58,6 +57,22 @@ public class ExtractController {
         return envelope(Map.of("batchId", batchId));
     }
 
+    @PostMapping(value = "/api/extract/tabular", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> importTabularJson(
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) throws Exception {
+        byte[] bytes = ApiFilePayload.bytes(body);
+        if (bytes.length == 0) {
+            throw new IllegalArgumentException("请上传 CSV 或 Excel 文件");
+        }
+        String fileName = ApiFilePayload.text(body, "fileName", "upload.csv");
+        String layer = ApiFilePayload.text(body, "layer", "private");
+        List<Map<String, Object>> records = TabularFileParser.parse(bytes, fileName);
+        String batchId = extractService.submitStructured(records, layer, currentUser(request), fileName);
+        return envelope(Map.of("batchId", batchId));
+    }
+
     @PostMapping(value = "/api/extract/sql", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
     public Map<String, Object> importSql(
@@ -72,6 +87,21 @@ public class ExtractController {
         return envelope(Map.of("batchId", batchId));
     }
 
+    @PostMapping(value = "/api/extract/sql", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> importSqlJson(
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) throws Exception {
+        byte[] bytes = ApiFilePayload.bytes(body);
+        if (bytes.length == 0) {
+            throw new IllegalArgumentException("请上传 SQL 文件");
+        }
+        String fileName = ApiFilePayload.text(body, "fileName", "upload.sql");
+        String layer = ApiFilePayload.text(body, "layer", "private");
+        String batchId = extractService.submitSql(bytes, fileName, layer, currentUser(request));
+        return envelope(Map.of("batchId", batchId));
+    }
+
     @PostMapping(value = "/api/extract/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
     public Map<String, Object> importFile(
@@ -83,7 +113,20 @@ public class ExtractController {
         return envelope(Map.of("batchId", batchId));
     }
 
-    @PostMapping("/api/extract/batches")
+    @PostMapping(value = "/api/extract/files", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @RequirePermission(anyOf = {"archive:import", "archive:write"})
+    public Map<String, Object> importFileJson(
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) throws Exception {
+        byte[] bytes = ApiFilePayload.bytes(body);
+        String fileName = ApiFilePayload.text(body, "fileName", "upload.bin");
+        String layer = ApiFilePayload.text(body, "layer", "private");
+        String batchId = extractService.submitUnstructured(
+            bytes, fileName, layer, currentUser(request));
+        return envelope(Map.of("batchId", batchId));
+    }
+
+    @PostMapping("/api/extract/batches/submit")
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
     public Map<String, Object> submitBatch(
             @RequestBody(required = false) Map<String, Object> body,
@@ -91,14 +134,14 @@ public class ExtractController {
         return importStructured(body, request);
     }
 
-    @GetMapping("/api/extract/batches")
+    @PostMapping("/api/extract/batches")
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
     public Map<String, Object> listBatches(HttpServletRequest request) {
         List<BatchTask> tasks = extractService.listBatches(currentUser(request));
         return envelope(tasks);
     }
 
-    @GetMapping("/api/extract/batches/{batchId}")
+    @PostMapping("/api/extract/batches/{batchId}")
     @RequirePermission(anyOf = {"archive:import", "archive:write"})
     public Map<String, Object> batchProgress(@PathVariable String batchId, HttpServletRequest request) {
         BatchProgress progress = extractService.progress(batchId, currentUser(request));
@@ -112,7 +155,7 @@ public class ExtractController {
         return envelope(Map.of("batchId", id));
     }
 
-    @GetMapping("/api/extract/reviews")
+    @PostMapping("/api/extract/reviews")
     @RequirePermission("extract:review")
     public Map<String, Object> listReviews(HttpServletRequest request) {
         return envelope(extractService.listReviews(currentUser(request)));

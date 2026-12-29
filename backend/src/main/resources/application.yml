@@ -49,8 +49,9 @@ archive:
     api-key: ${ARCHIVE_LLM_API_KEY:}
     model: ${ARCHIVE_LLM_MODEL:deepseek-flash}
     timeout-ms: ${ARCHIVE_LLM_TIMEOUT_MS:60000}
+    max-tokens: ${ARCHIVE_LLM_MAX_TOKENS:16384}
   qianxun:
-    base-url: ${ARCHIVE_QIANXUN_BASE_URL:http://127.0.0.1:18080}
+    base-url: ${ARCHIVE_QIANXUN_BASE_URL:local}
     extract-profile: ${ARCHIVE_QIANXUN_EXTRACT_PROFILE:extract-expert}
     tag-profile: tag-expert
     ontology-profile: ontology-expert

@@ -9,7 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.archive.platform.RequirePermission;
 
@@ -50,7 +50,7 @@ class PermissionInterceptorTest extends HybridSpringSupport {
     static class ProbeConfig {
         @RestController
         static class PermissionProbeController {
-            @GetMapping("/api/permission-probe")
+            @PostMapping("/api/permission-probe")
             @RequirePermission("archive:read")
             public Map<String, String> probe() {
                 return Map.of("ok", "true");

@@ -1,6 +1,6 @@
 # 动态本体档案
 
-本地可运行的人物 / 组织机构动态本体档案系统。身份走 `platform-mocks`，抽取、打标、本体建议和审核辅助走 `qianxun-mocks`。
+本地可运行的人物 / 组织机构动态本体档案系统。身份走 `platform-mocks`；抽取、打标、本体建议和审核辅助由后端内置专家在同一进程内完成。
 
 ## 访问地址
 
@@ -11,13 +11,36 @@
 | 健康检查 | http://127.0.0.1:8080/DynamicOntologyArchiveService/rest/api/health |
 | platform-mocks | http://127.0.0.1:11010 |
 | 平台登录页 | http://127.0.0.1:11010/qianxun/login |
-| qianxun-mocks | http://127.0.0.1:18080 |
 | MinIO API | http://127.0.0.1:9000 |
 | MinIO 控制台 | http://127.0.0.1:9001 |
 | Jena Fuseki | http://127.0.0.1:3030 |
 | Fuseki SPARQL | http://127.0.0.1:3030/archive |
 
-前端公共路径为 `/dynamicontologyarchive/`。开发代理把 `/DynamicOntologyArchiveService/rest` 转到 `http://127.0.0.1:8080`。后端基础路径为 `/DynamicOntologyArchiveService/rest`，原有接口仍挂在该路径下的 `/api/...`。
+前端公共路径为 `/dynamicontologyarchive/`。开发代理把 `/DynamicOntologyArchiveService/rest` 转到 `http://127.0.0.1:8080`。后端基础路径为 `/DynamicOntologyArchiveService/rest`，所有接口都挂在该路径下的 `/api/...`。
+
+## 接口约定
+
+所有业务接口统一使用 `POST`，请求体固定为：
+
+```json
+{
+  "jsonArg": {},
+  "generalArgument": {
+    "userId": 11,
+    "loginName": "admin",
+    "userIp": "127.0.0.1"
+  }
+}
+```
+
+- 业务参数放在 `jsonArg` 中，不再使用 URL 查询参数传递业务参数。
+- 用户身份放在 `generalArgument` 中；登录票据 `tgt` 仍通过请求头携带并交给 `platform-mocks` 校验。
+- 文件上传使用 JSON，在 `jsonArg` 中传 `fileName`、`contentType`、`contentBase64`；头像、附件和导出文件下载同样返回 Base64。
+- 响应统一为 `{"code":0,"data":{},"message":"success"}`；失败时 `code` 为对应错误码，`data` 为 `null`，`message` 说明原因。
+- 旧的 REST 路径/方法保留了兼容转换：非 JSON 上传、旧的 GET/PUT/PATCH/DELETE 请求会由后端转换成同一套 `POST` 接口处理。
+
+常用动作路径在原有路径基础上按动作区分，例如：
+`/api/persons/create`、`/api/orgs/create`、`/api/archives/{iri}/update`、`/api/tags/create`、`/api/archives/{iri}/tags/add`、`/api/archives/{iri}/tags/remove`、`/api/ontology/properties/update`。
 
 常用页面：
 
@@ -41,9 +64,30 @@
 | zhangsan | 2 | mock-tgt-zhangsan | DEV |
 | lisi | 3 | mock-tgt-lisi | PM |
 
-## Docker Compose 一键启动
+## Kubernetes 部署（当前方式）
 
-项目依赖都写在 `docker-compose.yaml`：PostgreSQL、`stain/jena-fuseki`、`platform-mocks`、`qianxun-mocks`、MinIO、后端、前端。只需 Docker。档案权威存储是 PostgreSQL（主体、对齐键、标签 ACL、任务、审计）和独立 Fuseki 服务中的 TDB2（本体与人物/机构事实）。后端运行时通过 Fuseki 读写语义数据，不再打开内嵌 TDB2 目录作为权威库。
+当前部署在 Docker Desktop 内置 Kubernetes 上：Fuseki、后端、前端、platform-mocks、MinIO 使用 `k8s/local` 清单；PostgreSQL 使用 `6s-postgres` 命名空间中已运行的 `postgres-0` Service。完整的镜像构建、数据库准备、大模型 Secret、数据迁移和访问地址见 [k8s/README.md](k8s/README.md)。
+
+```bash
+# 构建镜像；标签需与 k8s/local 清单一致（当前为 20261229-api，详见 k8s/README.md）
+docker build -t dynamic-ontology-archive-backend:20261229-api ./backend
+docker build -t dynamic-ontology-archive-frontend:20261229-api ./frontend
+docker build -t dynamic-ontology-archive-platform-mocks:latest ./platform-mocks
+
+# 集群里还没有 6s-postgres/postgres-0 时先执行
+kubectl apply -k k8s/postgres
+
+# 部署应用栈
+kubectl apply -k k8s/local
+```
+
+本地导入前需要通过 Secret `archive-llm` 设置 `ARCHIVE_LLM_API_KEY`，命令见 `k8s/README.md`。
+
+## Docker Compose（旧版本地开发，可选）
+
+以下命令会在 Docker 里另起 PostgreSQL 和 Fuseki，只用于不依赖 Kubernetes 的本地开发，与上面的 k8s 部署不要同时占用同一组端口。
+
+项目依赖都写在 `docker-compose.yaml`：PostgreSQL、`stain/jena-fuseki`、`platform-mocks`、MinIO、后端、前端。只需 Docker。抽取、打标、本体建议和审核辅助专家已合并进后端，不再有单独的千寻 mock 服务。档案权威存储是 PostgreSQL（主体、对齐键、标签 ACL、任务、审计）和独立 Fuseki 服务中的 TDB2（本体与人物/机构事实）。后端运行时通过 Fuseki 读写语义数据，不再打开内嵌 TDB2 目录作为权威库。
 
 ```bash
 docker compose -f docker-compose.yaml up -d --build
@@ -59,7 +103,7 @@ docker compose -f docker-compose.yaml down
 
 端口可用环境变量覆盖，见 `.env.example`。若本机端口已被占用，先改端口再启动。
 
-## 本地启动
+## 本地启动（旧版，可选）
 
 需要 Java 21、Maven、Node.js 18+、Docker。人物头像上传到 MinIO，档案中保存 `/api/avatars/{id}`，页面按当前身份鉴权后展示。语义库由独立 Fuseki 提供，本地脚本会用 Docker Compose 拉起它。
 
@@ -75,8 +119,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 2. 若 Fuseki 数据集 `archive` 未就绪，用 Docker Compose 启动 `stain/jena-fuseki`（默认 `3030`）。
 3. 若 `9000` 未被占用，用 Docker Compose 启动 MinIO。
 4. 若 `11010` 未被占用，编译并启动 `platform-mocks`；端口已占用时不启动第二份。
-5. 若 `18080` 未被占用，启动 `qianxun-mocks`。
-6. 启动后端 `8080` 与前端 `5173`。PostgreSQL 或 Fuseki 不可用时后端启动失败。
+5. 启动后端 `8080` 与前端 `5173`。PostgreSQL 或 Fuseki 不可用时后端启动失败。抽取等专家随后端进程启动，不再另起服务。
 
 本地导入前必须设置 `ARCHIVE_LLM_API_KEY`；未设置时文件导入失败，提示未配置大模型。
 
@@ -102,15 +145,17 @@ export PATH="$JAVA_HOME/bin:$PATH"
 | `archive.tagging.concurrency` | `2` | 打标并发 |
 | `archive.tagging.rate-per-minute` | `60` | 打标限流 |
 | `archive.tagging.user-id` | `1` | 公开层打标任务身份 |
-| `archive.qianxun.base-url` | `http://127.0.0.1:18080` | 千寻服务地址 |
-| `archive.qianxun.extract-profile` | `extract-expert` | 抽取专家标识；留空或专家不可用时，结构化抽取改走大模型 |
-| `archive.llm.base-url` | `https://api.deepseek.com` | 结构化抽取回退大模型地址 |
-| `archive.llm.model` | `deepseek-flash` | 结构化抽取回退模型；可用 `ARCHIVE_LLM_MODEL` 覆盖 |
-| `archive.llm.api-key` | 空 | 通过环境变量 `ARCHIVE_LLM_API_KEY` 配置，不要写入仓库。本地 `extract-expert` 与后端结构化回退共用该密钥 |
+| `archive.qianxun.base-url` | `local` | 千寻专家位置；`local` 表示在后端进程内运行（默认），也可填外部千寻兼容服务地址 |
+| `archive.qianxun.extract-profile` | `extract-expert` | 抽取专家标识；留空时结构化抽取改走大模型 |
+| `archive.llm.base-url` | `https://api.deepseek.com` | 抽取大模型地址；内置 `extract-expert` 与结构化回退共用 |
+| `archive.llm.model` | `deepseek-flash` | 抽取大模型；可用 `ARCHIVE_LLM_MODEL` 覆盖 |
+| `archive.llm.api-key` | 空 | 通过环境变量 `ARCHIVE_LLM_API_KEY` 配置，不要写入仓库。内置 `extract-expert` 与后端结构化回退共用该密钥 |
+| `archive.llm.timeout-ms` | `60000` | 抽取大模型超时 |
+| `archive.llm.max-tokens` | `16384` | 抽取大模型最大输出 token |
 | `archive.qianxun.tag-profile` | `tag-expert` | 标签专家标识 |
 | `archive.qianxun.ontology-profile` | `ontology-expert` | 本体建议专家标识 |
 | `archive.qianxun.review-profile` | `review-expert` | 审核辅助专家标识 |
-| `archive.qianxun.timeout-ms` | `90000` | 千寻调用超时，必须高于 `ARCHIVE_LLM_TIMEOUT_MS`（默认 `60000`） |
+| `archive.qianxun.timeout-ms` | `90000` | 外部千寻调用超时；本地模式使用 `archive.llm.timeout-ms` |
 | `archive.qianxun.auto-ingest-threshold` | `0.90` | 自动入库置信度阈值 |
 | `archive.minio.enabled` | `true` | 是否把人物头像写入 MinIO；测试环境关闭后改用内存对象存储 |
 | `archive.minio.endpoint` | `http://127.0.0.1:9000` | MinIO 地址 |
@@ -137,21 +182,13 @@ curl -fsS 'http://127.0.0.1:3030/$/ping'
 
 ## 运行测试
 
-后端测试依赖本机 `platform-mocks`（`11010`）和 Docker（Testcontainers 启动 PostgreSQL 16 与 `stain/jena-fuseki`）。`CoreFlowIT` 的结构化抽取还需要 `qianxun-mocks`（`18080`）。
+后端测试依赖本机 `platform-mocks`（`11010`）和 Docker（Testcontainers 启动 PostgreSQL 16 与 `stain/jena-fuseki`）。抽取、打标、本体建议和审核辅助专家在后端进程内运行，不需要另起千寻 mock。
 
-CoreFlowIT 使用假 DeepSeek，不访问外网。先启动假模型和 `qianxun-mocks`，再跑后端与前端测试。
+`CoreFlowIT` 使用测试内置的假 DeepSeek，不访问外网，也不需要先手动启动假模型。
 
 bash：
 
 ```bash
-# 终端 1：假 DeepSeek
-cd qianxun-mocks && npm run fake-llm
-
-# 终端 2：qianxun-mocks 指向假模型
-cd qianxun-mocks
-ARCHIVE_LLM_BASE_URL=http://127.0.0.1:18081 ARCHIVE_LLM_API_KEY=test-key npm start
-
-# 终端 3：
 cd backend && mvn test
 cd backend && mvn -Dtest=CoreFlowIT test
 cd ../frontend && npm test
@@ -160,14 +197,6 @@ cd ../frontend && npm test
 PowerShell：
 
 ```powershell
-# 终端 1：假 DeepSeek
-cd qianxun-mocks; npm run fake-llm
-
-# 终端 2：qianxun-mocks 指向假模型
-cd qianxun-mocks
-$env:ARCHIVE_LLM_BASE_URL='http://127.0.0.1:18081'; $env:ARCHIVE_LLM_API_KEY='test-key'; npm start
-
-# 终端 3：
 cd backend; mvn test
 cd backend; mvn -Dtest=CoreFlowIT test
 cd ../frontend; npm test

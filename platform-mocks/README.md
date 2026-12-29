@@ -31,7 +31,7 @@ Invoke-RestMethod http://127.0.0.1:11010/health
 
 `localhost` 与 `127.0.0.1` 的 Cookie 不共享，登录和进应用要用同一个 host。
 
-本机联调已迁到 Kubernetes：`kubectl apply -k k8s/local`（`platform-mocks` Deployment）。宿主机请走入口网关 `http://127.0.0.1:11010`。本地网关已把 `/ArchiveManageService` 路由到本 Mock，前端生产调用点 `/qianxun/ArchiveManageService/rest/UserManageRestService/loginVerify` 可直接命中。
+本机联调已迁到 Kubernetes：`kubectl apply -k k8s/local`（`platform-mocks`、Fuseki、后端、前端、MinIO 的 Deployment/StatefulSet；PostgreSQL 复用 `6s-postgres` 命名空间的 `postgres-0`）。宿主机通过 Docker Desktop LoadBalancer 走 `http://127.0.0.1:11010`。本地网关已把 `/ArchiveManageService` 路由到本 Mock，前端生产调用点 `/qianxun/ArchiveManageService/rest/UserManageRestService/loginVerify` 可直接命中。
 
 ## 前端代理
 

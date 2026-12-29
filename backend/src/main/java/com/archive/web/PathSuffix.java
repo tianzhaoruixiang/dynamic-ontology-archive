@@ -11,4 +11,6 @@ public @interface PathSuffix {
     String value();
 
     boolean negate() default false;
+
+    String[] exclude() default {};
 }

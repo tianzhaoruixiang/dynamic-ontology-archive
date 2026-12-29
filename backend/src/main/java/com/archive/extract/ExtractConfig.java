@@ -21,8 +21,8 @@ import java.nio.file.Path;
 @EnableConfigurationProperties({QianxunProperties.class, LlmProperties.class})
 public class ExtractConfig {
     @Bean
-    public QianxunClient qianxunClient(QianxunProperties properties) {
-        return new QianxunClient(properties);
+    public QianxunClient qianxunClient(QianxunProperties properties, LlmProperties llmProperties) {
+        return new QianxunClient(properties, llmProperties);
     }
 
     @Bean(destroyMethod = "shutdown")

@@ -117,18 +117,39 @@ export function encodeArchiveIri(iri: string): string {
   return encodeURIComponent(iri)
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export type GeneralArgument = {
+  userId: number | string
+  loginName: string
+  userIp: string
+}
+
+export type FilePayload = {
+  fileName: string
+  contentType: string
+  contentBase64: string
+}
+
+function generalArgument(): GeneralArgument {
   const session = loadSession()
-  const headers = new Headers(init.headers)
+  const numericId = session ? Number(session.userId) : 0
+  return {
+    userId: Number.isFinite(numericId) ? numericId : (session?.userId ?? ''),
+    loginName: session?.loginName ?? '',
+    userIp: '127.0.0.1'
+  }
+}
+
+async function request<T>(path: string, jsonArg: unknown = {}): Promise<T> {
+  const session = loadSession()
+  const headers = new Headers({ 'Content-Type': 'application/json' })
   if (session) {
-    headers.set('userId', session.userId)
-    headers.set('loginName', session.loginName)
     headers.set('tgt', session.tgt)
   }
-  if (init.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json')
-  }
-  const response = await fetch(apiUrl(path), { ...init, headers })
+  const body = JSON.stringify({
+    jsonArg: jsonArg ?? {},
+    generalArgument: generalArgument()
+  })
+  const response = await fetch(apiUrl(path), { method: 'POST', headers, body })
   const payload = await response.json().catch(() => null)
   if (response.status === 401 || payload?.code === 401) {
     clearSession()
@@ -144,20 +165,54 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (payload?.data ?? payload) as T
 }
 
+function readFileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = String(reader.result || '')
+      const comma = result.indexOf(',')
+      resolve(comma >= 0 ? result.slice(comma + 1) : result)
+    }
+    reader.onerror = () => reject(reader.error || new Error('文件读取失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function filePayload(file: File): Promise<FilePayload> {
+  return {
+    fileName: file.name,
+    contentType: file.type || '',
+    contentBase64: await readFileBase64(file)
+  }
+}
+
+function blobFromPayload(payload: FilePayload): Blob {
+  const binary = atob(payload.contentBase64 || '')
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new Blob([bytes], { type: payload.contentType || 'application/octet-stream' })
+}
+
+export async function fetchBlob(path: string): Promise<Blob> {
+  return blobFromPayload(await request<FilePayload>(path, {}))
+}
+
 export function fetchMe(): Promise<CurrentUser> {
-  return request<CurrentUser>('/api/me')
+  return request<CurrentUser>('/api/me', {})
 }
 
 export function fetchSchema(type: 'Person' | 'Organization'): Promise<UiSchema> {
-  return request<UiSchema>(`/api/ontology/schema?type=${encodeURIComponent(type)}`)
+  return request<UiSchema>('/api/ontology/schema', { type })
 }
 
 export function fetchOptions(type: 'Person' | 'Organization'): Promise<Record<string, SchemaOption[]>> {
-  return request<Record<string, SchemaOption[]>>(`/api/ontology/options?type=${encodeURIComponent(type)}`)
+  return request<Record<string, SchemaOption[]>>('/api/ontology/options', { type })
 }
 
 export function fetchArchive(iri: string): Promise<ArchiveView> {
-  return request<ArchiveView>(`/api/archives/${encodeArchiveIri(iri)}`)
+  return request<ArchiveView>(`/api/archives/${encodeArchiveIri(iri)}`, {})
 }
 
 export type PersonAnalysisRelatedPerson = {
@@ -226,31 +281,23 @@ export type PersonAnalysis = {
 }
 
 export function fetchPersonAnalysis(iri: string, page = 1, size = 20): Promise<PersonAnalysis> {
-  return request<PersonAnalysis>(
-    `/api/person-analysis?iri=${encodeURIComponent(iri)}&page=${page}&size=${size}`
-  )
+  return request<PersonAnalysis>('/api/person-analysis', { iri, page, size })
 }
 
 export function putPrivate(iri: string, values: Record<string, unknown>): Promise<{ iri: string }> {
-  return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}/private`, {
-    method: 'PUT',
-    body: JSON.stringify(values)
-  })
+  return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}/private`, values)
 }
 
 export function putPublic(iri: string, values: Record<string, unknown>): Promise<{ iri: string }> {
-  return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}`, {
-    method: 'PUT',
-    body: JSON.stringify(values)
-  })
+  return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}/update`, values)
 }
 
 export function listPersons(): Promise<ArchiveListItem[]> {
-  return request<ArchiveListItem[]>('/api/persons')
+  return request<ArchiveListItem[]>('/api/persons', {})
 }
 
 export function listOrgs(): Promise<ArchiveListItem[]> {
-  return request<ArchiveListItem[]>('/api/orgs')
+  return request<ArchiveListItem[]>('/api/orgs', {})
 }
 
 export type SearchFacetOption = {
@@ -285,23 +332,17 @@ export function searchArchives(params: {
   page?: number
   size?: number
 }): Promise<SearchPage> {
-  const query = new URLSearchParams()
-  query.set('type', params.type)
-  query.set('page', String(params.page ?? 1))
-  query.set('size', String(params.size ?? 20))
-  if (params.q) query.set('q', params.q)
-  for (const tagId of tagIds(params.tag)) {
-    query.append('tag', tagId)
-  }
-  if (params.org) query.set('org', params.org)
-  if (params.person) query.set('person', params.person)
-  if (params.filters && Object.keys(params.filters).length > 0) {
-    query.set('filters', JSON.stringify(params.filters))
-  }
-  if (params.facetFilters && Object.keys(params.facetFilters).length > 0) {
-    query.set('facetFilters', JSON.stringify(params.facetFilters))
-  }
-  return request<SearchPage>(`/api/search?${query.toString()}`)
+  return request<SearchPage>('/api/search', {
+    type: params.type,
+    page: params.page ?? 1,
+    size: params.size ?? 20,
+    q: params.q,
+    tag: tagIds(params.tag),
+    org: params.org,
+    person: params.person,
+    filters: params.filters,
+    facetFilters: params.facetFilters
+  })
 }
 
 function tagIds(tag?: string | string[]) {
@@ -312,17 +353,11 @@ function tagIds(tag?: string | string[]) {
 }
 
 export function createPerson(values: Record<string, unknown>): Promise<{ iri: string }> {
-  return request<{ iri: string }>('/api/persons', {
-    method: 'POST',
-    body: JSON.stringify(values)
-  })
+  return request<{ iri: string }>('/api/persons/create', values)
 }
 
 export function createOrg(values: Record<string, unknown>): Promise<{ iri: string }> {
-  return request<{ iri: string }>('/api/orgs', {
-    method: 'POST',
-    body: JSON.stringify(values)
-  })
+  return request<{ iri: string }>('/api/orgs/create', values)
 }
 
 export function addOntologyProperty(body: {
@@ -332,16 +367,11 @@ export function addOntologyProperty(body: {
   valueType: string
   multiValued: boolean
 }): Promise<{ iri: string }> {
-  return request<{ iri: string }>('/api/ontology/properties', {
-    method: 'POST',
-    body: JSON.stringify(body)
-  })
+  return request<{ iri: string }>('/api/ontology/properties', body)
 }
 
 export function publishOntology(): Promise<{ published: boolean; promoted?: number }> {
-  return request<{ published: boolean; promoted?: number }>('/api/ontology/publish', {
-    method: 'POST'
-  })
+  return request<{ published: boolean; promoted?: number }>('/api/ontology/publish', {})
 }
 
 export type OntologyProposal = {
@@ -370,25 +400,19 @@ export type PendingFact = {
 }
 
 export function listOntologyProposals(): Promise<OntologyProposal[]> {
-  return request<OntologyProposal[]>('/api/ontology/proposals')
+  return request<OntologyProposal[]>('/api/ontology/proposals', {})
 }
 
 export function listPendingFacts(): Promise<PendingFact[]> {
-  return request<PendingFact[]>('/api/ontology/pending-facts')
+  return request<PendingFact[]>('/api/ontology/pending-facts', {})
 }
 
 export function rejectOntologyProposal(iri: string, reason: string): Promise<OntologyProposal> {
-  return request<OntologyProposal>('/api/ontology/proposals/reject', {
-    method: 'POST',
-    body: JSON.stringify({ iri, reason })
-  })
+  return request<OntologyProposal>('/api/ontology/proposals/reject', { iri, reason })
 }
 
 export function updateOntologyProposal(iri: string, label: string, valueType: string): Promise<OntologyProposal> {
-  return request<OntologyProposal>('/api/ontology/proposals/update', {
-    method: 'POST',
-    body: JSON.stringify({ iri, label, valueType })
-  })
+  return request<OntologyProposal>('/api/ontology/proposals/update', { iri, label, valueType })
 }
 
 export function updateOntologyProperty(body: {
@@ -404,32 +428,23 @@ export function updateOntologyProperty(body: {
   required?: boolean
   valueType?: string
 }): Promise<{ iri: string }> {
-  return request<{ iri: string }>('/api/ontology/properties', {
-    method: 'PATCH',
-    body: JSON.stringify(body)
-  })
+  return request<{ iri: string }>('/api/ontology/properties/update', body)
 }
 
 export function deprecateOntologyProperty(iri: string): Promise<{ iri: string; deprecated: boolean }> {
-  return request<{ iri: string; deprecated: boolean }>('/api/ontology/properties/deprecate', {
-    method: 'POST',
-    body: JSON.stringify({ iri })
-  })
+  return request<{ iri: string; deprecated: boolean }>('/api/ontology/properties/deprecate', { iri })
 }
 
 export function listTags(): Promise<ArchiveTag[]> {
-  return request<ArchiveTag[]>('/api/tags')
+  return request<ArchiveTag[]>('/api/tags', {})
 }
 
 export function listManageableTags(): Promise<ArchiveTag[]> {
-  return request<ArchiveTag[]>('/api/tags?scope=manage')
+  return request<ArchiveTag[]>('/api/tags', { scope: 'manage' })
 }
 
 export function createTag(name: string): Promise<ArchiveTag> {
-  return request<ArchiveTag>('/api/tags', {
-    method: 'POST',
-    body: JSON.stringify({ name })
-  })
+  return request<ArchiveTag>('/api/tags/create', { name })
 }
 
 export function grantTag(
@@ -437,21 +452,21 @@ export function grantTag(
   subjectType: string,
   subjectId: string
 ): Promise<{ tagId: string }> {
-  return request<{ tagId: string }>(`/api/tags/${encodeURIComponent(tagId)}/grants`, {
-    method: 'POST',
-    body: JSON.stringify({ subjectType, subjectId })
-  })
+  return request<{ tagId: string }>(
+    `/api/tags/${encodeURIComponent(tagId)}/grants/create`,
+    { subjectType, subjectId }
+  )
 }
 
 export function fetchArchiveTags(iri: string): Promise<ArchiveTag[]> {
-  return request<ArchiveTag[]>(`/api/archives/${encodeArchiveIri(iri)}/tags`)
+  return request<ArchiveTag[]>(`/api/archives/${encodeArchiveIri(iri)}/tags`, {})
 }
 
 export function tagArchive(iri: string, tagId: string, layer: 'public' | 'private'): Promise<{ tagged: boolean }> {
-  return request<{ tagged: boolean }>(`/api/archives/${encodeArchiveIri(iri)}/tags`, {
-    method: 'POST',
-    body: JSON.stringify({ tagId, layer })
-  })
+  return request<{ tagged: boolean }>(
+    `/api/archives/${encodeArchiveIri(iri)}/tags/add`,
+    { tagId, layer }
+  )
 }
 
 export function untagArchive(
@@ -460,10 +475,10 @@ export function untagArchive(
   layer: 'public' | 'private',
   assignmentOwnerUserId?: number | null
 ): Promise<{ untagged: boolean }> {
-  return request<{ untagged: boolean }>(`/api/archives/${encodeArchiveIri(iri)}/tags`, {
-    method: 'DELETE',
-    body: JSON.stringify({ tagId, layer, assignmentOwnerUserId: assignmentOwnerUserId ?? null })
-  })
+  return request<{ untagged: boolean }>(
+    `/api/archives/${encodeArchiveIri(iri)}/tags/remove`,
+    { tagId, layer, assignmentOwnerUserId: assignmentOwnerUserId ?? null }
+  )
 }
 
 export type BatchProgress = {
@@ -498,10 +513,7 @@ export function submitExtractStructured(
   records: Array<Record<string, unknown>>,
   layer: 'private' | 'public'
 ): Promise<{ batchId: string }> {
-  return request<{ batchId: string }>('/api/extract/structured', {
-    method: 'POST',
-    body: JSON.stringify({ records, layer })
-  })
+  return request<{ batchId: string }>('/api/extract/structured', { records, layer })
 }
 
 export async function uploadAvatar(
@@ -509,25 +521,10 @@ export async function uploadAvatar(
   file: File,
   layer: 'private' | 'public'
 ): Promise<{ objectId: string; url: string; layer: string }> {
-  const body = new FormData()
-  body.append('file', file)
-  body.append('layer', layer)
-  const response = await fetch(apiUrl(`/api/archives/${encodeArchiveIri(iri)}/avatar`), {
-    method: 'POST', headers: sessionHeaders(), body
-  })
-  const payload = await response.json().catch(() => null)
-  if (response.status === 401 || payload?.code === 401) {
-    clearSession()
-    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
-  }
-  if (!response.ok || (payload && payload.code !== 0 && payload.code !== undefined)) {
-    throw new ApiError(
-      response.status,
-      payload?.code ?? response.status,
-      payload?.message || `请求失败 (${response.status})`
-    )
-  }
-  return (payload?.data ?? payload) as { objectId: string; url: string; layer: string }
+  return request<{ objectId: string; url: string; layer: string }>(
+    `/api/archives/${encodeArchiveIri(iri)}/avatar`,
+    { ...(await filePayload(file)), layer }
+  )
 }
 
 export async function submitExtractTabular(file: File, layer: 'private' | 'public'): Promise<{ batchId: string }> {
@@ -547,66 +544,44 @@ async function submitExtractUpload(
   file: File,
   layer: 'private' | 'public'
 ): Promise<{ batchId: string }> {
-  const session = loadSession()
-  const headers = new Headers()
-  if (session) {
-    headers.set('userId', session.userId)
-    headers.set('loginName', session.loginName)
-    headers.set('tgt', session.tgt)
-  }
-  const body = new FormData()
-  body.append('file', file)
-  body.append('layer', layer)
-  const response = await fetch(apiUrl(url), { method: 'POST', headers, body })
-  const payload = await response.json().catch(() => null)
-  if (response.status === 401 || payload?.code === 401) {
-    clearSession()
-    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
-  }
-  if (!response.ok || (payload && payload.code !== 0 && payload.code !== undefined)) {
-    throw new ApiError(
-      response.status,
-      payload?.code ?? response.status,
-      payload?.message || `请求失败 (${response.status})`
-    )
-  }
-  return (payload?.data ?? payload) as { batchId: string }
+  return request<{ batchId: string }>(url, { ...(await filePayload(file)), layer })
 }
 
 export function fetchExtractBatch(batchId: string): Promise<BatchProgress> {
-  return request<BatchProgress>(`/api/extract/batches/${encodeURIComponent(batchId)}`)
+  return request<BatchProgress>(
+    `/api/extract/batches/${encodeURIComponent(batchId)}`, {}
+  )
 }
 
 export function listExtractBatches(): Promise<BatchTask[]> {
-  return request<BatchTask[]>('/api/extract/batches')
+  return request<BatchTask[]>('/api/extract/batches', {})
 }
 
 export function retryExtractBatch(batchId: string): Promise<{ batchId: string }> {
-  return request<{ batchId: string }>(`/api/extract/batches/${encodeURIComponent(batchId)}/retry`, {
-    method: 'POST'
-  })
+  return request<{ batchId: string }>(
+    `/api/extract/batches/${encodeURIComponent(batchId)}/retry`, {}
+  )
 }
 
 export function listExtractReviews(): Promise<ExtractReview[]> {
-  return request<ExtractReview[]>('/api/extract/reviews')
+  return request<ExtractReview[]>('/api/extract/reviews', {})
 }
 
 export function approveExtractReview(
   id: string,
   confirmedIris?: Record<string, string>
 ): Promise<ExtractReview> {
-  const init: RequestInit = { method: 'POST' }
-  if (confirmedIris && Object.keys(confirmedIris).length > 0) {
-    init.body = JSON.stringify(confirmedIris)
-  }
-  return request<ExtractReview>(`/api/extract/reviews/${encodeURIComponent(id)}/approve`, init)
+  return request<ExtractReview>(
+    `/api/extract/reviews/${encodeURIComponent(id)}/approve`,
+    confirmedIris && Object.keys(confirmedIris).length > 0 ? confirmedIris : {}
+  )
 }
 
 export function rejectExtractReview(id: string, reason: string): Promise<ExtractReview> {
-  return request<ExtractReview>(`/api/extract/reviews/${encodeURIComponent(id)}/reject`, {
-    method: 'POST',
-    body: JSON.stringify({ reason })
-  })
+  return request<ExtractReview>(
+    `/api/extract/reviews/${encodeURIComponent(id)}/reject`,
+    { reason }
+  )
 }
 
 export type TagReview = {
@@ -628,35 +603,34 @@ export type ReviewAssistSuggestion = {
 }
 
 export function listTagReviews(): Promise<TagReview[]> {
-  return request<TagReview[]>('/api/agents/tag-reviews')
+  return request<TagReview[]>('/api/agents/tag-reviews', {})
 }
 
 export function approveTagReview(id: string): Promise<TagReview> {
-  return request<TagReview>(`/api/agents/tag-reviews/${encodeURIComponent(id)}/approve`, {
-    method: 'POST'
-  })
+  return request<TagReview>(
+    `/api/agents/tag-reviews/${encodeURIComponent(id)}/approve`, {}
+  )
 }
 
 export function rejectTagReview(id: string): Promise<TagReview> {
-  return request<TagReview>(`/api/agents/tag-reviews/${encodeURIComponent(id)}/reject`, {
-    method: 'POST'
-  })
+  return request<TagReview>(
+    `/api/agents/tag-reviews/${encodeURIComponent(id)}/reject`, {}
+  )
 }
 
 export function requestReviewAssist(
   reviewId: string,
   kind: 'extract' | 'tag'
 ): Promise<{ approved: boolean; suggestion: ReviewAssistSuggestion }> {
-  return request<{ approved: boolean; suggestion: ReviewAssistSuggestion }>('/api/agents/review-assist', {
-    method: 'POST',
-    body: JSON.stringify({ reviewId, kind })
-  })
+  return request<{ approved: boolean; suggestion: ReviewAssistSuggestion }>(
+    '/api/agents/review-assist', { reviewId, kind }
+  )
 }
 
 export function runTaggingNow(): Promise<{ processed: number; autoApplied: number; status: string }> {
-  return request<{ processed: number; autoApplied: number; status: string }>('/api/agents/tagging/run', {
-    method: 'POST'
-  })
+  return request<{ processed: number; autoApplied: number; status: string }>(
+    '/api/agents/tagging/run', {}
+  )
 }
 
 export type OntologySuggestion = {
@@ -672,10 +646,9 @@ export function suggestOntology(sourceText: string): Promise<{
   suggestions: OntologySuggestion[]
   published: boolean
 }> {
-  return request<{ suggestions: OntologySuggestion[]; published: boolean }>('/api/agents/ontology-suggest', {
-    method: 'POST',
-    body: JSON.stringify({ sourceText })
-  })
+  return request<{ suggestions: OntologySuggestion[]; published: boolean }>(
+    '/api/agents/ontology-suggest', { sourceText }
+  )
 }
 
 export type ExportJob = {
@@ -698,84 +671,35 @@ export function submitExport(body: {
     ...body,
     tag: tagIds(body.tag).join(',') || undefined
   }
-  return request<ExportJob>('/api/exports', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  })
+  return request<ExportJob>('/api/exports', payload)
 }
 
 export function fetchExportJob(jobId: string): Promise<ExportJob> {
-  return request<ExportJob>(`/api/exports/${encodeURIComponent(jobId)}`)
+  return request<ExportJob>(`/api/exports/${encodeURIComponent(jobId)}`, {})
 }
 
 export async function downloadExportFile(jobId: string): Promise<Blob> {
-  const session = loadSession()
-  const headers = new Headers()
-  if (session) {
-    headers.set('userId', session.userId)
-    headers.set('loginName', session.loginName)
-    headers.set('tgt', session.tgt)
-  }
-  const response = await fetch(apiUrl(`/api/exports/${encodeURIComponent(jobId)}/file`), { headers })
-  if (response.status === 401) {
-    clearSession()
-    throw new ApiError(401, 401, '未登录或登录已失效')
-  }
-  if (!response.ok) {
-    throw new ApiError(response.status, response.status, `导出下载失败 (${response.status})`)
-  }
-  return response.blob()
-}
-
-function sessionHeaders(): Headers {
-  const session = loadSession()
-  const headers = new Headers()
-  if (session) {
-    headers.set('userId', session.userId)
-    headers.set('loginName', session.loginName)
-    headers.set('tgt', session.tgt)
-  }
-  return headers
+  return fetchBlob(`/api/exports/${encodeURIComponent(jobId)}/file`)
 }
 
 export async function uploadAttachment(iri: string, file: File): Promise<{ url: string }> {
-  const body = new FormData()
-  body.append('file', file)
-  const response = await fetch(apiUrl(`/api/archives/${encodeArchiveIri(iri)}/attachments`), {
-    method: 'POST', headers: sessionHeaders(), body
-  })
-  const payload = await response.json().catch(() => null)
-  if (response.status === 401 || payload?.code === 401) {
-    clearSession()
-    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
-  }
-  if (!response.ok || payload?.code !== 0) {
-    throw new ApiError(response.status, payload?.code ?? response.status, payload?.message || '附件上传失败')
-  }
-  return payload.data
+  return request<{ url: string }>(
+    `/api/archives/${encodeArchiveIri(iri)}/attachments`,
+    await filePayload(file)
+  )
 }
 
 export async function fetchAttachment(url: string): Promise<Blob> {
-  const response = await fetch(apiUrl(url), { headers: sessionHeaders() })
-  if (response.status === 401) {
-    const payload = await response.json().catch(() => null)
-    clearSession()
-    throw new ApiError(401, 401, payload?.message || '未登录或登录已失效')
-  }
-  if (!response.ok) {
-    throw new ApiError(response.status, response.status, `附件读取失败 (${response.status})`)
-  }
-  return response.blob()
+  return fetchBlob(url)
 }
 
 export function addRelation(
   iri: string,
   body: { peerIri: string; type: string; direction?: string; layer: Layer }
 ): Promise<{ iri: string }> {
-  return request<{ iri: string }>(`/api/archives/${encodeArchiveIri(iri)}/relations`, {
-    method: 'POST',
-    body: JSON.stringify(body)
-  })
+  return request<{ iri: string }>(
+    `/api/archives/${encodeArchiveIri(iri)}/relations`, body
+  )
 }
 
 export function addCommunication(
@@ -790,8 +714,7 @@ export function addCommunication(
     layer: Layer
   }
 ): Promise<{ id: string }> {
-  return request<{ id: string }>(`/api/archives/${encodeArchiveIri(iri)}/communications`, {
-    method: 'POST',
-    body: JSON.stringify(body)
-  })
+  return request<{ id: string }>(
+    `/api/archives/${encodeArchiveIri(iri)}/communications`, body
+  )
 }

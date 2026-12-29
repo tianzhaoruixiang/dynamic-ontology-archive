@@ -8,8 +8,6 @@ import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
 import com.archive.platform.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -35,14 +33,14 @@ public class OntologyController {
         this.proposedPropertyService = proposedPropertyService;
     }
 
-    @GetMapping("/schema")
+    @PostMapping("/schema")
     @RequirePermission("archive:read")
     public Map<String, Object> schema(@RequestParam String type) {
         UiSchema schema = ontologyService.uiSchema(type);
         return envelope(schema);
     }
 
-    @GetMapping("/options")
+    @PostMapping("/options")
     @RequirePermission("archive:read")
     public Map<String, Object> options(@RequestParam String type, HttpServletRequest request) {
         CurrentUser user = (CurrentUser) request.getAttribute(AuthInterceptor.CURRENT_USER_ATTR);
@@ -57,7 +55,7 @@ public class OntologyController {
         return envelope(Map.of("iri", request.iri()));
     }
 
-    @PatchMapping("/properties")
+    @PostMapping("/properties/update")
     @RequirePermission("ontology:manage")
     public Map<String, Object> updateProperty(@RequestBody Map<String, Object> body) {
         Map<String, Object> patch = body == null ? new LinkedHashMap<>() : new LinkedHashMap<>(body);
@@ -76,13 +74,13 @@ public class OntologyController {
         return envelope(Map.of("iri", iri == null ? "" : iri, "deprecated", true));
     }
 
-    @GetMapping("/proposals")
+    @PostMapping("/proposals")
     @RequirePermission("ontology:manage")
     public Map<String, Object> proposals() {
         return envelope(proposedPropertyService.listProposals());
     }
 
-    @GetMapping("/pending-facts")
+    @PostMapping("/pending-facts")
     @RequirePermission(anyOf = {"ontology:manage", "extract:review"})
     public Map<String, Object> pendingFacts() {
         return envelope(proposedPropertyService.listPendingFacts());

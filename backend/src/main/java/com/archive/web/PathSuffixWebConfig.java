@@ -25,7 +25,7 @@ public class PathSuffixWebConfig {
                         if (suffix == null) {
                             return null;
                         }
-                        return new PathSuffixCondition(suffix.value(), suffix.negate());
+                        return new PathSuffixCondition(suffix.value(), suffix.negate(), suffix.exclude());
                     }
                 };
             }

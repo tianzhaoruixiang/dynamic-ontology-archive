@@ -8,6 +8,7 @@ public class LlmProperties {
     private String apiKey = "";
     private String model = "deepseek-flash";
     private int timeoutMs = 60000;
+    private int maxTokens = 16384;
 
     public boolean configured() {
         return apiKey != null && !apiKey.isBlank() && model != null && !model.isBlank();
@@ -43,5 +44,13 @@ public class LlmProperties {
 
     public void setTimeoutMs(int timeoutMs) {
         this.timeoutMs = timeoutMs;
+    }
+
+    public int getMaxTokens() {
+        return maxTokens;
+    }
+
+    public void setMaxTokens(int maxTokens) {
+        this.maxTokens = maxTokens;
     }
 }

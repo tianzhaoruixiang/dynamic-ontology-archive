@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
+import { binaryEnvelope, parseRequest, requestJsonArg } from '../test-helpers'
 import ArchiveDetailPage from './ArchiveDetailPage.vue'
 
 function stubRouter() {
@@ -292,7 +293,7 @@ test('deleting a tag uses the assignment layer rather than the selected layer', 
     if (url.includes('/api/ontology/options')) {
       return new Response(JSON.stringify({ code: 0, data: {}, message: 'success' }), { status: 200 })
     }
-    if (url.includes('/tags') && url.includes('/api/archives/') && init?.method === 'DELETE') {
+    if (url.includes('/tags') && url.includes('/api/archives/') && url.endsWith('/tags/remove')) {
       return new Response(JSON.stringify({ code: 0, data: { untagged: true }, message: 'success' }), { status: 200 })
     }
     if (url.includes('/tags') && url.includes('/api/archives/')) {
@@ -354,10 +355,15 @@ test('deleting a tag uses the assignment layer rather than the selected layer', 
   expect(closer.exists()).toBe(true)
   await closer.trigger('click')
   await flushPromises()
-  const deleted = fetchMock.mock.calls.find((call) => (call[1] as RequestInit | undefined)?.method === 'DELETE')
+  const deleted = fetchMock.mock.calls.find((call) => (
+    String(call[0]).endsWith('/tags/remove') && (call[1] as RequestInit | undefined)?.method === 'POST'
+  ))
   expect(deleted).toBeTruthy()
-  expect(String((deleted![1] as RequestInit).body)).toContain('"layer":"private"')
-  expect(String((deleted![1] as RequestInit).body)).toContain('"assignmentOwnerUserId":2')
+  expect(requestJsonArg(deleted![1] as RequestInit)).toEqual({
+    tagId: 't-private',
+    layer: 'private',
+    assignmentOwnerUserId: 2
+  })
 })
 
 test('person dossier shows avatar upload and stored image', async () => {
@@ -396,7 +402,7 @@ test('person dossier shows avatar upload and stored image', async () => {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
     if (url.includes('/api/avatars/')) {
-      return new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 })
+      return binaryEnvelope('avatar-1.png', 'image/png', 'png')
     }
     if (url.includes('/api/person-analysis')) {
       return personAnalysisOk()
@@ -450,15 +456,15 @@ function stubPersonDetailFetch(options?: {
   type?: 'Person' | 'Organization'
   iri?: string
   analysis?: unknown
-  analysisCalls?: string[]
+  analysisCalls?: Array<{ url: string; jsonArg: Record<string, any>; method?: string }>
 }) {
   const type = options?.type ?? 'Person'
   const iri = options?.iri ?? (type === 'Organization' ? 'https://archive.local/id/org/1' : 'https://archive.local/id/person/1')
   const analysis = options?.analysis ?? personAnalysisPayload
-  return vi.fn(async (input: RequestInfo) => {
+  return vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/person-analysis')) {
-      options?.analysisCalls?.push(url)
+      options?.analysisCalls?.push({ url, jsonArg: requestJsonArg(init), method: init?.method })
       return new Response(JSON.stringify({ code: 0, data: analysis, message: 'success' }), { status: 200 })
     }
     if (url.includes('/api/ontology/schema')) {
@@ -513,7 +519,7 @@ test('person detail requests analysis after schema and archive load and shows an
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  const analysisCalls: string[] = []
+  const analysisCalls: Array<{ url: string; jsonArg: Record<string, any>; method?: string }> = []
   const fetchMock = stubPersonDetailFetch({ analysisCalls })
   vi.stubGlobal('fetch', fetchMock)
 
@@ -525,7 +531,11 @@ test('person detail requests analysis after schema and archive load and shows an
     global: { plugins: [router] }
   })
   await flushPromises()
-  expect(analysisCalls.some((url) => url.includes('/api/person-analysis') && url.includes(encodeURIComponent('https://archive.local/id/person/1')))).toBe(true)
+  expect(analysisCalls.some((call) => (
+    call.url.includes('/api/person-analysis') &&
+    call.method === 'POST' &&
+    call.jsonArg.iri === 'https://archive.local/id/person/1'
+  ))).toBe(true)
   expect(wrapper.text()).toContain('关系人')
   expect(wrapper.text()).toContain('关系图')
   expect(wrapper.text()).toContain('通联行为')
@@ -541,7 +551,7 @@ test('organization detail does not request or show person analysis blocks', asyn
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  const analysisCalls: string[] = []
+  const analysisCalls: Array<{ url: string; jsonArg: Record<string, any>; method?: string }> = []
   const fetchMock = stubPersonDetailFetch({
     type: 'Organization',
     iri: 'https://archive.local/id/org/1',
@@ -599,7 +609,7 @@ test('communication pagination refetches person analysis', async () => {
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  const analysisCalls: string[] = []
+  const analysisCalls: Array<{ url: string; jsonArg: Record<string, any>; method?: string }> = []
   vi.stubGlobal('fetch', stubPersonDetailFetch({
     analysisCalls,
     analysis: {
@@ -636,7 +646,7 @@ test('communication pagination refetches person analysis', async () => {
   expect(next).toBeTruthy()
   await next!.trigger('click')
   await flushPromises()
-  expect(analysisCalls.some((url) => url.includes('page=2'))).toBe(true)
+  expect(analysisCalls.some((call) => call.jsonArg.page === 2)).toBe(true)
 })
 
 test('person detail analysis failure shows error instead of empty analysis copy', async () => {
@@ -710,10 +720,10 @@ test('communication pagination failure keeps last successful analysis', async ()
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/person-analysis')) {
-      if (url.includes('page=2')) {
+      if (requestJsonArg(init).page === 2) {
         return new Response(JSON.stringify({ code: 500, data: null, message: 'page failed' }), { status: 500 })
       }
       return personAnalysisOk({

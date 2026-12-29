@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { requestJsonArg } from '../test-helpers'
 import ArchiveListPage from './ArchiveListPage.vue'
 
 function stubRouter() {
@@ -19,7 +20,7 @@ test('list page searches with schema searchable properties and pagination', asyn
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -116,11 +117,10 @@ test('list page searches with schema searchable properties and pagination', asyn
 
   expect(wrapper.text()).toContain('邮箱')
   expect(wrapper.text()).not.toContain('简介')
-  const searchCalls = fetchMock.mock.calls.map((call) => String(call[0])).filter((url) => url.includes('/api/search'))
+  const searchCalls = fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/search'))
   expect(searchCalls.length).toBeGreaterThan(0)
-  expect(searchCalls[0]).toContain('type=Person')
-  expect(searchCalls[0]).toContain('page=1')
-  expect(searchCalls[0]).toContain('size=20')
+  expect(searchCalls[0][1]?.method).toBe('POST')
+  expect(requestJsonArg(searchCalls[0][1])).toMatchObject({ type: 'Person', page: 1, size: 20 })
   expect(wrapper.text()).toContain('赵六')
 })
 
@@ -130,7 +130,7 @@ test('list page shows visible display name when public name is empty', async () 
     loginName: 'lisi',
     tgt: 'mock-tgt-lisi'
   }))
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -204,7 +204,7 @@ test('person list cards show gender, age, nationality and identifier', async () 
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -347,7 +347,7 @@ test('person list reveals governance subnav after clicking the governance button
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/me')) {
       return new Response(JSON.stringify({
@@ -421,7 +421,7 @@ test('organization list does not show governance entry', async () => {
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -468,7 +468,7 @@ test('list page shows all visible tags as top filters and searches by clicked ta
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  const fetchMock = vi.fn(async (input: RequestInfo) => {
+  const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -526,9 +526,12 @@ test('list page shows all visible tags as top filters and searches by clicked ta
   await secondTag!.trigger('click')
   await flushPromises()
 
-  const searchCalls = fetchMock.mock.calls.map((call) => String(call[0])).filter((url) => url.includes('/api/search'))
-  expect(searchCalls.some((url) => url.includes('tag=tag-1'))).toBe(true)
-  expect(searchCalls.some((url) => url.includes('tag=tag-1') && url.includes('tag=tag-2'))).toBe(true)
+  const searchCalls = fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/search'))
+  expect(searchCalls.some((call) => requestJsonArg(call[1]).tag?.includes('tag-1'))).toBe(true)
+  expect(searchCalls.some((call) => {
+    const tags = requestJsonArg(call[1]).tag as string[] | undefined
+    return tags?.includes('tag-1') && tags?.includes('tag-2')
+  })).toBe(true)
   expect(wrapper.findAll('.tag-chip.active').map((chip) => chip.text())).toEqual(['重点关注', '待核实'])
 })
 
@@ -538,7 +541,7 @@ test('organization list cards hide empty and unknown fields', async () => {
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -654,7 +657,7 @@ test('organization list cards keep the empty public-layer hint', async () => {
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -753,7 +756,7 @@ test('list cards hide unknown titles and fall back to a real display name', asyn
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -837,7 +840,7 @@ test('list page hides unknown related and advanced filter options', async () => 
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema') && url.includes('Organization')) {
       return new Response(JSON.stringify({
@@ -887,7 +890,7 @@ test('list page hides unknown related and advanced filter options', async () => 
     if (url.includes('/api/tags')) {
       return new Response(JSON.stringify({ code: 0, data: [], message: 'success' }), { status: 200 })
     }
-    if (url.includes('/api/search') && url.includes('type=Organization')) {
+    if (url.includes('/api/search') && requestJsonArg(init).type === 'Organization') {
       return new Response(JSON.stringify({
         code: 0,
         data: {
@@ -951,7 +954,7 @@ test('create form on the list page does not offer unknown options', async () => 
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({
@@ -1033,7 +1036,7 @@ test('list page hides tag chips when there are no visible tags', async () => {
     loginName: 'admin',
     tgt: 'mock-tgt-admin'
   }))
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/api/ontology/schema')) {
       return new Response(JSON.stringify({

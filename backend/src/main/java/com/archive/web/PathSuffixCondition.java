@@ -6,10 +6,12 @@ import org.springframework.web.servlet.mvc.condition.RequestCondition;
 final class PathSuffixCondition implements RequestCondition<PathSuffixCondition> {
     private final String suffix;
     private final boolean negate;
+    private final String[] exclude;
 
-    PathSuffixCondition(String suffix, boolean negate) {
+    PathSuffixCondition(String suffix, boolean negate, String... exclude) {
         this.suffix = suffix;
         this.negate = negate;
+        this.exclude = exclude == null ? new String[0] : exclude;
     }
 
     @Override
@@ -25,6 +27,12 @@ final class PathSuffixCondition implements RequestCondition<PathSuffixCondition>
             uri = uri.substring(context.length());
         }
         boolean matches = uri.endsWith(suffix);
+        for (String excluded : exclude) {
+            if (uri.endsWith(excluded)) {
+                matches = false;
+                break;
+            }
+        }
         if (negate) {
             matches = !matches;
         }

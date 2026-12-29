@@ -1,5 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { DatePicker, InputNumber, RadioGroup, Select } from 'ant-design-vue'
+import { parseRequest, requestJsonArg } from '../../test-helpers'
 import PeerEditor from './PeerEditor.vue'
 
 enableAutoUnmount(afterEach)
@@ -28,11 +29,16 @@ function failed(message: string) {
   return new Response(JSON.stringify({ code: 500, data: null, message }), { status: 500 })
 }
 
+function isWrite(url: string): boolean {
+  return /\/(relations|communications)$/.test(url)
+}
+
 function stub(reply: (url: string, init?: RequestInit) => Response | Promise<Response> | undefined = () => undefined) {
   const posts: { url: string; body: Record<string, unknown> }[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo, init?: RequestInit) => {
-    if (init?.method === 'POST') posts.push({ url: String(input), body: JSON.parse(String(init.body)) })
-    return (await reply(String(input), init)) ?? found(people)
+    const url = String(input)
+    if (init?.method === 'POST' && isWrite(url)) posts.push({ url, body: parseRequest(init).jsonArg })
+    return (await reply(url, init)) ?? found(people)
   }))
   return posts
 }
@@ -117,8 +123,8 @@ test('only the latest search is used when responses arrive out of order', async 
   const early = pending()
   const failing = pending()
   const latest = pending()
-  stub((url) => {
-    const keyword = new URL(url, 'http://localhost').searchParams.get('q')
+  stub((_url, init) => {
+    const keyword = requestJsonArg(init).q
     return keyword === '早' ? early.response : keyword === '错' ? failing.response : keyword === '晚' ? latest.response : undefined
   })
   const wrapper = mount(PeerEditor, { props: { iri: 'p1', kind: 'relations', canWritePublic: true } })
@@ -138,7 +144,7 @@ test('only the latest search is used when responses arrive out of order', async 
 })
 
 test('a search without matches says so and clears the selected person', async () => {
-  const posts = stub((url) => (url.includes('q=') ? found([people[0]]) : undefined))
+  const posts = stub((_url, init) => ('q' in requestJsonArg(init) ? found([people[0]]) : undefined))
   const wrapper = mount(PeerEditor, { props: { iri: 'p1', kind: 'relations', canWritePublic: true } })
   expect(wrapper.text()).not.toContain('没有找到人物')
   await flushPromises()
@@ -228,7 +234,7 @@ test.each([
 ])('a search %s arriving after saving started leaves the form alone', async (_name, reply) => {
   const late = pending()
   const save = pending()
-  stub((url, init) => (init?.method === 'POST' ? save.response : url.includes('q=') ? late.response : undefined))
+  stub((url, init) => (isWrite(url) ? save.response : 'q' in requestJsonArg(init) ? late.response : undefined))
   const wrapper = mount(PeerEditor, { props: { iri: 'p1', kind: 'relations', canWritePublic: true } })
   await flushPromises()
   await set(wrapper, 'peer', 'p2')
@@ -246,7 +252,7 @@ test.each([
 
 test('says so when there are more matches than shown', async () => {
   const hint = '结果较多，请输入更完整的姓名'
-  stub((url) => (url.includes('q=') ? found(people) : found(people, 3)))
+  stub((_url, init) => ('q' in requestJsonArg(init) ? found(people) : found(people, 3)))
   const wrapper = mount(PeerEditor, { props: { iri: 'p1', kind: 'relations', canWritePublic: true } })
   await flushPromises()
   expect(wrapper.text()).toContain(hint)
@@ -259,7 +265,7 @@ test('says so when there are more matches than shown', async () => {
 
 test.each(['relations', 'communications'] as const)('%s editor is locked and reports busy while saving', async (kind) => {
   const save = pending()
-  stub((_url, init) => (init?.method === 'POST' ? save.response : undefined))
+  stub((url) => (isWrite(url) ? save.response : undefined))
   const wrapper = mount(PeerEditor, { props: { iri: 'p1', kind, canWritePublic: true } })
   await flushPromises()
   await set(wrapper, 'peer', 'p2')
@@ -297,7 +303,7 @@ test('nothing is saved while the page is writing something else', async () => {
 })
 
 test('unmounting while saving ends the busy state', async () => {
-  stub((_url, init) => (init?.method === 'POST' ? pending().response : undefined))
+  stub((url) => (isWrite(url) ? pending().response : undefined))
   // 卸载后 wrapper.emitted() 会被清空，所以用回调记录
   const busy: boolean[] = []
   const wrapper = mount(PeerEditor, {

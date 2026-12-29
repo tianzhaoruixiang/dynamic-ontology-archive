@@ -4,7 +4,7 @@ import com.archive.platform.AuthInterceptor;
 import com.archive.platform.CurrentUser;
 import com.archive.platform.PlatformClient;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
@@ -32,7 +32,7 @@ public class AuthController {
         this.platformClient = platformClient;
     }
 
-    @GetMapping("/api/me")
+    @PostMapping("/api/me")
     public Map<String, Object> me(HttpServletRequest request) {
         CurrentUser user = (CurrentUser) request.getAttribute(AuthInterceptor.CURRENT_USER_ATTR);
         Map<String, Object> body = new LinkedHashMap<>();

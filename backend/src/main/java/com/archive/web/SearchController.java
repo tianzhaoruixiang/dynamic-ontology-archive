@@ -9,7 +9,7 @@ import com.archive.search.SearchService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -27,7 +27,7 @@ public class SearchController {
         this.objectMapper = objectMapper;
     }
 
-    @GetMapping("/api/search")
+    @PostMapping("/api/search")
     @RequirePermission("archive:read")
     public Map<String, Object> search(
             @RequestParam String type,

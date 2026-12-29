@@ -36,9 +36,10 @@ port_taken() {
 wait_http() {
   local url="$1"
   local name="$2"
+  local method="${3:-GET}"
   local i
   for i in $(seq 1 60); do
-    if curl -fsS "$url" >/dev/null 2>&1; then
+    if curl -fsS -X "$method" "$url" >/dev/null 2>&1; then
       echo "$name is ready: $url"
       return 0
     fi
@@ -164,31 +165,6 @@ start_platform_mocks() {
   wait_http "http://127.0.0.1:11010/qianxun/login" "platform-mocks"
 }
 
-start_qianxun_mocks() {
-  if port_taken 18080; then
-    echo "qianxun-mocks already listening on 18080; skip starting a second instance"
-    return 0
-  fi
-  echo "starting qianxun-mocks on 18080"
-  if [[ ! -d "$ROOT/qianxun-mocks/node_modules" ]]; then
-    (cd "$ROOT/qianxun-mocks" && npm install)
-  fi
-  set -m
-  (
-    cd "$ROOT/qianxun-mocks"
-    if [[ -f "$ROOT/.env.local" ]]; then
-      set -a
-      # shellcheck disable=SC1091
-      source "$ROOT/.env.local"
-      set +a
-    fi
-    exec npm start
-  ) >"$LOG_DIR/qianxun-mocks.log" 2>&1 &
-  PIDS+=("$!")
-  set +m
-  wait_http "http://127.0.0.1:18080/QianXunService/v1/models" "qianxun-mocks"
-}
-
 start_backend() {
   if port_taken 8080; then
     echo "backend already listening on 8080; skip starting a second instance"
@@ -214,7 +190,7 @@ start_backend() {
   ) >"$LOG_DIR/backend.log" 2>&1 &
   PIDS+=("$!")
   set +m
-  wait_http "http://127.0.0.1:8080/DynamicOntologyArchiveService/rest/api/health" "backend"
+  wait_http "http://127.0.0.1:8080/DynamicOntologyArchiveService/rest/api/health" "backend" POST
 }
 
 start_frontend() {
@@ -237,7 +213,6 @@ start_postgres
 start_fuseki
 start_minio
 start_platform_mocks
-start_qianxun_mocks
 start_backend
 start_frontend
 
@@ -247,7 +222,6 @@ Local stack is up.
   Frontend:        http://127.0.0.1:5173/dynamicontologyarchive/
   Backend:         http://127.0.0.1:8080/DynamicOntologyArchiveService/rest
   platform-mocks:  http://127.0.0.1:11010
-  qianxun-mocks:   http://127.0.0.1:18080
   PostgreSQL:      127.0.0.1:5432
   Fuseki:          http://127.0.0.1:3030/archive
   MinIO:           http://127.0.0.1:9000
